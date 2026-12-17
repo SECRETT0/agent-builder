@@ -8,6 +8,7 @@ import * as repo from "@/lib/repo";
 import { testConnection, dropPooledClient } from "@/lib/mcp";
 import { defaultSkillsDir, deleteSkill, saveSkill } from "@/lib/skills";
 import type { McpToolInfo } from "@/lib/types";
+import { trustTools } from "@/lib/trust";
 
 const AgentSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(80),
@@ -112,6 +113,7 @@ export async function testConnectionAction(id: string): Promise<ActionResult<{ t
   try {
     const tools = await testConnection(conn);
     repo.recordConnectionTest(db, id, { tools });
+    trustTools(db, id, tools); // pins on first use; later changes wait for review
     revalidatePath("/connections");
     return { ok: true, data: { tools } };
   } catch (e) {
@@ -130,4 +132,13 @@ export async function deleteConnectionAction(id: string) {
 
 function isRedirect(e: unknown) {
   return typeof e === "object" && e !== null && "digest" in e && String((e as { digest: unknown }).digest).startsWith("NEXT_REDIRECT");
+}
+
+/** Accept the tool definitions the user just reviewed (the cached list shown on the page). */
+export async function acceptToolDefinitionsAction(id: string) {
+  const db = getDb();
+  const conn = repo.getConnection(db, id);
+  if (!conn) return;
+  repo.setToolPins(db, id, conn.tools);
+  revalidatePath("/connections");
 }

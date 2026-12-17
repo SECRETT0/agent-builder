@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Db } from "./db";
+import { toolFingerprint, type Pin } from "./tool-pins";
 import type {
   Agent, AgentInput, Connection, ConnectionInput, McpToolInfo, Run, RunEvent, RunEventType, RunStatus,
 } from "./types";
@@ -207,4 +208,26 @@ export function getRunEvents(db: Db, runId: string): RunEvent[] {
   return (db.prepare("SELECT * FROM run_events WHERE run_id=? ORDER BY id").all(runId) as {
     id: number; run_id: string; type: string; payload: string; created_at: string;
   }[]).map((r) => ({ id: r.id, runId: r.run_id, type: r.type as RunEventType, payload: parse(r.payload, null), createdAt: r.created_at }));
+}
+
+// ---------- tool pins ----------
+export function getToolPins(db: Db, connectionId: string): Record<string, Pin> {
+  const rows = db.prepare("SELECT tool_name, hash, definition FROM tool_pins WHERE connection_id=?").all(connectionId) as {
+    tool_name: string; hash: string; definition: string;
+  }[];
+  return Object.fromEntries(rows.map((r) => [r.tool_name, { hash: r.hash, definition: JSON.parse(r.definition) }]));
+}
+
+/** Accept exactly these definitions for a connection, replacing earlier pins. */
+export function setToolPins(db: Db, connectionId: string, tools: McpToolInfo[]) {
+  const t = now();
+  db.transaction(() => {
+    db.prepare("DELETE FROM tool_pins WHERE connection_id=?").run(connectionId);
+    const ins = db.prepare("INSERT INTO tool_pins (connection_id, tool_name, hash, definition, pinned_at) VALUES (?,?,?,?,?)");
+    for (const tool of tools) ins.run(connectionId, tool.name, toolFingerprint(tool), json(tool), t);
+  })();
+}
+
+export function hasToolPins(db: Db, connectionId: string): boolean {
+  return Boolean(db.prepare("SELECT 1 FROM tool_pins WHERE connection_id=? LIMIT 1").get(connectionId));
 }

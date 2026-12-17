@@ -6,6 +6,7 @@ import * as repo from "@/lib/repo";
 import { providerStatus } from "@/lib/models";
 import { Chat } from "./chat";
 import { newConversationAction } from "@/app/actions";
+import { comparePins } from "@/lib/tool-pins";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,12 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
 
   const conversation = repo.getLatestConversation(db, agent.id) ?? { id: repo.createConversation(db, agent.id), messages: [] };
   const provider = providerStatus().find((p) => p.id === agent.model.provider);
+  const withheld = agent.connectionIds.flatMap((cid) => {
+    const c = repo.getConnection(db, cid);
+    if (!c || !repo.hasToolPins(db, cid)) return [];
+    const r = comparePins(c.tools, repo.getToolPins(db, cid));
+    return [...r.changed.map((x) => x.tool.name), ...r.added.map((t) => t.name)].map((n) => `${c.name}: ${n}`);
+  });
 
   return (
     <div className="mx-auto flex h-[calc(100vh-4rem)] max-w-3xl flex-col">
@@ -35,6 +42,11 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
       {provider && !provider.configured && (
         <p role="alert" className="mt-3 rounded border border-caution bg-caution-soft p-3 text-caution">
           {provider.label} has no key. Add <code className="font-mono">{provider.envKey}</code> to <code className="font-mono">.env.local</code> and restart <code className="font-mono">npm run dev</code>.
+        </p>
+      )}
+      {withheld.length > 0 && (
+        <p role="alert" className="mt-3 rounded border border-caution bg-caution-soft p-3 text-caution">
+          {withheld.length} tool{withheld.length > 1 ? "s" : ""} changed or appeared since you accepted them and {withheld.length > 1 ? "are" : "is"} withheld ({withheld.join(", ")}). Review on <Link href="/connections" className="underline">Connections</Link>.
         </p>
       )}
       <Chat key={conversation.id} agentId={agent.id} conversationId={conversation.id} initialMessages={conversation.messages as UIMessage[]} />

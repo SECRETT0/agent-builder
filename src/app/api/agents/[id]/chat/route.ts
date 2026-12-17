@@ -8,6 +8,7 @@ import { getPooledClient, dropPooledClient, listMcpTools } from "@/lib/mcp";
 import { defaultSkillsDir, listSkills } from "@/lib/skills";
 import { getApprovalSecret } from "@/lib/approval-secret";
 import { isLocalRequest } from "@/lib/local-request";
+import { trustTools } from "@/lib/trust";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -73,7 +74,16 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         // Use the server's live tool list (and refresh the cache) so new or removed tools show up.
         const tools = await listMcpTools(client);
         repo.recordConnectionTest(db, connection.id, { tools });
-        attached.push({ connection: { ...connection, tools }, client });
+        const trust = trustTools(db, connection.id, tools);
+        if (trust.changed.length || trust.added.length) {
+          logger.event("tool-definition-changed", {
+            connection: connection.name,
+            changed: trust.changed.map((c) => c.tool.name),
+            added: trust.added.map((t) => t.name),
+            note: "Withheld from the agent until accepted on the Connections page.",
+          });
+        }
+        attached.push({ connection: { ...connection, tools: trust.trusted }, client });
       } catch (e) {
         await dropPooledClient(cid);
         throw new Error(`Could not connect to MCP server "${connection.name}": ${(e as Error).message}`);

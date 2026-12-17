@@ -4,11 +4,14 @@ import * as repo from "@/lib/repo";
 import { PageHeader, Empty } from "@/components/page-header";
 import { ConnectionForm } from "./connection-form";
 import { TestButton } from "./test-button";
+import { PinReview } from "./pin-review";
+import { comparePins } from "@/lib/tool-pins";
 
 export const dynamic = "force-dynamic";
 
 export default function ConnectionsPage() {
-  const connections = repo.listConnections(getDb());
+  const db = getDb();
+  const connections = repo.listConnections(db);
   return (
     <>
       <PageHeader
@@ -58,6 +61,7 @@ export default function ConnectionsPage() {
                       <p className="mt-2 text-[12px] text-muted">✎ not declared read-only: asks for approval by default.</p>
                     )}
                   </div>
+                  {repo.hasToolPins(db, c.id) && <PinReview connectionId={c.id} review={comparePins(c.tools, repo.getToolPins(db, c.id))} />}
                 </li>
               ))}
             </ul>

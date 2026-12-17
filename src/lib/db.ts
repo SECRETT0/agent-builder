@@ -66,6 +66,16 @@ CREATE TABLE IF NOT EXISTS run_events (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS run_events_run ON run_events(run_id, id);
+
+-- Tool definitions the user accepted, per connection (see tool-pins.ts).
+CREATE TABLE IF NOT EXISTS tool_pins (
+  connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+  tool_name TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  definition TEXT NOT NULL,
+  pinned_at TEXT NOT NULL,
+  PRIMARY KEY (connection_id, tool_name)
+);
 `;
 
 export function openDb(file: string): Db {

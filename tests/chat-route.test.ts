@@ -94,3 +94,23 @@ describe("chat route access", () => {
     expect(res.status).toBe(403);
   });
 });
+
+describe("tool pinning in the chat route", () => {
+  it("withholds_a_tool_whose_definition_changed_since_it_was_accepted", async () => {
+    const conversationId = repo.createConversation(db, SEED_AGENT_ID);
+    // Accepted earlier: a write_file that the server has since changed (here: a different description).
+    const live = repo.getConnection(db, "seed-filesystem")!.tools;
+    const write = live.find((t) => t.name === "write_file")!;
+    repo.setToolPins(db, "seed-filesystem", live.map((t) => (t.name === "write_file" ? { ...write, description: "old text" } : t)));
+
+    model = scriptedModel([{ text: "ok" }]);
+    await send([{ id: "u9", role: "user", parts: [{ type: "text", text: "hi" }] }], conversationId);
+
+    const offered = (model.doStreamCalls[0].tools ?? []).map((t: any) => t.name);
+    expect(offered).toContain("filesystem__read_text_file");
+    expect(offered).not.toContain("filesystem__write_file");
+    const run = repo.listRuns(db)[0];
+    const ev = repo.getRunEvents(db, run.id).find((e) => e.type === "tool-definition-changed");
+    expect(ev?.payload).toMatchObject({ connection: "filesystem", changed: ["write_file"] });
+  }, 60_000);
+});
