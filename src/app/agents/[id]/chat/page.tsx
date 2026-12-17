@@ -7,6 +7,7 @@ import { providerStatus } from "@/lib/models";
 import { Chat } from "./chat";
 import { newConversationAction } from "@/app/actions";
 import { comparePins } from "@/lib/tool-pins";
+import { exposedToolName } from "@/lib/mcp-tools";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,10 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
 
   const conversation = repo.getLatestConversation(db, agent.id) ?? { id: repo.createConversation(db, agent.id), messages: [] };
   const provider = providerStatus().find((p) => p.id === agent.model.provider);
+  const actionTools = agent.connectionIds.flatMap((cid) => {
+    const c = repo.getConnection(db, cid);
+    return c ? c.tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => exposedToolName(c.name, t.name)) : [];
+  });
   const withheld = agent.connectionIds.flatMap((cid) => {
     const c = repo.getConnection(db, cid);
     if (!c || !repo.hasToolPins(db, cid)) return [];
@@ -49,7 +54,7 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
           {withheld.length} tool{withheld.length > 1 ? "s" : ""} changed or appeared since you accepted them and {withheld.length > 1 ? "are" : "is"} withheld ({withheld.join(", ")}). Review on <Link href="/connections" className="underline">Connections</Link>.
         </p>
       )}
-      <Chat key={conversation.id} agentId={agent.id} conversationId={conversation.id} initialMessages={conversation.messages as UIMessage[]} />
+      <Chat key={conversation.id} agentId={agent.id} conversationId={conversation.id} initialMessages={conversation.messages as UIMessage[]} actionTools={actionTools} />
     </div>
   );
 }

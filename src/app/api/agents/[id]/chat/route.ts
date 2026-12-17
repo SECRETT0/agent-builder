@@ -3,7 +3,7 @@ import { getDb } from "@/lib/db";
 import * as repo from "@/lib/repo";
 import { getModel } from "@/lib/models";
 import { buildSkillTools, runAgent, type RunLogger } from "@/lib/agent-runtime";
-import { buildMcpTools } from "@/lib/mcp-tools";
+import { buildMcpTools, exposedToolName } from "@/lib/mcp-tools";
 import { getPooledClient, dropPooledClient, listMcpTools } from "@/lib/mcp";
 import { defaultSkillsDir, listSkills } from "@/lib/skills";
 import { getApprovalSecret } from "@/lib/approval-secret";
@@ -90,6 +90,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       }
     }
     const mcp = buildMcpTools(attached, agent.toolSettings);
+    // For the claim check: MCP tools not declared read-only count as actions.
+    const actionTools = new Set(
+      attached.flatMap(({ connection }) =>
+        connection.tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => exposedToolName(connection.name, t.name)),
+      ),
+    );
     const tools = { ...buildSkillTools(skillsDir, skills.map((s) => s.name)), ...mcp.tools };
 
     const result = runAgent({
@@ -101,6 +107,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       messages: await convertToModelMessages(body.messages, { tools, ignoreIncompleteToolCalls: true }),
       logger,
       approvalSecret: getApprovalSecret(),
+      isActionTool: (name) => actionTools.has(name),
       abortSignal: req.signal,
     });
 

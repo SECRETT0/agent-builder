@@ -95,6 +95,7 @@ export type RunEventType =
   | "tool-definition-changed"
   | "loop-detected"
   | "tool-call-repaired"
+  | "unverified-claim"
   | "error"
   | "finish";
 

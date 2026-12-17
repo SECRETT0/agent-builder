@@ -6,6 +6,7 @@ import { z } from "zod";
 import { getSkill, readSkillFile, type ParsedSkill } from "./skills";
 import type { RunEventType, RunStatus } from "./types";
 import { textToolCallRepair } from "./text-tool-calls";
+import { findUnbackedClaim, type ToolOutcome } from "./claims";
 
 export function buildSystemPrompt(systemPrompt: string, skills: Pick<ParsedSkill, "name" | "description">[]): string {
   const base = systemPrompt.trim();
@@ -56,6 +57,51 @@ export interface RunAgentOptions {
   logger: RunLogger;
   approvalSecret?: string;
   abortSignal?: AbortSignal;
+  /** Tools that change things (for the claim check). Default: everything except the skill readers. */
+  isActionTool?: (toolName: string) => boolean;
+}
+
+const SKILL_TOOLS = new Set(["load_skill", "read_skill_file"]);
+
+/** Tool calls the user denied in this request's approval responses. */
+function deniedInInput(messages: ModelMessage[]): ToolOutcome[] {
+  const toolNameByApproval = new Map<string, string>();
+  const nameByCall = new Map<string, string>();
+  for (const m of messages) {
+    if (m.role !== "assistant" || typeof m.content === "string") continue;
+    for (const p of m.content as { type: string; toolCallId?: string; toolName?: string; approvalId?: string }[]) {
+      if (p.type === "tool-call" && p.toolCallId && p.toolName) nameByCall.set(p.toolCallId, p.toolName);
+      if (p.type === "tool-approval-request" && p.approvalId && p.toolCallId) toolNameByApproval.set(p.approvalId, nameByCall.get(p.toolCallId) ?? "");
+    }
+  }
+  const last = messages.at(-1);
+  if (!last || last.role !== "tool") return [];
+  return (last.content as { type: string; approvalId?: string; approved?: boolean }[])
+    .filter((p) => p.type === "tool-approval-response" && p.approved === false)
+    .map((p) => ({ toolName: toolNameByApproval.get(p.approvalId!) ?? "a tool", outcome: "denied" as const }));
+}
+
+/** Wrap each tool's execute so the claim check knows what really ran in this request. */
+function recordOutcomes(tools: ToolSet, outcomes: ToolOutcome[]): ToolSet {
+  return Object.fromEntries(
+    Object.entries(tools).map(([name, t]) => {
+      const exec = t.execute;
+      if (!exec) return [name, t];
+      return [name, {
+        ...t,
+        execute: async (input: unknown, opts: unknown) => {
+          try {
+            const out = await (exec as (i: unknown, o: unknown) => unknown)(input, opts);
+            outcomes.push({ toolName: name, outcome: "success" });
+            return out;
+          } catch (e) {
+            outcomes.push({ toolName: name, outcome: "error" });
+            throw e;
+          }
+        },
+      }];
+    }),
+  ) as ToolSet;
 }
 
 function logStep(logger: RunLogger, step: StepResult<ToolSet>) {
@@ -111,6 +157,8 @@ export function runAgent(o: RunAgentOptions) {
   let steps = 0;
   let pendingApproval = false;
   let loopLogged = false;
+  const outcomes: ToolOutcome[] = deniedInInput(o.messages);
+  const isAction = o.isActionTool ?? ((n: string) => !SKILL_TOOLS.has(n));
   const baseInstructions = buildSystemPrompt(o.agent.systemPrompt, o.skills);
 
   // Recover tool calls written as text (common with small local models); see text-tool-calls.ts.
@@ -123,7 +171,7 @@ export function runAgent(o: RunAgentOptions) {
     model,
     instructions: baseInstructions,
     messages: o.messages,
-    tools: o.tools,
+    tools: recordOutcomes(o.tools, outcomes),
     temperature: o.agent.model.temperature,
     // Stop at the step limit, or if the model keeps looping even after tools were switched off.
     stopWhen: [isStepCount(o.agent.maxSteps), ({ steps }) => detectLoop(steps, LOOP_THRESHOLD + 1) !== null],
@@ -148,6 +196,8 @@ export function runAgent(o: RunAgentOptions) {
       logStep(o.logger, step);
     },
     onEnd: (e) => {
+      const claim = findUnbackedClaim(e.steps.at(-1)?.text ?? "", outcomes, isAction);
+      if (claim) o.logger.event("unverified-claim", { message: claim });
       o.logger.event("finish", { finishReason: e.finishReason, stoppedBy: e.stoppedBy });
       o.logger.finish({
         status: pendingApproval ? "awaiting-approval" : "completed",

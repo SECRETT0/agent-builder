@@ -243,3 +243,44 @@ describe("text tool-call recovery", () => {
     expect(await result.text).toBe("Plain answer {not a call}");
   });
 });
+
+describe("claim check", () => {
+  it("logs_an_unverified_claim_when_the_model_says_it_saved_without_a_tool", async () => {
+    const logger = memoryLogger();
+    const r = runAgent({ model: scriptedModel([{ text: "I've saved the summary to notes.md." }]), agent, skills: [],
+      tools: { count: counterTool().tool }, approvalRequired: [], messages: userSays("save it"), logger });
+    await r.consumeStream();
+    expect(logger.events.find((e) => e.type === "unverified-claim")?.payload.message).toMatch(/saved/);
+  });
+
+  it("accepts_the_claim_after_an_approved_write_actually_ran", async () => {
+    const counter = counterTool();
+    const first = runAgent({ model: scriptedModel([{ toolCall: { name: "count", input: { n: 1 }, id: "c1" } }]), agent, skills: [],
+      tools: { count: counter.tool }, approvalRequired: ["count"], messages: userSays("go"), logger: memoryLogger(), approvalSecret: "s" });
+    await first.consumeStream();
+    const req = (await first.content).find((p) => p.type === "tool-approval-request") as any;
+    const history: any = [...userSays("go"), ...(await first.responseMessages),
+      { role: "tool", content: [{ type: "tool-approval-response", approvalId: req.approvalId, approved: true }] }];
+    const logger = memoryLogger();
+    const second = runAgent({ model: scriptedModel([{ text: "I saved it." }]), agent, skills: [], tools: { count: counter.tool },
+      approvalRequired: ["count"], messages: history, logger, approvalSecret: "s" });
+    await second.consumeStream();
+    expect(counter.calls).toHaveLength(1);
+    expect(logger.events.some((e) => e.type === "unverified-claim")).toBe(false);
+  });
+
+  it("names_the_denied_tool_when_the_user_said_no", async () => {
+    const counter = counterTool();
+    const first = runAgent({ model: scriptedModel([{ toolCall: { name: "count", input: { n: 1 }, id: "c1" } }]), agent, skills: [],
+      tools: { count: counter.tool }, approvalRequired: ["count"], messages: userSays("go"), logger: memoryLogger(), approvalSecret: "s" });
+    await first.consumeStream();
+    const req = (await first.content).find((p) => p.type === "tool-approval-request") as any;
+    const history: any = [...userSays("go"), ...(await first.responseMessages),
+      { role: "tool", content: [{ type: "tool-approval-response", approvalId: req.approvalId, approved: false }] }];
+    const logger = memoryLogger();
+    const second = runAgent({ model: scriptedModel([{ text: "I've updated the counter." }]), agent, skills: [], tools: { count: counter.tool },
+      approvalRequired: ["count"], messages: history, logger, approvalSecret: "s" });
+    await second.consumeStream();
+    expect(logger.events.find((e) => e.type === "unverified-claim")?.payload.message).toMatch(/count was denied/);
+  });
+});

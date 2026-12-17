@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { findUnbackedClaim, type ToolOutcome } from "@/lib/claims";
 import { useChat } from "@ai-sdk/react";
 import {
   DefaultChatTransport, getToolOrDynamicToolName, isToolUIPart,
@@ -64,7 +65,23 @@ function ToolBlock({ part, onDecide }: { part: ToolPart; onDecide: (id: string, 
   );
 }
 
-export function Chat({ agentId, conversationId, initialMessages }: { agentId: string; conversationId: string; initialMessages: UIMessage[] }) {
+const OUTCOME: Record<string, ToolOutcome["outcome"]> = { "output-available": "success", "output-error": "error", "output-denied": "denied" };
+
+/** Same check the server logs: does the reply claim an action that no tool result backs up? */
+function claimWarning(m: UIMessage, actionTools: Set<string>): string | null {
+  const text = m.parts.map((p) => (p.type === "text" ? p.text : "")).join("\n");
+  const outcomes = m.parts.flatMap((p) => {
+    if (!isToolUIPart(p)) return [];
+    const o = OUTCOME[(p as { state: string }).state];
+    return o ? [{ toolName: getToolOrDynamicToolName(p as never), outcome: o }] : [];
+  });
+  return findUnbackedClaim(text, outcomes, (n) => actionTools.has(n));
+}
+
+export function Chat({ agentId, conversationId, initialMessages, actionTools }: {
+  agentId: string; conversationId: string; initialMessages: UIMessage[]; actionTools: string[];
+}) {
+  const actionSet = new Set(actionTools);
   const [input, setInput] = useState("");
   const bottom = useRef<HTMLDivElement>(null);
   const { messages, sendMessage, status, error, stop, addToolApprovalResponse } = useChat({
@@ -98,6 +115,14 @@ export function Chat({ agentId, conversationId, initialMessages }: { agentId: st
                 return null;
               })}
             </div>
+            {m.role === "assistant" && !(busy && m.id === messages.at(-1)?.id) && (() => {
+              const warning = claimWarning(m, actionSet);
+              return warning ? (
+                <p role="note" className="mt-2 rounded border border-caution bg-caution-soft px-3 py-2 text-[13px] text-caution">
+                  <span aria-hidden>⚠ </span>Unverified: {warning}
+                </p>
+              ) : null;
+            })()}
           </div>
         ))}
         {status === "submitted" && <p className="font-mono text-[12px] text-muted">thinking…</p>}
