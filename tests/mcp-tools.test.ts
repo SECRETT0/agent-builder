@@ -4,7 +4,7 @@ import type { Connection } from "@/lib/types";
 
 const conn: Connection = {
   id: "c1", name: "My Files", transport: "stdio", command: "x", args: [], env: {}, url: "", headers: {},
-  lastTestedAt: null, lastError: null,
+  lastTestedAt: null, lastError: null, sandbox: { enabled: false, network: false, writablePaths: [] },
   tools: [
     { name: "read_file", inputSchema: { type: "object", properties: { path: { type: "string" } } }, annotations: { readOnlyHint: true } },
     { name: "write_file", inputSchema: { type: "object" }, annotations: { readOnlyHint: false, destructiveHint: true } },

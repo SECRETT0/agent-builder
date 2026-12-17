@@ -22,6 +22,8 @@ export function seed(db: Db) {
         env: {},
         url: "",
         headers: {},
+        // Sandbox off by default because it needs bwrap (Linux) or a Mac; turn it on in the connection form.
+        sandbox: { enabled: false, network: false, writablePaths: ["./sandbox"] },
       },
       SEED_CONNECTION_ID,
     );

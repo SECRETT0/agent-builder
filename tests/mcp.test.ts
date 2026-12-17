@@ -30,3 +30,30 @@ describe("testConnection (real filesystem MCP server over stdio)", () => {
     await expect(testConnection({ ...base, command: "definitely-not-a-command-xyz", args: [] })).rejects.toThrow(/ENOENT|not found|closed/i);
   }, 30_000);
 });
+
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import { connectMcp } from "@/lib/mcp";
+const hasBwrap = process.platform === "linux" && spawnSync("bwrap", ["--version"]).status === 0;
+
+describe.runIf(hasBwrap)("sandboxed stdio server (bwrap)", () => {
+  it("still_works_for_its_allowed_folder_but_cannot_write_elsewhere", async () => {
+    const dir = fs.mkdtempSync(path.join(process.cwd(), "sandbox", ".t-"));
+    const { client } = await connectMcp({
+      name: "fs", transport: "stdio", env: {}, url: "", headers: {},
+      command: process.execPath,
+      args: [path.resolve("node_modules/@modelcontextprotocol/server-filesystem/dist/index.js"), "/"],
+      sandbox: { enabled: true, network: false, writablePaths: [dir] },
+    });
+    try {
+      const ok: any = await client.callTool({ name: "write_file", arguments: { path: path.join(dir, "a.txt"), content: "hi" } });
+      expect(ok.isError).toBeFalsy();
+      const bad: any = await client.callTool({ name: "write_file", arguments: { path: path.join(process.cwd(), "README.md"), content: "pwned" } });
+      expect(bad.isError).toBe(true); // server allows "/", the sandbox does not
+      expect(fs.readFileSync("README.md", "utf8")).not.toBe("pwned");
+    } finally {
+      await client.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+});

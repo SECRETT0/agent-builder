@@ -92,6 +92,9 @@ const ConnectionSchema = z
     env: z.record(z.string(), z.string()),
     url: z.string().trim(),
     headers: z.record(z.string(), z.string()),
+    sandbox: z
+      .object({ enabled: z.boolean(), network: z.boolean(), writablePaths: z.array(z.string()) })
+      .default({ enabled: false, network: false, writablePaths: [] }),
   })
   .refine((c) => (c.transport === "stdio" ? c.command.length > 0 : c.url.length > 0), {
     message: "stdio needs a command; HTTP needs a URL",

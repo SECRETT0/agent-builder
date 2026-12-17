@@ -1,3 +1,4 @@
+import type { SandboxOptions } from "./sandbox";
 export type ProviderId = "anthropic" | "openai" | "ollama";
 
 export interface ModelConfig {
@@ -57,13 +58,15 @@ export interface Connection {
   env: Record<string, string>;
   url: string;
   headers: Record<string, string>;
+  /** Optional OS sandbox for stdio servers (see sandbox.ts). */
+  sandbox: SandboxOptions;
   /** Tool list cached from the last successful Test. */
   tools: McpToolInfo[];
   lastTestedAt: string | null;
   lastError: string | null;
 }
 
-export type ConnectionInput = Omit<Connection, "id" | "tools" | "lastTestedAt" | "lastError">;
+export type ConnectionInput = Omit<Connection, "id" | "tools" | "lastTestedAt" | "lastError" | "sandbox"> & { sandbox?: SandboxOptions };
 
 export type RunStatus = "running" | "completed" | "awaiting-approval" | "error";
 

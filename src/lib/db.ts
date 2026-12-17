@@ -85,6 +85,7 @@ export function openDb(file: string): Db {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   db.exec(SCHEMA);
+  migrate(db);
   return db;
 }
 
@@ -99,4 +100,13 @@ export function getDb(): Db {
     moveConnectionSecrets(g.__agentBuilderDb); // older installs may have stored literal tokens
   }
   return g.__agentBuilderDb;
+}
+
+/** Additive migrations for databases created by earlier versions. */
+function migrate(db: Db) {
+  const has = (table: string, col: string) =>
+    (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === col);
+  if (!has("connections", "sandbox")) {
+    db.exec(`ALTER TABLE connections ADD COLUMN sandbox TEXT NOT NULL DEFAULT '{"enabled":false,"network":false,"writablePaths":[]}'`);
+  }
 }

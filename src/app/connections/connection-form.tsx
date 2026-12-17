@@ -32,6 +32,11 @@ export function ConnectionForm({ connection }: { connection: Connection | null }
         env: fromLines(String(form.get("env") ?? "")),
         url: String(form.get("url") ?? ""),
         headers: fromLines(String(form.get("headers") ?? "")),
+        sandbox: {
+          enabled: form.get("sandbox") === "on",
+          network: form.get("sandboxNetwork") === "on",
+          writablePaths: String(form.get("writablePaths") ?? "").split("\n").map((p) => p.trim()).filter(Boolean),
+        },
       });
       if (!res.ok) return setError(res.error);
       const moved = res.data?.movedSecrets ?? [];
@@ -73,6 +78,25 @@ export function ConnectionForm({ connection }: { connection: Connection | null }
             <textarea name="args" className="field mt-1 min-h-20" defaultValue={connection?.args.join("\n")} placeholder={"-y\n@modelcontextprotocol/server-filesystem\n./sandbox"} />
             <span className="mt-1 block text-[13px] text-muted">Runs from the project folder, so relative paths start there.</span>
           </label>
+          <fieldset className="rounded-md border border-line p-3">
+            <legend className="label px-1">Sandbox</legend>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" name="sandbox" defaultChecked={connection?.sandbox.enabled} className="accent-[var(--color-accent)]" />
+              Run this server in an OS sandbox
+            </label>
+            <p className="mt-1 text-[13px] text-muted">
+              Linux uses bubblewrap (<code className="font-mono">bwrap</code>, install it first); macOS uses sandbox-exec (untested). Not available on Windows.
+              The server gets a read-only filesystem, cannot see your home folder (except this project), <code className="font-mono">.env.local</code> or <code className="font-mono">data/</code>, and can only write to the paths below.
+            </p>
+            <label className="mt-2 flex items-center gap-2">
+              <input type="checkbox" name="sandboxNetwork" defaultChecked={connection?.sandbox.network} className="accent-[var(--color-accent)]" />
+              Allow network access
+            </label>
+            <label className="mt-2 block">
+              <span className="label">Writable paths, one per line</span>
+              <textarea name="writablePaths" className="field mt-1 min-h-14" defaultValue={connection?.sandbox.writablePaths.join("\n")} placeholder="./sandbox" />
+            </label>
+          </fieldset>
           <label className="block">
             <span className="label">Environment, KEY=value per line</span>
             <textarea name="env" className="field mt-1 min-h-16" defaultValue={connection ? toLines(connection.env) : ""} placeholder="GITHUB_TOKEN=${GITHUB_TOKEN}" />

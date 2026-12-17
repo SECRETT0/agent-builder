@@ -3,6 +3,17 @@ import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotoc
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Connection, McpToolInfo } from "./types";
 import { currentEnv } from "./secrets";
+import { sandboxCommand, type SandboxOptions } from "./sandbox";
+import os from "node:os";
+import fs from "node:fs";
+import path from "node:path";
+
+function sandboxContext() {
+  const cwd = process.cwd();
+  const hideFiles = fs.readdirSync(cwd).filter((f) => f.startsWith(".env") && f !== ".env.example").map((f) => path.join(cwd, f));
+  const data = path.join(cwd, "data");
+  return { cwd, home: os.homedir(), execDir: path.dirname(process.execPath), hideFiles, hideDirs: fs.existsSync(data) ? [data] : [] };
+}
 export { defaultRequiresApproval } from "./tool-policy";
 
 /** Replace ${VAR} with process.env.VAR. Unknown variables are an error so misconfigurations show up in Test. */
@@ -18,7 +29,9 @@ export function resolveEnvRefs(values: Record<string, string>, env: Record<strin
   return out;
 }
 
-type ConnectionConfig = Pick<Connection, "name" | "transport" | "command" | "args" | "env" | "url" | "headers">;
+type ConnectionConfig = Pick<Connection, "name" | "transport" | "command" | "args" | "env" | "url" | "headers"> & {
+  sandbox?: SandboxOptions;
+};
 
 const CONNECT_TIMEOUT_MS = 20_000;
 
@@ -37,9 +50,12 @@ export async function connectMcp(conn: ConnectionConfig): Promise<{ client: Clie
   let transport;
   if (conn.transport === "stdio") {
     if (!conn.command.trim()) throw new Error("A stdio connection needs a command");
+    const { command, args } = conn.sandbox?.enabled
+      ? sandboxCommand(process.platform, conn.command, conn.args, conn.sandbox, sandboxContext())
+      : { command: conn.command, args: conn.args };
     const stdio = new StdioClientTransport({
-      command: conn.command,
-      args: conn.args,
+      command,
+      args,
       env: { ...getDefaultEnvironment(), ...resolveEnvRefs(conn.env) },
       cwd: process.cwd(),
       stderr: "pipe",
@@ -105,7 +121,7 @@ const g = globalThis as unknown as { __mcpPool?: Map<string, Pooled> };
 const pool = (g.__mcpPool ??= new Map());
 const IDLE_MS = 5 * 60_000;
 
-const configKey = (c: Connection) => JSON.stringify([c.transport, c.command, c.args, c.env, c.url, c.headers]);
+const configKey = (c: Connection) => JSON.stringify([c.transport, c.command, c.args, c.env, c.url, c.headers, c.sandbox]);
 
 export async function getPooledClient(conn: Connection): Promise<Client> {
   const key = configKey(conn);

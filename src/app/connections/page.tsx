@@ -29,7 +29,14 @@ export default function ConnectionsPage() {
                 <li key={c.id} className="rounded-md border border-line bg-surface">
                   <div className="flex flex-wrap items-center gap-3 p-4">
                     <div className="min-w-0 flex-1">
-                      <p className="font-semibold">{c.name}</p>
+                      <p className="font-semibold">
+                        {c.name}
+                        {c.transport === "stdio" && (
+                          <span className={`ml-2 font-mono text-[12px] font-normal ${c.sandbox.enabled ? "text-ok" : "text-muted"}`}>
+                            {c.sandbox.enabled ? `sandboxed${c.sandbox.network ? " + network" : ", no network"}` : "not sandboxed"}
+                          </span>
+                        )}
+                      </p>
                       <p className="font-mono text-[12px] text-muted break-all">
                         {c.transport === "stdio" ? `${c.command} ${c.args.join(" ")}` : c.url}
                       </p>
