@@ -170,3 +170,43 @@ describe("approval forgery", () => {
     expect(counter.calls).toHaveLength(0);
   });
 });
+
+describe("loop breaker", () => {
+  it("stops_tools_after_three_identical_calls_and_asks_the_model_to_answer", async () => {
+    const model = scriptedModel([{ toolCall: { name: "count", input: { n: 1 } } }]); // the model is stuck
+    const counter = counterTool();
+    const logger = memoryLogger();
+    const result = runAgent({
+      model, agent: { ...agent, maxSteps: 10 }, skills: [], tools: { count: counter.tool },
+      approvalRequired: [], messages: userSays("go"), logger,
+    });
+    await result.consumeStream().then(() => {}, () => {});
+    expect(counter.calls).toHaveLength(3);
+    expect(model.doStreamCalls.length).toBeLessThanOrEqual(4);
+    expect(model.doStreamCalls[3]?.toolChoice).toEqual({ type: "none" });
+    expect(logger.events.find((e) => e.type === "loop-detected")?.payload).toMatchObject({ toolName: "count", repeats: 3 });
+  });
+
+  it("does_not_trigger_when_inputs_differ", async () => {
+    let n = 0;
+    const { MockLanguageModelV4 } = await import("ai/test");
+    const { simulateReadableStream } = await import("ai");
+    const model = new MockLanguageModelV4({
+      doStream: async () => {
+        n++;
+        const chunks = n <= 4
+          ? [{ type: "tool-call", toolCallId: `c${n}`, toolName: "count", input: JSON.stringify({ n }) },
+             { type: "finish", finishReason: { unified: "tool-calls", raw: undefined }, usage: { inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined }, outputTokens: { total: 1, text: 1, reasoning: undefined } } }]
+          : [{ type: "text-start", id: "t" }, { type: "text-delta", id: "t", delta: "done" }, { type: "text-end", id: "t" },
+             { type: "finish", finishReason: { unified: "stop", raw: undefined }, usage: { inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined }, outputTokens: { total: 1, text: 1, reasoning: undefined } } }];
+        return { stream: simulateReadableStream({ chunks: chunks as never[] }) };
+      },
+    });
+    const counter = counterTool();
+    const logger = memoryLogger();
+    const result = runAgent({ model, agent, skills: [], tools: { count: counter.tool }, approvalRequired: [], messages: userSays("go"), logger });
+    expect(await result.text).toBe("done");
+    expect(counter.calls).toHaveLength(4);
+    expect(logger.events.some((e) => e.type === "loop-detected")).toBe(false);
+  });
+});

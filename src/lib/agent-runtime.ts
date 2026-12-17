@@ -81,6 +81,27 @@ function logStep(logger: RunLogger, step: StepResult<ToolSet>) {
   });
 }
 
+export const LOOP_THRESHOLD = 3;
+
+function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`;
+  if (v && typeof v === "object") {
+    return `{${Object.keys(v as object).sort().map((k) => `${JSON.stringify(k)}:${stableJson((v as Record<string, unknown>)[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v);
+}
+
+/**
+ * Small models often get stuck calling the same tool with the same input. Returns the
+ * repeated call when the last `threshold` tool calls across steps are identical.
+ */
+export function detectLoop(steps: { toolCalls: { toolName: string; input: unknown }[] }[], threshold = LOOP_THRESHOLD) {
+  const calls = steps.flatMap((s) => s.toolCalls);
+  if (calls.length < threshold) return null;
+  const tail = calls.slice(-threshold).map((c) => `${c.toolName}:${stableJson(c.input)}`);
+  return tail.every((k) => k === tail[0]) ? calls[calls.length - 1] : null;
+}
+
 /** The single agent loop: one streamText call with tool calling, bounded by maxSteps. */
 export function runAgent(o: RunAgentOptions) {
   const toolApproval: Record<string, "user-approval"> = Object.fromEntries(
@@ -88,14 +109,29 @@ export function runAgent(o: RunAgentOptions) {
   );
   let steps = 0;
   let pendingApproval = false;
+  let loopLogged = false;
+  const baseInstructions = buildSystemPrompt(o.agent.systemPrompt, o.skills);
 
   return streamText({
     model: o.model,
-    instructions: buildSystemPrompt(o.agent.systemPrompt, o.skills),
+    instructions: baseInstructions,
     messages: o.messages,
     tools: o.tools,
     temperature: o.agent.model.temperature,
-    stopWhen: isStepCount(o.agent.maxSteps),
+    // Stop at the step limit, or if the model keeps looping even after tools were switched off.
+    stopWhen: [isStepCount(o.agent.maxSteps), ({ steps }) => detectLoop(steps, LOOP_THRESHOLD + 1) !== null],
+    prepareStep: ({ steps }) => {
+      const loop = detectLoop(steps);
+      if (!loop) return undefined;
+      if (!loopLogged) {
+        loopLogged = true;
+        o.logger.event("loop-detected", { toolName: loop.toolName, input: loop.input, repeats: LOOP_THRESHOLD });
+      }
+      return {
+        toolChoice: "none" as const,
+        instructions: `${baseInstructions}\n\nNote from the runtime: you called \`${loop.toolName}\` with the same input ${LOOP_THRESHOLD} times in a row and got the same kind of result. Do not call tools again. Answer the user with what you have, or explain what is blocking you.`,
+      };
+    },
     toolApproval,
     experimental_toolApprovalSecret: o.approvalSecret,
     abortSignal: o.abortSignal,
