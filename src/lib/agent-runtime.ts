@@ -1,10 +1,11 @@
 import {
-  streamText, tool, isStepCount,
+  streamText, tool, isStepCount, wrapLanguageModel,
   type LanguageModel, type ModelMessage, type ToolSet, type StepResult,
 } from "ai";
 import { z } from "zod";
 import { getSkill, readSkillFile, type ParsedSkill } from "./skills";
 import type { RunEventType, RunStatus } from "./types";
+import { textToolCallRepair } from "./text-tool-calls";
 
 export function buildSystemPrompt(systemPrompt: string, skills: Pick<ParsedSkill, "name" | "description">[]): string {
   const base = systemPrompt.trim();
@@ -112,8 +113,14 @@ export function runAgent(o: RunAgentOptions) {
   let loopLogged = false;
   const baseInstructions = buildSystemPrompt(o.agent.systemPrompt, o.skills);
 
+  // Recover tool calls written as text (common with small local models); see text-tool-calls.ts.
+  const model = wrapLanguageModel({
+    model: o.model as Parameters<typeof wrapLanguageModel>[0]["model"],
+    middleware: textToolCallRepair((c) => o.logger.event("tool-call-repaired", c)),
+  });
+
   return streamText({
-    model: o.model,
+    model,
     instructions: baseInstructions,
     messages: o.messages,
     tools: o.tools,

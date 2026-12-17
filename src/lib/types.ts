@@ -94,6 +94,7 @@ export type RunEventType =
   | "approval-request"
   | "tool-definition-changed"
   | "loop-detected"
+  | "tool-call-repaired"
   | "error"
   | "finish";
 

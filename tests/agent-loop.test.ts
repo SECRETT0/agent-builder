@@ -210,3 +210,36 @@ describe("loop breaker", () => {
     expect(logger.events.some((e) => e.type === "loop-detected")).toBe(false);
   });
 });
+
+describe("text tool-call recovery", () => {
+  it("runs_a_tool_call_that_the_model_wrote_as_text", async () => {
+    const counter = counterTool();
+    const logger = memoryLogger();
+    const result = runAgent({
+      model: scriptedModel([{ text: '<tool_call>{"name": "count", "arguments": {"n": 5}}</tool_call>' }, { text: "Counted." }]),
+      agent, skills: [], tools: { count: counter.tool }, approvalRequired: [], messages: userSays("count to 5"), logger,
+    });
+    expect(await result.text).toBe("Counted.");
+    expect(counter.calls).toEqual([{ n: 5 }]);
+    expect(logger.events.find((e) => e.type === "tool-call-repaired")?.payload).toMatchObject({ toolName: "count" });
+  });
+
+  it("still_asks_for_approval_on_a_recovered_call_to_a_writing_tool", async () => {
+    const counter = counterTool();
+    const result = runAgent({
+      model: scriptedModel([{ text: '{"name":"count","arguments":{"n":1}}' }]),
+      agent, skills: [], tools: { count: counter.tool }, approvalRequired: ["count"], messages: userSays("go"), logger: memoryLogger(),
+    });
+    await result.consumeStream();
+    expect(counter.calls).toHaveLength(0);
+    expect((await result.content).some((p) => p.type === "tool-approval-request")).toBe(true);
+  });
+
+  it("streams_normal_text_unchanged", async () => {
+    const result = runAgent({
+      model: scriptedModel([{ text: "Plain answer {not a call}" }]),
+      agent, skills: [], tools: { count: counterTool().tool }, approvalRequired: [], messages: userSays("hi"), logger: memoryLogger(),
+    });
+    expect(await result.text).toBe("Plain answer {not a call}");
+  });
+});
