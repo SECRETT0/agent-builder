@@ -33,6 +33,7 @@ export default async function EditAgentPage({ params }: { params: Promise<{ id: 
         skills={listSkills(defaultSkillsDir()).skills.map(({ name, description }) => ({ name, description }))}
         connections={repo.listConnections(db)}
         providers={providerStatus()}
+        probes={repo.listProbes(getDb())}
       />
     </>
   );

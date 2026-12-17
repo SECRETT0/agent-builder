@@ -9,6 +9,8 @@ import { testConnection, dropPooledClient } from "@/lib/mcp";
 import { defaultSkillsDir, deleteSkill, saveSkill } from "@/lib/skills";
 import type { McpToolInfo } from "@/lib/types";
 import { trustTools } from "@/lib/trust";
+import { runProbes } from "@/lib/probe";
+import { getModel } from "@/lib/models";
 import { envFilePath, extractSecrets, upsertEnvFile } from "@/lib/secrets";
 
 const AgentSchema = z.object({
@@ -154,4 +156,17 @@ export async function acceptToolDefinitionsAction(id: string) {
   if (!conn) return;
   repo.setToolPins(db, id, conn.tools);
   revalidatePath("/connections");
+}
+
+export async function runProbeAction(provider: string, modelId: string): Promise<ActionResult<{ passed: number; total: number }>> {
+  const parsed = z.object({ provider: z.enum(["anthropic", "openai", "ollama"]), modelId: z.string().min(1) }).safeParse({ provider, modelId });
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  try {
+    const results = await runProbes(getModel({ provider: parsed.data.provider, modelId, temperature: 0 }));
+    repo.saveProbe(getDb(), provider, modelId, results);
+    revalidatePath("/models");
+    return { ok: true, data: { passed: results.filter((r) => r.pass).length, total: results.length } };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
 }

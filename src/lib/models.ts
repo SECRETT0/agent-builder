@@ -16,7 +16,7 @@ export function getModel(cfg: ModelConfig): LanguageModel {
       requireKey("OPENAI_API_KEY");
       return createOpenAI({ apiKey: process.env.OPENAI_API_KEY })(cfg.modelId);
     case "ollama":
-      return createOllama({ baseURL: process.env.OLLAMA_BASE_URL || "http://localhost:11434/api" })(cfg.modelId);
+      return createOllama({ baseURL: ollamaBaseUrl() })(cfg.modelId);
     default:
       throw new Error(`Unknown provider "${(cfg as ModelConfig).provider}"`);
   }
@@ -29,4 +29,18 @@ function requireKey(name: string) {
 /** Safe to send to the browser: only whether each provider is configured, never the key. */
 export function providerStatus() {
   return PROVIDERS.map((p) => ({ ...p, configured: p.envKey ? Boolean(process.env[p.envKey]) : true }));
+}
+
+export const ollamaBaseUrl = () => process.env.OLLAMA_BASE_URL || "http://localhost:11434/api";
+
+/** Models installed in the local Ollama, or an error message if Ollama isn't reachable. */
+export async function listOllamaModels(): Promise<{ models: string[]; error: string | null }> {
+  try {
+    const res = await fetch(`${ollamaBaseUrl()}/tags`, { signal: AbortSignal.timeout(3000) });
+    if (!res.ok) return { models: [], error: `Ollama answered ${res.status}` };
+    const body = (await res.json()) as { models?: { name: string }[] };
+    return { models: (body.models ?? []).map((m) => m.name).sort(), error: null };
+  } catch (e) {
+    return { models: [], error: `Ollama isn't reachable at ${ollamaBaseUrl()} (${(e as Error).message})` };
+  }
 }

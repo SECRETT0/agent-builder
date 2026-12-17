@@ -16,6 +16,7 @@ export default function NewAgentPage() {
         skills={listSkills(defaultSkillsDir()).skills.map(({ name, description }) => ({ name, description }))}
         connections={repo.listConnections(getDb())}
         providers={providerStatus()}
+        probes={repo.listProbes(getDb())}
       />
     </>
   );

@@ -84,6 +84,9 @@ src/lib/
   tool-policy.ts    Default policy: tools not annotated read-only ask first
   agent-runtime.ts  System prompt, skill tools, and the agent loop (runAgent)
   models.ts         Provider -> AI SDK model (server only)
+  text-tool-calls.ts  Recovers tool calls a model wrote as text
+  claims.ts         Flags "done" claims no successful tool call backs
+  probe.ts          Model capability probe (Models page)
 src/app/
   api/agents/[id]/chat/route.ts   One chat turn = one run
   actions.ts                      Server actions for the forms
@@ -91,6 +94,15 @@ src/app/
 ```
 
 A chat turn works like this. The browser (`useChat`) posts the conversation to the chat route. The route loads the agent, its skills and connections, connects to each MCP server (kept alive between turns), and builds one tool set: `load_skill`, `read_skill_file` and the enabled MCP tools. `runAgent` makes a single `streamText` call. The AI SDK runs the tool loop, and `stopWhen: isStepCount(maxSteps)` caps the steps. Tools marked "ask first" use the AI SDK's `toolApproval`. The call pauses, the UI shows Approve and Deny, and the decision is sent back as the next request. Approvals are HMAC-signed (`TOOL_APPROVAL_SECRET`, or a generated `data/.approval-secret`), so a crafted chat history can't approve its own write. Every step, tool call, result, error and token count is written to the `runs` and `run_events` tables, which the Runs page reads. The conversation is saved so a reload keeps it.
+
+## Reliability with local models
+
+Small and local models fail in a few predictable ways. Agent Builder handles four of them:
+
+- **Loops.** If the model calls the same tool with the same arguments 3 times in one turn, the next step is forced to answer in text, and the run log records `loop-detected`.
+- **Tool calls written as text.** Some models print `<tool_call>{...}</tool_call>`, a bare JSON object, or `[TOOL_CALLS]` instead of using the tool-calling API. These are parsed back into real tool calls (still subject to approval) and logged as `tool-call-repaired`.
+- **Claimed success.** If the final answer says it saved, wrote or created something, but no writing tool succeeded in that turn, the chat shows an "Unverified" note and the run log records `unverified-claim`. This is a keyword check, so it can miss claims and occasionally flag honest ones.
+- **Which model can drive which agent.** The Models page lists your installed Ollama models and the configured cloud models. "Run probe" gives a model four short scripted tasks with fake tools (one call, no call needed, a two-step chain, typed arguments) and records the score. The agent form shows the score for the selected model. Four tasks is a smoke test, not a benchmark. **The probes have only been checked against a scripted stand-in for Ollama, not against real models.**
 
 ## Security
 

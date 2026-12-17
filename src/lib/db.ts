@@ -68,6 +68,17 @@ CREATE TABLE IF NOT EXISTS run_events (
 );
 CREATE INDEX IF NOT EXISTS run_events_run ON run_events(run_id, id);
 
+-- Results of the model capability probe (probe.ts), latest per model.
+CREATE TABLE IF NOT EXISTS model_probes (
+  provider TEXT NOT NULL,
+  model_id TEXT NOT NULL,
+  results TEXT NOT NULL,
+  passed INTEGER NOT NULL,
+  total INTEGER NOT NULL,
+  probed_at TEXT NOT NULL,
+  PRIMARY KEY (provider, model_id)
+);
+
 -- Tool definitions the user accepted, per connection (see tool-pins.ts).
 CREATE TABLE IF NOT EXISTS tool_pins (
   connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,

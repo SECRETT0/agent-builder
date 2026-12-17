@@ -7,12 +7,15 @@ import { saveAgentAction } from "@/app/actions";
 import { effectiveSetting, toolKey } from "@/lib/tool-policy";
 import { PROVIDERS } from "@/lib/providers";
 import type { Agent, Connection, ProviderId, ToolSetting } from "@/lib/types";
+import type { ModelProbe } from "@/lib/repo";
+import { ProbeCard } from "@/components/probe-card";
 
 type Props = {
   agent: Agent | null;
   skills: { name: string; description: string }[];
   connections: Connection[];
   providers: { id: ProviderId; label: string; envKey: string | null; configured: boolean }[];
+  probes: ModelProbe[];
 };
 
 function Section({ n, title, hint, children }: { n: string; title: string; hint?: string; children: React.ReactNode }) {
@@ -28,7 +31,7 @@ function Section({ n, title, hint, children }: { n: string; title: string; hint?
   );
 }
 
-export function AgentForm({ agent, skills, connections, providers }: Props) {
+export function AgentForm({ agent, skills, connections, providers, probes }: Props) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -137,6 +140,11 @@ export function AgentForm({ agent, skills, connections, providers }: Props) {
           {!providerInfo.configured && (
             <p className="mt-3 text-caution">Set <code className="font-mono">{providerInfo.envKey}</code> in <code className="font-mono">.env.local</code> and restart the dev server before chatting with this agent.</p>
           )}
+          <div className="mt-4 rounded-md border border-line bg-surface p-3">
+            <p className="label mb-1">Capability probe for this model</p>
+            <ProbeCard probe={probes.find((p) => p.provider === provider && p.modelId === modelId) ?? null} />
+            <Link href="/models" className="mt-1 inline-block text-[13px] text-accent underline">Probe models</Link>
+          </div>
           {provider === "ollama" && <p className="mt-3 text-muted">Ollama must be running locally with this model pulled (<code className="font-mono">ollama pull {modelId}</code>). Tool calling needs a model that supports it.</p>}
         </Section>
 

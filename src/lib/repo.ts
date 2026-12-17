@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Db } from "./db";
 import { toolFingerprint, type Pin } from "./tool-pins";
 import { DEFAULT_SANDBOX } from "./sandbox";
+import type { ProbeResult } from "./probe";
 import type {
   Agent, AgentInput, Connection, ConnectionInput, McpToolInfo, Run, RunEvent, RunEventType, RunStatus,
 } from "./types";
@@ -232,4 +233,21 @@ export function setToolPins(db: Db, connectionId: string, tools: McpToolInfo[]) 
 
 export function hasToolPins(db: Db, connectionId: string): boolean {
   return Boolean(db.prepare("SELECT 1 FROM tool_pins WHERE connection_id=? LIMIT 1").get(connectionId));
+}
+
+// ---------- model probes ----------
+export interface ModelProbe { provider: string; modelId: string; results: ProbeResult[]; passed: number; total: number; probedAt: string }
+
+export function saveProbe(db: Db, provider: string, modelId: string, results: ProbeResult[]) {
+  const passed = results.filter((r) => r.pass).length;
+  db.prepare(
+    `INSERT INTO model_probes (provider, model_id, results, passed, total, probed_at) VALUES (?,?,?,?,?,?)
+     ON CONFLICT(provider, model_id) DO UPDATE SET results=excluded.results, passed=excluded.passed, total=excluded.total, probed_at=excluded.probed_at`,
+  ).run(provider, modelId, json(results), passed, results.length, now());
+}
+
+export function listProbes(db: Db): ModelProbe[] {
+  return (db.prepare("SELECT * FROM model_probes ORDER BY probed_at DESC").all() as {
+    provider: string; model_id: string; results: string; passed: number; total: number; probed_at: string;
+  }[]).map((r) => ({ provider: r.provider, modelId: r.model_id, results: parse(r.results, []), passed: r.passed, total: r.total, probedAt: r.probed_at }));
 }
