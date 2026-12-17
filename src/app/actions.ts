@@ -1,0 +1,133 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { getDb } from "@/lib/db";
+import * as repo from "@/lib/repo";
+import { testConnection, dropPooledClient } from "@/lib/mcp";
+import { defaultSkillsDir, deleteSkill, saveSkill } from "@/lib/skills";
+import type { McpToolInfo } from "@/lib/types";
+
+const AgentSchema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(80),
+  description: z.string().max(500),
+  systemPrompt: z.string().max(20_000),
+  model: z.object({
+    provider: z.enum(["anthropic", "openai", "ollama"]),
+    modelId: z.string().trim().min(1, "Model id is required"),
+    temperature: z.number().min(0).max(2),
+  }),
+  skills: z.array(z.string()),
+  connectionIds: z.array(z.string()),
+  toolSettings: z.record(z.string(), z.object({ enabled: z.boolean(), requireApproval: z.boolean() })),
+  maxSteps: z.number().int().min(1).max(100),
+});
+
+export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
+
+const firstIssue = (e: z.ZodError) => e.issues[0]?.message ?? "Invalid input";
+
+export async function saveAgentAction(id: string | null, input: unknown): Promise<ActionResult<{ id: string }>> {
+  const parsed = AgentSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  const db = getDb();
+  const agent = id ? repo.updateAgent(db, id, parsed.data) : repo.createAgent(db, parsed.data);
+  revalidatePath("/agents");
+  return { ok: true, data: { id: agent.id } };
+}
+
+export async function deleteAgentAction(id: string) {
+  repo.deleteAgent(getDb(), id);
+  revalidatePath("/agents");
+  redirect("/agents");
+}
+
+export async function newConversationAction(agentId: string) {
+  repo.createConversation(getDb(), agentId);
+  revalidatePath(`/agents/${agentId}/chat`);
+}
+
+// ---------- skills ----------
+export async function createSkillAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
+  try {
+    const s = saveSkill(defaultSkillsDir(), {
+      name: String(form.get("name") ?? "").trim(),
+      description: String(form.get("description") ?? ""),
+      instructions: String(form.get("instructions") ?? ""),
+    });
+    revalidatePath("/skills");
+    redirect(`/skills/${s.name}`);
+  } catch (e) {
+    if (isRedirect(e)) throw e;
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+export async function updateSkillAction(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
+  try {
+    saveSkill(defaultSkillsDir(), { folder: String(form.get("folder")), raw: String(form.get("raw") ?? "") });
+    revalidatePath("/skills");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+export async function deleteSkillAction(name: string) {
+  deleteSkill(defaultSkillsDir(), name);
+  revalidatePath("/skills");
+  redirect("/skills");
+}
+
+// ---------- connections ----------
+const ConnectionSchema = z
+  .object({
+    name: z.string().trim().min(1, "Name is required").max(60),
+    transport: z.enum(["stdio", "http"]),
+    command: z.string().trim(),
+    args: z.array(z.string()),
+    env: z.record(z.string(), z.string()),
+    url: z.string().trim(),
+    headers: z.record(z.string(), z.string()),
+  })
+  .refine((c) => (c.transport === "stdio" ? c.command.length > 0 : c.url.length > 0), {
+    message: "stdio needs a command; HTTP needs a URL",
+  });
+
+export async function saveConnectionAction(id: string | null, input: unknown): Promise<ActionResult<{ id: string }>> {
+  const parsed = ConnectionSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  const db = getDb();
+  const c = id ? repo.updateConnection(db, id, parsed.data) : repo.createConnection(db, parsed.data);
+  if (id) await dropPooledClient(id); // config changed; reconnect on next chat
+  revalidatePath("/connections");
+  return { ok: true, data: { id: c.id } };
+}
+
+export async function testConnectionAction(id: string): Promise<ActionResult<{ tools: McpToolInfo[] }>> {
+  const db = getDb();
+  const conn = repo.getConnection(db, id);
+  if (!conn) return { ok: false, error: "Connection not found" };
+  try {
+    const tools = await testConnection(conn);
+    repo.recordConnectionTest(db, id, { tools });
+    revalidatePath("/connections");
+    return { ok: true, data: { tools } };
+  } catch (e) {
+    const error = (e as Error).message || String(e);
+    repo.recordConnectionTest(db, id, { error });
+    revalidatePath("/connections");
+    return { ok: false, error };
+  }
+}
+
+export async function deleteConnectionAction(id: string) {
+  await dropPooledClient(id);
+  repo.deleteConnection(getDb(), id);
+  revalidatePath("/connections");
+}
+
+function isRedirect(e: unknown) {
+  return typeof e === "object" && e !== null && "digest" in e && String((e as { digest: unknown }).digest).startsWith("NEXT_REDIRECT");
+}

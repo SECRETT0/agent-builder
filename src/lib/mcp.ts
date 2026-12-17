@@ -1,0 +1,135 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { Connection, McpToolInfo } from "./types";
+export { defaultRequiresApproval } from "./tool-policy";
+
+/** Replace ${VAR} with process.env.VAR. Unknown variables are an error so misconfigurations show up in Test. */
+export function resolveEnvRefs(values: Record<string, string>, env: Record<string, string | undefined> = process.env): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(values)) {
+    out[k] = v.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) => {
+      const val = env[name];
+      if (val === undefined) throw new Error(`Environment variable ${name} (used by ${k}) is not set in .env.local`);
+      return val;
+    });
+  }
+  return out;
+}
+
+type ConnectionConfig = Pick<Connection, "name" | "transport" | "command" | "args" | "env" | "url" | "headers">;
+
+const CONNECT_TIMEOUT_MS = 20_000;
+
+function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`${what} timed out after ${ms / 1000}s`)), ms);
+    p.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
+}
+
+/** Open a fresh MCP client. Caller owns it and must close it. */
+export async function connectMcp(conn: ConnectionConfig): Promise<{ client: Client; stderr: () => string }> {
+  const client = new Client({ name: "agent-builder", version: "0.1.0" });
+  let stderrBuf = "";
+
+  let transport;
+  if (conn.transport === "stdio") {
+    if (!conn.command.trim()) throw new Error("A stdio connection needs a command");
+    const stdio = new StdioClientTransport({
+      command: conn.command,
+      args: conn.args,
+      env: { ...getDefaultEnvironment(), ...resolveEnvRefs(conn.env) },
+      cwd: process.cwd(),
+      stderr: "pipe",
+    });
+    stdio.stderr?.on("data", (d: Buffer) => {
+      stderrBuf = (stderrBuf + d.toString()).slice(-4000);
+    });
+    transport = stdio;
+  } else {
+    let url: URL;
+    try {
+      url = new URL(conn.url);
+    } catch {
+      throw new Error(`"${conn.url}" is not a valid URL`);
+    }
+    transport = new StreamableHTTPClientTransport(url, {
+      requestInit: { headers: resolveEnvRefs(conn.headers) },
+    });
+  }
+
+  try {
+    await withTimeout(client.connect(transport), CONNECT_TIMEOUT_MS, `Connecting to "${conn.name}"`);
+  } catch (e) {
+    await client.close().catch(() => {});
+    const detail = stderrBuf.trim() ? `\n\nServer stderr:\n${stderrBuf.trim()}` : "";
+    throw new Error(`${(e as Error).message}${detail}`);
+  }
+  return { client, stderr: () => stderrBuf };
+}
+
+export async function listMcpTools(client: Client): Promise<McpToolInfo[]> {
+  const tools: McpToolInfo[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await client.listTools(cursor ? { cursor } : undefined);
+    for (const t of page.tools) {
+      tools.push({
+        name: t.name,
+        description: t.description,
+        inputSchema: t.inputSchema as Record<string, unknown>,
+        annotations: t.annotations,
+      });
+    }
+    cursor = page.nextCursor;
+  } while (cursor);
+  return tools;
+}
+
+/** Connect, list tools, disconnect. Used by the Connections page "Test" button. */
+export async function testConnection(conn: ConnectionConfig): Promise<McpToolInfo[]> {
+  const { client } = await connectMcp(conn);
+  try {
+    return await listMcpTools(client);
+  } finally {
+    await client.close().catch(() => {});
+  }
+}
+
+
+// ---------- process-wide pool, so chat turns don't respawn servers ----------
+type Pooled = { key: string; client: Client; lastUsed: number };
+const g = globalThis as unknown as { __mcpPool?: Map<string, Pooled> };
+const pool = (g.__mcpPool ??= new Map());
+const IDLE_MS = 5 * 60_000;
+
+const configKey = (c: Connection) => JSON.stringify([c.transport, c.command, c.args, c.env, c.url, c.headers]);
+
+export async function getPooledClient(conn: Connection): Promise<Client> {
+  const key = configKey(conn);
+  const existing = pool.get(conn.id);
+  if (existing && existing.key === key) {
+    existing.lastUsed = Date.now();
+    return existing.client;
+  }
+  if (existing) await existing.client.close().catch(() => {});
+  const { client } = await connectMcp(conn);
+  const entry: Pooled = { key, client, lastUsed: Date.now() };
+  client.onclose = () => {
+    if (pool.get(conn.id) === entry) pool.delete(conn.id);
+  };
+  pool.set(conn.id, entry);
+  return client;
+}
+
+export async function dropPooledClient(connectionId: string) {
+  const e = pool.get(connectionId);
+  pool.delete(connectionId);
+  await e?.client.close().catch(() => {});
+}
+
+const sweeper = setInterval(() => {
+  for (const [id, e] of pool) if (Date.now() - e.lastUsed > IDLE_MS) void dropPooledClient(id);
+}, 60_000);
+sweeper.unref?.();

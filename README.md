@@ -1,0 +1,108 @@
+# Agent Builder
+
+A local-first, single-user prototype for building AI agents from three parts:
+
+- **A model**: Anthropic, OpenAI or a local Ollama model, through the [Vercel AI SDK](https://ai-sdk.dev).
+- **Skills**: folders of markdown instructions the agent loads only when it needs them.
+- **Connections**: [MCP](https://modelcontextprotocol.io) servers whose tools the agent can call, switched on or off per tool, with approval required for anything that writes.
+
+Everything runs on your machine. There is no auth and no deployment story: it is meant for one person tinkering locally.
+
+## Setup
+
+Requires Node.js 20.9 or newer.
+
+```bash
+npm install
+cp .env.example .env.local   # add the keys for the providers you use
+npm run dev                  # http://localhost:3000
+```
+
+On first start the app creates `data/agent-builder.db` and seeds an example:
+
+- the **summarize-webpage** skill (`skills/summarize-webpage/`)
+- a **filesystem** connection: the official MCP filesystem server, limited to `./sandbox`
+- a **Page Summarizer** agent that uses both (Claude Sonnet 5.5 by default; switch it to any provider in its edit form)
+
+Try: *"Summarize example-article.html, then save the summary."* Saving asks for your approval in the chat.
+
+`npm test` runs the test suite. `npm run seed` re-creates the example connection and agent if you deleted them.
+
+API keys live only in `.env.local`. They are read on the server and never stored in the database or sent to the browser; the UI only learns whether each provider has a key.
+
+## Add a provider
+
+1. Install its AI SDK package, e.g. `npm install @ai-sdk/mistral`.
+2. Add an entry to `PROVIDERS` in `src/lib/providers.ts` (id, label, env var, suggested model ids).
+3. Add a `case` to `getModel()` in `src/lib/models.ts` that builds the model from the env var.
+4. Add the id to the `provider` enum in `src/app/actions.ts` and to `ProviderId` in `src/lib/types.ts`.
+
+## Add a skill
+
+In the UI: **Skills → New skill**. Or on disk:
+
+```
+skills/
+  my-skill/
+    SKILL.md        # required
+    templates/…     # optional extra files
+```
+
+`SKILL.md` starts with YAML frontmatter:
+
+```markdown
+---
+name: my-skill            # lowercase-kebab-case, must equal the folder name
+description: When to use this skill. This line is all the agent sees up front.
+---
+# Instructions
+…
+```
+
+Only `name` and `description` go into the system prompt. The agent calls `load_skill` to get the full instructions, and `read_skill_file` to read extra files. Broken skills are listed with their error on the Skills page instead of being silently skipped.
+
+## Add an MCP server
+
+**Connections → Add an MCP server**, then **Test**. Test starts the server, lists its tools and caches them for the agent form. If it fails, the error and the server's stderr are shown.
+
+- **stdio**: a command and arguments, run from the project folder. Example: `npx` with args `-y`, `@modelcontextprotocol/server-everything`.
+- **Streamable HTTP**: a URL, plus optional headers.
+
+Put secrets in `.env.local` and reference them as `${VAR}` in env values or headers. The text you type is stored as written, so a literal token would end up in the database.
+
+Then open an agent, tick the connection and set each tool's **Enabled** and **Ask first** toggles. Tools are prefixed with the connection name, e.g. `filesystem__write_file`.
+
+## Architecture
+
+```
+src/lib/
+  types.ts          Agent, Connection, Run shapes
+  db.ts, repo.ts    SQLite schema (better-sqlite3) and plain query functions
+  skills.ts         SKILL.md parsing, validation, list/read/write on disk
+  mcp.ts            MCP client: connect (stdio | HTTP), list tools, test, process-wide pool
+  mcp-tools.ts      MCP tools -> AI SDK dynamic tools, per-agent toggles, approval list
+  tool-policy.ts    Default policy: tools not annotated read-only ask first
+  agent-runtime.ts  System prompt, skill tools, and the agent loop (runAgent)
+  models.ts         Provider -> AI SDK model (server only)
+src/app/
+  api/agents/[id]/chat/route.ts   One chat turn = one run
+  actions.ts                      Server actions for the forms
+  agents/ skills/ connections/ runs/   Pages
+```
+
+A chat turn works like this. The browser (`useChat`) posts the conversation to the chat route. The route loads the agent, its skills and connections, connects to each MCP server (kept alive between turns), and builds one tool set: `load_skill`, `read_skill_file` and the enabled MCP tools. `runAgent` makes a single `streamText` call. The AI SDK runs the tool loop, and `stopWhen: isStepCount(maxSteps)` caps the steps. Tools marked "ask first" use the AI SDK's `toolApproval`. The call pauses, the UI shows Approve and Deny, and the decision is sent back as the next request. Approvals are HMAC-signed (`TOOL_APPROVAL_SECRET`, or a generated `data/.approval-secret`), so a crafted chat history can't approve its own write. Every step, tool call, result, error and token count is written to the `runs` and `run_events` tables, which the Runs page reads. The conversation is saved so a reload keeps it.
+
+## Known limitations
+
+- **Live model calls are not covered by tests.** The loop is tested with a mocked model, and the full UI flow was checked against a scripted stand-in for Ollama's API. Real Anthropic, OpenAI and Ollama calls depend on your keys and models.
+- **Small local models are unreliable at tool calling.** If an Ollama model ignores tools, try a larger one.
+- **The default approval rule trusts server annotations.** A tool is treated as safe only if its server marks it `readOnlyHint: true`. A server that mislabels a writing tool as read-only bypasses approval unless you tick "Ask first" yourself.
+- **stdio servers run as your user, with your permissions.** Only add servers you trust. The filesystem example is limited to `./sandbox` by its own argument.
+- **Tool lists are refreshed from the server at the start of each chat turn.** Toggles for tools that disappear are ignored, and new tools follow the default policy.
+- **Assistant text is shown as plain text,** without markdown rendering.
+- **One conversation per agent at a time.** "New chat" starts a fresh one; older ones stay in the database but there is no history browser.
+- The bundled `@modelcontextprotocol/server-filesystem` 2.4.3 pulls in a `minimatch` version with moderate-severity advisories (`npm audit`). Upgrade it when a fixed release ships.
+
+## License
+
+MIT

@@ -1,0 +1,210 @@
+import { randomUUID } from "node:crypto";
+import type { Db } from "./db";
+import type {
+  Agent, AgentInput, Connection, ConnectionInput, McpToolInfo, Run, RunEvent, RunEventType, RunStatus,
+} from "./types";
+
+const now = () => new Date().toISOString();
+const json = (v: unknown) => JSON.stringify(v);
+const parse = <T>(s: string | null | undefined, fallback: T): T => (s ? (JSON.parse(s) as T) : fallback);
+
+// ---------- agents ----------
+type AgentRow = {
+  id: string; name: string; description: string; system_prompt: string; provider: string; model_id: string;
+  temperature: number; max_steps: number; skills: string; connection_ids: string; tool_settings: string;
+  created_at: string; updated_at: string;
+};
+
+const toAgent = (r: AgentRow): Agent => ({
+  id: r.id,
+  name: r.name,
+  description: r.description,
+  systemPrompt: r.system_prompt,
+  model: { provider: r.provider as Agent["model"]["provider"], modelId: r.model_id, temperature: r.temperature },
+  skills: parse(r.skills, []),
+  connectionIds: parse(r.connection_ids, []),
+  toolSettings: parse(r.tool_settings, {}),
+  maxSteps: r.max_steps,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+
+function agentParams(input: AgentInput) {
+  return {
+    name: input.name,
+    description: input.description,
+    system_prompt: input.systemPrompt,
+    provider: input.model.provider,
+    model_id: input.model.modelId,
+    temperature: input.model.temperature,
+    max_steps: input.maxSteps ?? 10,
+    skills: json(input.skills),
+    connection_ids: json(input.connectionIds),
+    tool_settings: json(input.toolSettings ?? {}),
+  };
+}
+
+export function createAgent(db: Db, input: AgentInput, id: string = randomUUID()): Agent {
+  const t = now();
+  db.prepare(
+    `INSERT INTO agents (id,name,description,system_prompt,provider,model_id,temperature,max_steps,skills,connection_ids,tool_settings,created_at,updated_at)
+     VALUES (@id,@name,@description,@system_prompt,@provider,@model_id,@temperature,@max_steps,@skills,@connection_ids,@tool_settings,@t,@t)`,
+  ).run({ id, t, ...agentParams(input) });
+  return getAgent(db, id)!;
+}
+
+export function updateAgent(db: Db, id: string, input: AgentInput): Agent {
+  db.prepare(
+    `UPDATE agents SET name=@name, description=@description, system_prompt=@system_prompt, provider=@provider,
+       model_id=@model_id, temperature=@temperature, max_steps=@max_steps, skills=@skills,
+       connection_ids=@connection_ids, tool_settings=@tool_settings, updated_at=@t WHERE id=@id`,
+  ).run({ id, t: now(), ...agentParams(input) });
+  return getAgent(db, id)!;
+}
+
+export function getAgent(db: Db, id: string): Agent | null {
+  const r = db.prepare("SELECT * FROM agents WHERE id = ?").get(id) as AgentRow | undefined;
+  return r ? toAgent(r) : null;
+}
+
+export function listAgents(db: Db): Agent[] {
+  return (db.prepare("SELECT * FROM agents ORDER BY updated_at DESC").all() as AgentRow[]).map(toAgent);
+}
+
+export function deleteAgent(db: Db, id: string) {
+  db.prepare("DELETE FROM agents WHERE id = ?").run(id);
+}
+
+// ---------- connections ----------
+type ConnRow = {
+  id: string; name: string; transport: string; command: string; args: string; env: string; url: string;
+  headers: string; tools: string; last_tested_at: string | null; last_error: string | null;
+};
+
+const toConnection = (r: ConnRow): Connection => ({
+  id: r.id,
+  name: r.name,
+  transport: r.transport as Connection["transport"],
+  command: r.command,
+  args: parse(r.args, []),
+  env: parse(r.env, {}),
+  url: r.url,
+  headers: parse(r.headers, {}),
+  tools: parse(r.tools, []),
+  lastTestedAt: r.last_tested_at,
+  lastError: r.last_error,
+});
+
+const connParams = (c: ConnectionInput) => ({
+  name: c.name, transport: c.transport, command: c.command, args: json(c.args), env: json(c.env),
+  url: c.url, headers: json(c.headers),
+});
+
+export function createConnection(db: Db, input: ConnectionInput, id: string = randomUUID()): Connection {
+  db.prepare(
+    `INSERT INTO connections (id,name,transport,command,args,env,url,headers) VALUES (@id,@name,@transport,@command,@args,@env,@url,@headers)`,
+  ).run({ id, ...connParams(input) });
+  return getConnection(db, id)!;
+}
+
+export function updateConnection(db: Db, id: string, input: ConnectionInput): Connection {
+  db.prepare(
+    `UPDATE connections SET name=@name, transport=@transport, command=@command, args=@args, env=@env, url=@url, headers=@headers WHERE id=@id`,
+  ).run({ id, ...connParams(input) });
+  return getConnection(db, id)!;
+}
+
+export function getConnection(db: Db, id: string): Connection | null {
+  const r = db.prepare("SELECT * FROM connections WHERE id = ?").get(id) as ConnRow | undefined;
+  return r ? toConnection(r) : null;
+}
+
+export function listConnections(db: Db): Connection[] {
+  return (db.prepare("SELECT * FROM connections ORDER BY name").all() as ConnRow[]).map(toConnection);
+}
+
+export function deleteConnection(db: Db, id: string) {
+  db.prepare("DELETE FROM connections WHERE id = ?").run(id);
+}
+
+/** Record a Test result. A failure keeps the last good tool list so agent settings are not lost. */
+export function recordConnectionTest(db: Db, id: string, result: { tools: McpToolInfo[] } | { error: string }) {
+  if ("error" in result) {
+    db.prepare("UPDATE connections SET last_error=?, last_tested_at=? WHERE id=?").run(result.error, now(), id);
+  } else {
+    db.prepare("UPDATE connections SET tools=?, last_error=NULL, last_tested_at=? WHERE id=?").run(json(result.tools), now(), id);
+  }
+}
+
+// ---------- conversations ----------
+export function getLatestConversation(db: Db, agentId: string): { id: string; messages: unknown[] } | null {
+  const r = db.prepare("SELECT id, messages FROM conversations WHERE agent_id=? ORDER BY updated_at DESC LIMIT 1").get(agentId) as
+    | { id: string; messages: string }
+    | undefined;
+  return r ? { id: r.id, messages: parse(r.messages, []) } : null;
+}
+
+export function createConversation(db: Db, agentId: string): string {
+  const id = randomUUID();
+  const t = now();
+  db.prepare("INSERT INTO conversations (id, agent_id, created_at, updated_at) VALUES (?,?,?,?)").run(id, agentId, t, t);
+  return id;
+}
+
+export function saveConversation(db: Db, id: string, agentId: string, messages: unknown[]) {
+  const t = now();
+  db.prepare(
+    `INSERT INTO conversations (id, agent_id, messages, created_at, updated_at) VALUES (?,?,?,?,?)
+     ON CONFLICT(id) DO UPDATE SET messages=excluded.messages, updated_at=excluded.updated_at`,
+  ).run(id, agentId, json(messages), t, t);
+}
+
+// ---------- runs ----------
+type RunRow = {
+  id: string; agent_id: string; agent_name: string; conversation_id: string | null; model: string; status: string;
+  steps: number; input_tokens: number; output_tokens: number; error: string | null; started_at: string; finished_at: string | null;
+};
+
+const toRun = (r: RunRow): Run => ({
+  id: r.id, agentId: r.agent_id, agentName: r.agent_name, conversationId: r.conversation_id, model: r.model,
+  status: r.status as RunStatus, steps: r.steps, inputTokens: r.input_tokens, outputTokens: r.output_tokens,
+  error: r.error, startedAt: r.started_at, finishedAt: r.finished_at,
+});
+
+const RUN_SELECT = `SELECT runs.*, COALESCE(agents.name, '(deleted)') AS agent_name FROM runs LEFT JOIN agents ON agents.id = runs.agent_id`;
+
+export function startRun(db: Db, p: { agentId: string; conversationId: string | null; model: string }): Run {
+  const id = randomUUID();
+  db.prepare("INSERT INTO runs (id, agent_id, conversation_id, model, status, started_at) VALUES (?,?,?,?, 'running', ?)").run(
+    id, p.agentId, p.conversationId, p.model, now(),
+  );
+  return getRun(db, id)!;
+}
+
+export function finishRun(
+  db: Db, id: string,
+  p: { status: RunStatus; steps: number; inputTokens: number; outputTokens: number; error?: string | null },
+) {
+  db.prepare(
+    "UPDATE runs SET status=?, steps=?, input_tokens=?, output_tokens=?, error=?, finished_at=? WHERE id=?",
+  ).run(p.status, p.steps, p.inputTokens, p.outputTokens, p.error ?? null, now(), id);
+}
+
+export function getRun(db: Db, id: string): Run | null {
+  const r = db.prepare(`${RUN_SELECT} WHERE runs.id = ?`).get(id) as RunRow | undefined;
+  return r ? toRun(r) : null;
+}
+
+export function listRuns(db: Db, limit = 100): Run[] {
+  return (db.prepare(`${RUN_SELECT} ORDER BY runs.started_at DESC LIMIT ?`).all(limit) as RunRow[]).map(toRun);
+}
+
+export function logEvent(db: Db, runId: string, type: RunEventType, payload: unknown) {
+  db.prepare("INSERT INTO run_events (run_id, type, payload, created_at) VALUES (?,?,?,?)").run(runId, type, json(payload ?? null), now());
+}
+
+export function getRunEvents(db: Db, runId: string): RunEvent[] {
+  return (db.prepare("SELECT * FROM run_events WHERE run_id=? ORDER BY id").all(runId) as {
+    id: number; run_id: string; type: string; payload: string; created_at: string;
+  }[]).map((r) => ({ id: r.id, runId: r.run_id, type: r.type as RunEventType, payload: parse(r.payload, null), createdAt: r.created_at }));
+}

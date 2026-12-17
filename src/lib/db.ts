@@ -1,0 +1,90 @@
+import Database from "better-sqlite3";
+import fs from "node:fs";
+import path from "node:path";
+import { seedIfEmpty } from "./seed";
+
+export type Db = Database.Database;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS agents (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  system_prompt TEXT NOT NULL DEFAULT '',
+  provider TEXT NOT NULL,
+  model_id TEXT NOT NULL,
+  temperature REAL NOT NULL DEFAULT 0.7,
+  max_steps INTEGER NOT NULL DEFAULT 10,
+  skills TEXT NOT NULL DEFAULT '[]',          -- JSON array of skill names
+  connection_ids TEXT NOT NULL DEFAULT '[]',  -- JSON array of connection ids
+  tool_settings TEXT NOT NULL DEFAULT '{}',   -- JSON map "connId:tool" -> {enabled, requireApproval}
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS connections (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  transport TEXT NOT NULL CHECK (transport IN ('stdio','http')),
+  command TEXT NOT NULL DEFAULT '',
+  args TEXT NOT NULL DEFAULT '[]',
+  env TEXT NOT NULL DEFAULT '{}',      -- values may be \${VAR} references, never resolved secrets
+  url TEXT NOT NULL DEFAULT '',
+  headers TEXT NOT NULL DEFAULT '{}',
+  tools TEXT NOT NULL DEFAULT '[]',    -- cached from last successful test
+  last_tested_at TEXT,
+  last_error TEXT
+);
+
+CREATE TABLE IF NOT EXISTS conversations (
+  id TEXT PRIMARY KEY,
+  agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+  messages TEXT NOT NULL DEFAULT '[]', -- AI SDK UIMessage[]
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS runs (
+  id TEXT PRIMARY KEY,
+  agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+  conversation_id TEXT,
+  model TEXT NOT NULL,
+  status TEXT NOT NULL,
+  steps INTEGER NOT NULL DEFAULT 0,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  started_at TEXT NOT NULL,
+  finished_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS run_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS run_events_run ON run_events(run_id, id);
+`;
+
+export function openDb(file: string): Db {
+  if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
+  const db = new Database(file);
+  db.pragma("journal_mode = WAL");
+  db.pragma("foreign_keys = ON");
+  db.exec(SCHEMA);
+  return db;
+}
+
+export const DATA_DIR = path.join(process.cwd(), "data");
+
+// One connection per server process; survives Next.js dev hot reloads.
+const g = globalThis as unknown as { __agentBuilderDb?: Db };
+export function getDb(): Db {
+  if (!g.__agentBuilderDb) {
+    g.__agentBuilderDb = openDb(path.join(DATA_DIR, "agent-builder.db"));
+    seedIfEmpty(g.__agentBuilderDb);
+  }
+  return g.__agentBuilderDb;
+}

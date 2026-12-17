@@ -1,0 +1,43 @@
+import { notFound } from "next/navigation";
+import Link from "next/link";
+import type { UIMessage } from "ai";
+import { getDb } from "@/lib/db";
+import * as repo from "@/lib/repo";
+import { providerStatus } from "@/lib/models";
+import { Chat } from "./chat";
+import { newConversationAction } from "@/app/actions";
+
+export const dynamic = "force-dynamic";
+
+export default async function ChatPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const db = getDb();
+  const agent = repo.getAgent(db, id);
+  if (!agent) notFound();
+
+  const conversation = repo.getLatestConversation(db, agent.id) ?? { id: repo.createConversation(db, agent.id), messages: [] };
+  const provider = providerStatus().find((p) => p.id === agent.model.provider);
+
+  return (
+    <div className="mx-auto flex h-[calc(100vh-4rem)] max-w-3xl flex-col">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+        <div className="min-w-0">
+          <h1 className="text-[18px] font-semibold">{agent.name}</h1>
+          <p className="font-mono text-[12px] text-muted">
+            {agent.model.provider}:{agent.model.modelId} · {agent.skills.length} skills · {agent.connectionIds.length} connections · ≤{agent.maxSteps} steps
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <form action={newConversationAction.bind(null, agent.id)}><button className="btn">New chat</button></form>
+          <Link href={`/agents/${agent.id}`} className="btn">Edit agent</Link>
+        </div>
+      </header>
+      {provider && !provider.configured && (
+        <p role="alert" className="mt-3 rounded border border-caution bg-caution-soft p-3 text-caution">
+          {provider.label} has no key. Add <code className="font-mono">{provider.envKey}</code> to <code className="font-mono">.env.local</code> and restart <code className="font-mono">npm run dev</code>.
+        </p>
+      )}
+      <Chat key={conversation.id} agentId={agent.id} conversationId={conversation.id} initialMessages={conversation.messages as UIMessage[]} />
+    </div>
+  );
+}

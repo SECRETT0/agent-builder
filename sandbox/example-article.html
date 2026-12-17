@@ -1,0 +1,12 @@
+<!doctype html>
+<html><head><title>Local-first software: why your data should live on your machine</title></head>
+<body>
+<article>
+<h1>Local-first software: why your data should live on your machine</h1>
+<p>Published 3 March 2026.</p>
+<p>Local-first applications keep the primary copy of a user's data on their own device and treat the cloud as a sync and backup layer, not the source of truth.</p>
+<p>The approach has three practical benefits. First, the app works offline: reads and writes do not wait on a network round trip. Second, latency drops, because most operations touch only local storage. Third, users keep control: if the vendor shuts down, the data is still on disk in a readable format.</p>
+<p>The costs are real. Syncing edits from several devices needs conflict resolution, typically with CRDTs, which add complexity and storage overhead. Access control is harder when every client holds a full copy. And search or analytics across many users still needs a server.</p>
+<p>The author argues that for personal tools, such as notes, task lists and prototypes, the trade is usually worth it, while for collaborative products with strict permissions it often is not.</p>
+</article>
+</body></html>
