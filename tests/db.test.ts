@@ -72,3 +72,37 @@ describe("seed", () => {
     expect(repo.listAgents(db)).toHaveLength(0);
   });
 });
+
+describe("test cases and prices", () => {
+  it("stores_a_test_case_with_its_replays_newest_first_and_deletes_them_with_the_agent", () => {
+    const a = repo.createAgent(db, agentInput);
+    const tc = repo.createTestCase(db, {
+      agentId: a.id, name: "lists files", conversationId: null, model: "ollama:qwen3",
+      recording: { turns: ["hi"], calls: [], finalText: "hello" }, inputTokens: 10, outputTokens: 5, skillVersions: { x: "abc" },
+    });
+    expect(repo.getTestCase(db, tc.id)).toMatchObject({ name: "lists files", recording: { turns: ["hi"] }, skillVersions: { x: "abc" } });
+    const result = { calls: [], text: "t", usage: { input: 1, output: 1 }, steps: 1, error: null, events: [] };
+    repo.saveTestRun(db, { testCaseId: tc.id, model: "ollama:a", result, skillVersions: {} });
+    repo.saveTestRun(db, { testCaseId: tc.id, model: "ollama:b", result, skillVersions: {} });
+    expect(repo.listTestRuns(db, tc.id).map((r) => r.model)).toEqual(["ollama:b", "ollama:a"]);
+    repo.deleteAgent(db, a.id);
+    expect(repo.listTestCases(db)).toEqual([]);
+  });
+
+  it("sums_a_conversations_run_tokens", () => {
+    const a = repo.createAgent(db, agentInput);
+    const conv = repo.createConversation(db, a.id);
+    for (const n of [1, 2]) {
+      const r = repo.startRun(db, { agentId: a.id, conversationId: conv, model: "ollama:qwen3" });
+      repo.finishRun(db, r.id, { status: "completed", steps: 1, inputTokens: 10 * n, outputTokens: n });
+    }
+    expect(repo.conversationUsage(db, conv)).toEqual({ model: "ollama:qwen3", input: 30, output: 3 });
+  });
+
+  it("sets_and_clears_prices", () => {
+    repo.setPrice(db, "anthropic", "m", { inputPerMTok: 3, outputPerMTok: 15 });
+    expect(repo.getPrices(db)).toEqual({ "anthropic:m": { inputPerMTok: 3, outputPerMTok: 15 } });
+    repo.setPrice(db, "anthropic", "m", null);
+    expect(repo.getPrices(db)).toEqual({});
+  });
+});

@@ -130,7 +130,7 @@ function logStep(logger: RunLogger, step: StepResult<ToolSet>) {
 
 export const LOOP_THRESHOLD = 3;
 
-function stableJson(v: unknown): string {
+export function stableJson(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`;
   if (v && typeof v === "object") {
     return `{${Object.keys(v as object).sort().map((k) => `${JSON.stringify(k)}:${stableJson((v as Record<string, unknown>)[k])}`).join(",")}}`;

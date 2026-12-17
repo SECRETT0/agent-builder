@@ -21,6 +21,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <NavLink href="/skills">Skills</NavLink>
             <NavLink href="/connections">Connections</NavLink>
             <NavLink href="/models">Models</NavLink>
+            <NavLink href="/tests">Tests</NavLink>
             <NavLink href="/runs">Runs</NavLink>
           </nav>
           <div className="hidden md:block mt-auto">

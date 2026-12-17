@@ -3,6 +3,7 @@ import type { Db } from "./db";
 import { toolFingerprint, type Pin } from "./tool-pins";
 import { DEFAULT_SANDBOX } from "./sandbox";
 import type { ProbeResult } from "./probe";
+import type { TestCase, ReplayResult, Price } from "./replay";
 import type {
   Agent, AgentInput, Connection, ConnectionInput, McpToolInfo, Run, RunEvent, RunEventType, RunStatus,
 } from "./types";
@@ -250,4 +251,96 @@ export function listProbes(db: Db): ModelProbe[] {
   return (db.prepare("SELECT * FROM model_probes ORDER BY probed_at DESC").all() as {
     provider: string; model_id: string; results: string; passed: number; total: number; probed_at: string;
   }[]).map((r) => ({ provider: r.provider, modelId: r.model_id, results: parse(r.results, []), passed: r.passed, total: r.total, probedAt: r.probed_at }));
+}
+
+// ---------- test cases and replays ----------
+export interface TestCaseRecord {
+  id: string; agentId: string; name: string; conversationId: string | null; model: string;
+  recording: TestCase; inputTokens: number; outputTokens: number; skillVersions: Record<string, string>; createdAt: string;
+}
+export interface TestRunRecord {
+  id: string; testCaseId: string; model: string; result: ReplayResult; skillVersions: Record<string, string>; createdAt: string;
+}
+
+export function getConversation(db: Db, id: string): { id: string; agentId: string; messages: unknown[] } | null {
+  const r = db.prepare("SELECT id, agent_id, messages FROM conversations WHERE id=?").get(id) as
+    | { id: string; agent_id: string; messages: string } | undefined;
+  return r ? { id: r.id, agentId: r.agent_id, messages: parse(r.messages, []) } : null;
+}
+
+/** Tokens and the model used by the runs of one conversation. */
+export function conversationUsage(db: Db, conversationId: string): { model: string | null; input: number; output: number } {
+  const r = db.prepare(
+    `SELECT COALESCE(SUM(input_tokens),0) AS i, COALESCE(SUM(output_tokens),0) AS o,
+            (SELECT model FROM runs WHERE conversation_id=? ORDER BY started_at DESC LIMIT 1) AS model
+     FROM runs WHERE conversation_id=?`,
+  ).get(conversationId, conversationId) as { i: number; o: number; model: string | null };
+  return { model: r.model, input: r.i, output: r.o };
+}
+
+type TestCaseRow = {
+  id: string; agent_id: string; name: string; conversation_id: string | null; model: string; recording: string;
+  input_tokens: number; output_tokens: number; skill_versions: string; created_at: string;
+};
+const toTestCase = (r: TestCaseRow): TestCaseRecord => ({
+  id: r.id, agentId: r.agent_id, name: r.name, conversationId: r.conversation_id, model: r.model,
+  recording: parse(r.recording, { turns: [], calls: [], finalText: "" }), inputTokens: r.input_tokens, outputTokens: r.output_tokens,
+  skillVersions: parse(r.skill_versions, {}), createdAt: r.created_at,
+});
+
+export function createTestCase(db: Db, p: Omit<TestCaseRecord, "id" | "createdAt">): TestCaseRecord {
+  const id = randomUUID();
+  db.prepare(
+    `INSERT INTO test_cases (id, agent_id, name, conversation_id, model, recording, input_tokens, output_tokens, skill_versions, created_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?)`,
+  ).run(id, p.agentId, p.name, p.conversationId, p.model, json(p.recording), p.inputTokens, p.outputTokens, json(p.skillVersions), now());
+  return getTestCase(db, id)!;
+}
+
+export function getTestCase(db: Db, id: string): TestCaseRecord | null {
+  const r = db.prepare("SELECT * FROM test_cases WHERE id=?").get(id) as TestCaseRow | undefined;
+  return r ? toTestCase(r) : null;
+}
+
+export function listTestCases(db: Db, agentId?: string): TestCaseRecord[] {
+  const rows = agentId
+    ? db.prepare("SELECT * FROM test_cases WHERE agent_id=? ORDER BY created_at DESC").all(agentId)
+    : db.prepare("SELECT * FROM test_cases ORDER BY created_at DESC").all();
+  return (rows as TestCaseRow[]).map(toTestCase);
+}
+
+export function deleteTestCase(db: Db, id: string) {
+  db.prepare("DELETE FROM test_cases WHERE id=?").run(id);
+}
+
+export function saveTestRun(db: Db, p: Omit<TestRunRecord, "id" | "createdAt">): TestRunRecord {
+  const id = randomUUID();
+  db.prepare("INSERT INTO test_runs (id, test_case_id, model, result, skill_versions, created_at) VALUES (?,?,?,?,?,?)")
+    .run(id, p.testCaseId, p.model, json(p.result), json(p.skillVersions), now());
+  return listTestRuns(db, p.testCaseId).find((r) => r.id === id)!;
+}
+
+export function listTestRuns(db: Db, testCaseId: string): TestRunRecord[] {
+  return (db.prepare("SELECT * FROM test_runs WHERE test_case_id=? ORDER BY created_at DESC, rowid DESC").all(testCaseId) as {
+    id: string; test_case_id: string; model: string; result: string; skill_versions: string; created_at: string;
+  }[]).map((r) => ({ id: r.id, testCaseId: r.test_case_id, model: r.model, result: parse(r.result, null as never), skillVersions: parse(r.skill_versions, {}), createdAt: r.created_at }));
+}
+
+// ---------- prices ----------
+export function setPrice(db: Db, provider: string, modelId: string, price: Price | null) {
+  if (!price) {
+    db.prepare("DELETE FROM model_prices WHERE provider=? AND model_id=?").run(provider, modelId);
+    return;
+  }
+  db.prepare(
+    `INSERT INTO model_prices (provider, model_id, input_per_mtok, output_per_mtok) VALUES (?,?,?,?)
+     ON CONFLICT(provider, model_id) DO UPDATE SET input_per_mtok=excluded.input_per_mtok, output_per_mtok=excluded.output_per_mtok`,
+  ).run(provider, modelId, price.inputPerMTok, price.outputPerMTok);
+}
+
+/** Prices keyed by "provider:modelId". */
+export function getPrices(db: Db): Record<string, Price> {
+  return Object.fromEntries((db.prepare("SELECT * FROM model_prices").all() as {
+    provider: string; model_id: string; input_per_mtok: number; output_per_mtok: number;
+  }[]).map((r) => [`${r.provider}:${r.model_id}`, { inputPerMTok: r.input_per_mtok, outputPerMTok: r.output_per_mtok }]));
 }

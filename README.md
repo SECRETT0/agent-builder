@@ -87,6 +87,8 @@ src/lib/
   text-tool-calls.ts  Recovers tool calls a model wrote as text
   claims.ts         Flags "done" claims no successful tool call backs
   probe.ts          Model capability probe (Models page)
+  replay.ts         Test cases from chats, replay with recorded tool results, call diff, cost
+  agent-tools.ts    Assembles an agent's skills and trusted MCP tools (chat and replay)
 src/app/
   api/agents/[id]/chat/route.ts   One chat turn = one run
   actions.ts                      Server actions for the forms
@@ -103,6 +105,14 @@ Small and local models fail in a few predictable ways. Agent Builder handles fou
 - **Tool calls written as text.** Some models print `<tool_call>{...}</tool_call>`, a bare JSON object, or `[TOOL_CALLS]` instead of using the tool-calling API. These are parsed back into real tool calls (still subject to approval) and logged as `tool-call-repaired`.
 - **Claimed success.** If the final answer says it saved, wrote or created something, but no writing tool succeeded in that turn, the chat shows an "Unverified" note and the run log records `unverified-claim`. This is a keyword check, so it can miss claims and occasionally flag honest ones.
 - **Which model can drive which agent.** The Models page lists your installed Ollama models and the configured cloud models. "Run probe" gives a model four short scripted tasks with fake tools (one call, no call needed, a two-step chain, typed arguments) and records the score. The agent form shows the score for the selected model. Four tasks is a smoke test, not a benchmark. **The probes have only been checked against a scripted stand-in for Ollama, not against real models.**
+
+## Tests and replay
+
+Press **Save as test** in a chat to keep it as a test case: the user's turns, every tool call with its result, the token count and a hash of each attached skill. On the Tests page, pick a model and press **Replay**. Each turn runs again through the normal agent loop, then the page lines up the recorded tool calls against the new ones (same, different input, not called, new call) and shows tokens and estimated cost. Enter prices per million tokens on the Models page to see costs; nothing is priced by default.
+
+Replay doesn't change anything. A call that matches the recording (same tool, same input) gets the recorded result. Other calls to read-only tools run live. Calls to tools that ask first are never run; the model gets an error saying so. Skill reads always run live, so if you edit a skill and replay, the new version is used and the result says the skill changed since recording.
+
+Limits: matching is exact, so a model that writes the same path differently gets a "different input" row and no recorded result. Live read-only calls can see files that changed since recording. Replay has been tested with a scripted model and a stand-in for Ollama, not with real models.
 
 ## Security
 

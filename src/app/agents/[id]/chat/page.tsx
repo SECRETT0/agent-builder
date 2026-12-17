@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db";
 import * as repo from "@/lib/repo";
 import { providerStatus } from "@/lib/models";
 import { Chat } from "./chat";
+import { SaveTestButton } from "./save-test-button";
 import { newConversationAction } from "@/app/actions";
 import { comparePins } from "@/lib/tool-pins";
 import { exposedToolName } from "@/lib/mcp-tools";
@@ -39,7 +40,8 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
             {agent.model.provider}:{agent.model.modelId} · {agent.skills.length} skills · {agent.connectionIds.length} connections · ≤{agent.maxSteps} steps
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <SaveTestButton conversationId={conversation.id} />
           <form action={newConversationAction.bind(null, agent.id)}><button className="btn">New chat</button></form>
           <Link href={`/agents/${agent.id}`} className="btn">Edit agent</Link>
         </div>

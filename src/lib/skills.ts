@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { parse as parseYaml, stringify as toYaml } from "yaml";
@@ -130,4 +131,14 @@ export function saveSkill(dir: string, input: ParsedSkill | { folder: string; ra
 export function deleteSkill(dir: string, name: string) {
   assertName(name);
   fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+}
+
+/** A short content hash of each skill's SKILL.md, so a replay can say which version it ran. */
+export function skillVersions(dir: string, names: string[]): Record<string, string> {
+  return Object.fromEntries(
+    names.map((n) => {
+      const raw = readSkillMdRaw(dir, n);
+      return [n, raw === null ? "missing" : createHash("sha256").update(raw).digest("hex").slice(0, 12)];
+    }),
+  );
 }

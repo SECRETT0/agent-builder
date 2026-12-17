@@ -12,6 +12,7 @@ import { trustTools } from "@/lib/trust";
 import { runProbes } from "@/lib/probe";
 import { getModel } from "@/lib/models";
 import { envFilePath, extractSecrets, upsertEnvFile } from "@/lib/secrets";
+import { saveConversationAsTest, replayTestCase } from "@/lib/replay-service";
 
 const AgentSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(80),
@@ -169,4 +170,52 @@ export async function runProbeAction(provider: string, modelId: string): Promise
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
+}
+
+// ---------- tests and replay ----------
+export async function saveTestCaseAction(conversationId: string, _prev: unknown): Promise<ActionResult<{ id: string }>> {
+  let id: string;
+  try {
+    id = saveConversationAsTest(getDb(), conversationId).id;
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+  revalidatePath("/tests");
+  redirect(`/tests/${id}`);
+}
+
+export async function replayTestCaseAction(testCaseId: string, modelKey: string): Promise<ActionResult> {
+  try {
+    await replayTestCase(getDb(), testCaseId, modelKey);
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+  revalidatePath(`/tests/${testCaseId}`);
+  return { ok: true };
+}
+
+export async function deleteTestCaseAction(id: string) {
+  repo.deleteTestCase(getDb(), id);
+  revalidatePath("/tests");
+  redirect("/tests");
+}
+
+const PriceSchema = z.object({
+  provider: z.enum(["anthropic", "openai", "ollama"]),
+  modelId: z.string().min(1),
+  input: z.string().trim(),
+  output: z.string().trim(),
+});
+
+export async function setPriceAction(provider: string, modelId: string, form: FormData): Promise<void> {
+  const p = PriceSchema.safeParse({ provider, modelId, input: form.get("input") ?? "", output: form.get("output") ?? "" });
+  if (!p.success) return;
+  const db = getDb();
+  if (p.data.input === "" && p.data.output === "") repo.setPrice(db, provider, modelId, null);
+  else {
+    const i = Number(p.data.input || 0), o = Number(p.data.output || 0);
+    if (Number.isFinite(i) && Number.isFinite(o) && i >= 0 && o >= 0) repo.setPrice(db, provider, modelId, { inputPerMTok: i, outputPerMTok: o });
+  }
+  revalidatePath("/models");
+  revalidatePath("/tests", "layout");
 }

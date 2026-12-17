@@ -44,3 +44,15 @@ export async function listOllamaModels(): Promise<{ models: string[]; error: str
     return { models: [], error: `Ollama isn't reachable at ${ollamaBaseUrl()} (${(e as Error).message})` };
   }
 }
+
+export interface ModelChoice { provider: string; label: string; modelId: string; ready: boolean }
+
+/** Installed Ollama models first, then the cloud catalog (ready = key present). */
+export async function listModelChoices(): Promise<{ choices: ModelChoice[]; ollamaError: string | null }> {
+  const ollama = await listOllamaModels();
+  const choices: ModelChoice[] = [
+    ...ollama.models.map((m) => ({ provider: "ollama", label: "Ollama", modelId: m, ready: true })),
+    ...providerStatus().filter((p) => p.id !== "ollama").flatMap((p) => p.models.map((m) => ({ provider: p.id, label: p.label, modelId: m, ready: p.configured }))),
+  ];
+  return { choices, ollamaError: ollama.error ?? null };
+}

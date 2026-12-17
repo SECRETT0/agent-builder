@@ -88,6 +88,39 @@ CREATE TABLE IF NOT EXISTS tool_pins (
   pinned_at TEXT NOT NULL,
   PRIMARY KEY (connection_id, tool_name)
 );
+
+-- Saved chats used as regression tests (replay.ts), and each replay of them.
+CREATE TABLE IF NOT EXISTS test_cases (
+  id TEXT PRIMARY KEY,
+  agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  conversation_id TEXT,
+  model TEXT NOT NULL,              -- "provider:modelId" that produced the recording
+  recording TEXT NOT NULL,          -- TestCase JSON: turns, calls, finalText
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  skill_versions TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS test_runs (
+  id TEXT PRIMARY KEY,
+  test_case_id TEXT NOT NULL REFERENCES test_cases(id) ON DELETE CASCADE,
+  model TEXT NOT NULL,
+  result TEXT NOT NULL,             -- ReplayResult JSON
+  skill_versions TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS test_runs_case ON test_runs(test_case_id, created_at);
+
+-- Prices the user entered, in USD per million tokens, for cost estimates.
+CREATE TABLE IF NOT EXISTS model_prices (
+  provider TEXT NOT NULL,
+  model_id TEXT NOT NULL,
+  input_per_mtok REAL NOT NULL,
+  output_per_mtok REAL NOT NULL,
+  PRIMARY KEY (provider, model_id)
+);
 `;
 
 export function openDb(file: string): Db {

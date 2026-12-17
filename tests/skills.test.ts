@@ -90,3 +90,16 @@ describe("skills on disk", () => {
     expect(() => saveSkill(dir, { folder: "summarize-webpage", raw: valid.replace("summarize-webpage", "other") })).toThrow(/folder/);
   });
 });
+
+describe("skill versions", () => {
+  it("changes_when_the_skill_file_changes", async () => {
+    const fs = await import("node:fs"); const os = await import("node:os"); const path = await import("node:path");
+    const { saveSkill, skillVersions } = await import("@/lib/skills");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sv-"));
+    saveSkill(dir, { name: "a", description: "d", instructions: "one" });
+    const v1 = skillVersions(dir, ["a", "gone"]);
+    saveSkill(dir, { name: "a", description: "d", instructions: "two" });
+    expect(v1.gone).toBe("missing");
+    expect(skillVersions(dir, ["a"]).a).not.toBe(v1.a);
+  });
+});
