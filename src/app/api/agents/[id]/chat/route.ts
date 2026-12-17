@@ -4,6 +4,8 @@ import * as repo from "@/lib/repo";
 import { getModel } from "@/lib/models";
 import { runAgent, type RunLogger } from "@/lib/agent-runtime";
 import { assembleAgentTools } from "@/lib/agent-tools";
+import { assertOfflineAllowed } from "@/lib/offline-service";
+import { appendApproval } from "@/lib/approval-log";
 import { getApprovalSecret } from "@/lib/approval-secret";
 import { isLocalRequest } from "@/lib/local-request";
 
@@ -18,8 +20,12 @@ function lastInput(messages: UIMessage[]) {
   }
   // An assistant message as the last one means the client is sending approval decisions.
   const decisions = last.parts.flatMap((p) => {
-    const a = (p as { approval?: { id: string; approved?: boolean } }).approval;
-    return "toolCallId" in p && a && a.approved !== undefined ? [{ toolCallId: p.toolCallId, approved: a.approved }] : [];
+    const part = p as { approval?: { id: string; approved?: boolean }; toolCallId?: string; toolName?: string; input?: unknown; state?: string; type: string };
+    const a = part.approval;
+    // Only decisions made in this request: the tool part is still waiting for its result.
+    if (!part.toolCallId || !a || a.approved === undefined || part.state !== "approval-responded") return [];
+    const toolName = part.type === "dynamic-tool" ? part.toolName! : part.type.replace(/^tool-/, "");
+    return [{ toolCallId: part.toolCallId, toolName, input: part.input, approved: a.approved }];
   });
   return { kind: "approval-response", decisions };
 }
@@ -46,7 +52,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       repo.finishRun(db, run.id, p);
     },
   };
-  logger.event("input", lastInput(body.messages));
+  const input = lastInput(body.messages);
+  logger.event("input", input);
+  if (input?.kind === "approval-response") {
+    for (const d of input.decisions ?? []) {
+      appendApproval(db, getApprovalSecret(), { runId: run.id, toolName: d.toolName, input: d.input, approved: d.approved });
+    }
+  }
   // If the browser goes away mid-run (Stop button, closed tab), don't leave the run "running".
   // finish() is idempotent, so a normal completion recorded first wins.
   req.signal.addEventListener("abort", () =>
@@ -54,6 +66,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   );
 
   try {
+    assertOfflineAllowed(db, { provider: agent.model.provider, connectionIds: agent.connectionIds });
     const { skills, tools, approvalRequired, actionTools } = await assembleAgentTools(db, agent, logger);
 
     const result = runAgent({

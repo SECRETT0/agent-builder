@@ -6,6 +6,7 @@ import { getModel } from "./models";
 import { extractTestCase, runReplay } from "./replay";
 import { defaultSkillsDir, skillVersions } from "./skills";
 import type { ProviderId } from "./types";
+import { assertOfflineAllowed } from "./offline-service";
 
 export function saveConversationAsTest(db: Db, conversationId: string, name?: string) {
   const conv = repo.getConversation(db, conversationId);
@@ -38,6 +39,7 @@ export async function replayTestCase(db: Db, testCaseId: string, modelKey: strin
   const modelId = modelKey.slice(i + 1);
   if (i < 1 || !modelId) throw new Error(`Bad model "${modelKey}". Use provider:model.`);
 
+  assertOfflineAllowed(db, { provider, connectionIds: agent.connectionIds });
   const notes: { type: string; payload: unknown }[] = [];
   const kit = await assembleAgentTools(db, agent, {
     event: (type, payload) => notes.push({ type, payload }),

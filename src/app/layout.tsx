@@ -3,12 +3,15 @@ import Link from "next/link";
 import "./globals.css";
 import { NavLink } from "@/components/nav-link";
 import { providerStatus } from "@/lib/models";
+import { getDb } from "@/lib/db";
+import { isOffline } from "@/lib/offline-service";
 
 export const metadata: Metadata = { title: "Agent Builder", description: "Compose local AI agents from a model, skills and MCP connections." };
 export const dynamic = "force-dynamic";
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const providers = providerStatus();
+  const offline = isOffline(getDb());
   return (
     <html lang="en">
       <body className="min-h-screen md:grid md:grid-cols-[208px_1fr]">
@@ -16,6 +19,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <Link href="/agents" className="font-mono text-[13px] font-semibold tracking-tight">
             agent<span className="text-accent">/</span>builder
           </Link>
+          {offline && (
+            <Link href="/privacy" className="self-start rounded border border-accent px-2 py-0.5 font-mono text-[12px] text-accent" title="Agents can't reach beyond this computer">
+              offline mode
+            </Link>
+          )}
           <nav className="flex flex-wrap md:flex-col gap-1 text-[14px]" aria-label="Main">
             <NavLink href="/agents">Agents</NavLink>
             <NavLink href="/skills">Skills</NavLink>
@@ -23,6 +31,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <NavLink href="/models">Models</NavLink>
             <NavLink href="/tests">Tests</NavLink>
             <NavLink href="/runs">Runs</NavLink>
+            <NavLink href="/privacy">Privacy</NavLink>
           </nav>
           <div className="hidden md:block mt-auto">
             <p className="label mb-2">Providers</p>

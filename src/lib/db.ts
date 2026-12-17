@@ -113,6 +113,32 @@ CREATE TABLE IF NOT EXISTS test_runs (
 );
 CREATE INDEX IF NOT EXISTS test_runs_case ON test_runs(test_case_id, created_at);
 
+-- Approve/deny decisions as an HMAC hash chain (approval-log.ts).
+CREATE TABLE IF NOT EXISTS approval_log (
+  seq INTEGER PRIMARY KEY,
+  created_at TEXT NOT NULL,
+  run_id TEXT,
+  tool_name TEXT NOT NULL,
+  input TEXT NOT NULL,
+  approved INTEGER NOT NULL,
+  prev_hash TEXT NOT NULL,
+  hash TEXT NOT NULL
+);
+
+-- Hosts the server sent requests to (egress.ts).
+CREATE TABLE IF NOT EXISTS egress (
+  host TEXT PRIMARY KEY,
+  requests INTEGER NOT NULL DEFAULT 0,
+  blocked INTEGER NOT NULL DEFAULT 0,
+  first_seen TEXT NOT NULL,
+  last_seen TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
 -- Prices the user entered, in USD per million tokens, for cost estimates.
 CREATE TABLE IF NOT EXISTS model_prices (
   provider TEXT NOT NULL,

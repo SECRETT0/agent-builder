@@ -344,3 +344,33 @@ export function getPrices(db: Db): Record<string, Price> {
     provider: string; model_id: string; input_per_mtok: number; output_per_mtok: number;
   }[]).map((r) => [`${r.provider}:${r.model_id}`, { inputPerMTok: r.input_per_mtok, outputPerMTok: r.output_per_mtok }]));
 }
+
+// ---------- settings and egress ----------
+export function getSetting(db: Db, key: string): string | null {
+  const r = db.prepare("SELECT value FROM settings WHERE key=?").get(key) as { value: string } | undefined;
+  return r?.value ?? null;
+}
+
+export function setSetting(db: Db, key: string, value: string) {
+  db.prepare("INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, value);
+}
+
+export function recordEgress(db: Db, host: string, blocked: boolean) {
+  const t = now();
+  db.prepare(
+    `INSERT INTO egress (host, requests, blocked, first_seen, last_seen) VALUES (?, 1, ?, ?, ?)
+     ON CONFLICT(host) DO UPDATE SET requests=requests+1, blocked=blocked+excluded.blocked, last_seen=excluded.last_seen`,
+  ).run(host, blocked ? 1 : 0, t, t);
+}
+
+export interface EgressRow { host: string; requests: number; blocked: number; firstSeen: string; lastSeen: string }
+
+export function listEgress(db: Db): EgressRow[] {
+  return (db.prepare("SELECT * FROM egress ORDER BY last_seen DESC").all() as {
+    host: string; requests: number; blocked: number; first_seen: string; last_seen: string;
+  }[]).map((r) => ({ host: r.host, requests: r.requests, blocked: r.blocked, firstSeen: r.first_seen, lastSeen: r.last_seen }));
+}
+
+export function clearEgress(db: Db) {
+  db.prepare("DELETE FROM egress").run();
+}

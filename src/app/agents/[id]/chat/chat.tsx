@@ -129,7 +129,7 @@ export function Chat({ agentId, conversationId, initialMessages, actionTools }: 
         {error && (
           <div role="alert" className="rounded border border-danger bg-danger-soft p-3 text-danger">
             <p className="font-semibold">The run failed</p>
-            <p className="whitespace-pre-wrap break-words">{error.message}</p>
+            <p className="whitespace-pre-wrap break-words">{readableError(error.message)}</p>
             <p className="mt-1 text-[13px]">The Runs page has the full log.</p>
           </div>
         )}
@@ -167,4 +167,14 @@ export function Chat({ agentId, conversationId, initialMessages, actionTools }: 
       </form>
     </>
   );
+}
+
+/** The chat route answers errors as JSON ({ error }); show just the sentence. */
+function readableError(message: string): string {
+  try {
+    const parsed = JSON.parse(message) as { error?: unknown };
+    return typeof parsed.error === "string" ? parsed.error : message;
+  } catch {
+    return message;
+  }
 }

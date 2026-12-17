@@ -17,10 +17,11 @@ const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "sandbox-"));
 let model = scriptedModel([{ text: "unused" }]);
 
 vi.mock("@/lib/db", async (orig) => ({ ...(await orig<typeof import("@/lib/db")>()), getDb: () => db }));
-vi.mock("@/lib/models", () => ({ getModel: () => model }));
+vi.mock("@/lib/models", () => ({ getModel: () => model, ollamaBaseUrl: () => "http://localhost:11434/api" }));
 vi.mock("@/lib/approval-secret", () => ({ getApprovalSecret: () => "test-secret" }));
 
 const { POST } = await import("@/app/api/agents/[id]/chat/route");
+const { listApprovals, verifyApprovalLog } = await import("@/lib/approval-log");
 
 async function send(messages: UIMessage[], conversationId: string, continuing?: UIMessage) {
   const res = await POST(
@@ -78,6 +79,10 @@ describe("chat route", () => {
     const runs = repo.listRuns(db);
     expect(runs.map((r) => r.status).sort()).toEqual(["awaiting-approval", "completed"]);
     expect((repo.getLatestConversation(db, SEED_AGENT_ID)!.messages as UIMessage[]).length).toBe(2);
+
+    // The decision is in the tamper-evident approval log.
+    expect(listApprovals(db)).toMatchObject([{ toolName: "filesystem__write_file", input: { path: target, content: "hi" }, approved: true }]);
+    expect(verifyApprovalLog(db, "test-secret")).toEqual({ ok: true, entries: 1 });
   }, 60_000);
 });
 
@@ -113,4 +118,23 @@ describe("tool pinning in the chat route", () => {
     const ev = repo.getRunEvents(db, run.id).find((e) => e.type === "tool-definition-changed");
     expect(ev?.payload).toMatchObject({ connection: "filesystem", changed: ["write_file"] });
   }, 60_000);
+});
+
+describe("offline mode in the chat route", () => {
+  it("refuses_to_run_an_agent_that_uses_a_cloud_model", async () => {
+    repo.setSetting(db, "offline", "1");
+    try {
+      const res = await POST(
+        new Request("http://localhost:3000/api", {
+          method: "POST", headers: { host: "localhost:3000" },
+          body: JSON.stringify({ messages: [{ id: "u", role: "user", parts: [{ type: "text", text: "hi" }] }] }),
+        }),
+        { params: Promise.resolve({ id: SEED_AGENT_ID }) },
+      );
+      expect(res.status).toBe(500);
+      expect((await res.json()).error).toMatch(/Offline mode is on.*anthropic.*filesystem/s);
+    } finally {
+      repo.setSetting(db, "offline", "0");
+    }
+  });
 });

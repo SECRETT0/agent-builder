@@ -16,7 +16,7 @@ const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "replay-sbx-"));
 let model = scriptedModel([{ text: "unused" }]);
 
 vi.mock("@/lib/db", async (orig) => ({ ...(await orig<typeof import("@/lib/db")>()), getDb: () => db }));
-vi.mock("@/lib/models", () => ({ getModel: () => model }));
+vi.mock("@/lib/models", () => ({ getModel: () => model, ollamaBaseUrl: () => "http://localhost:11434/api" }));
 
 const { saveConversationAsTest, replayTestCase } = await import("@/lib/replay-service");
 

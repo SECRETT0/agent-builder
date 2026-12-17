@@ -13,6 +13,8 @@ import { runProbes } from "@/lib/probe";
 import { getModel } from "@/lib/models";
 import { envFilePath, extractSecrets, upsertEnvFile } from "@/lib/secrets";
 import { saveConversationAsTest, replayTestCase } from "@/lib/replay-service";
+import { assertOfflineAllowed, isOffline } from "@/lib/offline-service";
+import { offlineViolations } from "@/lib/offline";
 
 const AgentSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(80),
@@ -126,6 +128,10 @@ export async function testConnectionAction(id: string): Promise<ActionResult<{ t
   const db = getDb();
   const conn = repo.getConnection(db, id);
   if (!conn) return { ok: false, error: "Connection not found" };
+  if (isOffline(db)) {
+    const v = offlineViolations({ provider: "ollama", ollamaUrl: "http://localhost", connections: [conn] });
+    if (v.length) return { ok: false, error: `Offline mode is on. ${v.join(" ")}` };
+  }
   try {
     const tools = await testConnection(conn);
     repo.recordConnectionTest(db, id, { tools });
@@ -163,6 +169,7 @@ export async function runProbeAction(provider: string, modelId: string): Promise
   const parsed = z.object({ provider: z.enum(["anthropic", "openai", "ollama"]), modelId: z.string().min(1) }).safeParse({ provider, modelId });
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   try {
+    assertOfflineAllowed(getDb(), { provider: parsed.data.provider });
     const results = await runProbes(getModel({ provider: parsed.data.provider, modelId, temperature: 0 }));
     repo.saveProbe(getDb(), provider, modelId, results);
     revalidatePath("/models");
@@ -218,4 +225,15 @@ export async function setPriceAction(provider: string, modelId: string, form: Fo
   }
   revalidatePath("/models");
   revalidatePath("/tests", "layout");
+}
+
+// ---------- privacy ----------
+export async function setOfflineAction(on: boolean) {
+  repo.setSetting(getDb(), "offline", on ? "1" : "0");
+  revalidatePath("/", "layout");
+}
+
+export async function clearEgressAction() {
+  repo.clearEgress(getDb());
+  revalidatePath("/privacy");
 }
