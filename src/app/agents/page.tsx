@@ -2,10 +2,12 @@ import Link from "next/link";
 import { getDb } from "@/lib/db";
 import * as repo from "@/lib/repo";
 import { PageHeader, Empty } from "@/components/page-header";
+import { ImportPlugin } from "./import-plugin";
 
 export const dynamic = "force-dynamic";
 
-export default function AgentsPage() {
+export default async function AgentsPage({ searchParams }: { searchParams: Promise<{ import?: string }> }) {
+  const showImport = Boolean((await searchParams).import);
   const db = getDb();
   const agents = repo.listAgents(db);
   const connections = new Map(repo.listConnections(db).map((c) => [c.id, c.name]));
@@ -15,8 +17,9 @@ export default function AgentsPage() {
       <PageHeader
         title="Agents"
         intro="Each agent is a model, a set of skills it can load on demand, and the MCP connections whose tools it may call."
-        actions={<Link href="/agents/new" className="btn btn-primary">New agent</Link>}
+        actions={<><Link href="/agents?import=1" className="btn">Import plugin</Link><Link href="/agents/new" className="btn btn-primary">New agent</Link></>}
       />
+      {showImport && <ImportPlugin />}
       {agents.length === 0 ? (
         <Empty>
           No agents yet. <Link href="/agents/new" className="text-accent underline">Create one</Link>, or run{" "}

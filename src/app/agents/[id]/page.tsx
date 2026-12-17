@@ -7,6 +7,9 @@ import { providerStatus } from "@/lib/models";
 import { AgentForm } from "../agent-form";
 import { PageHeader } from "@/components/page-header";
 import { deleteAgentAction } from "@/app/actions";
+import { SharePanel } from "./share-panel";
+import { askToolName } from "@/lib/agent-mcp-server";
+import path from "node:path";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +38,14 @@ export default async function EditAgentPage({ params }: { params: Promise<{ id: 
         providers={providerStatus()}
         probes={repo.listProbes(getDb())}
       />
+      <SharePanel agentId={agent.id} mcpConfig={mcpConfig(agent.name, askToolName(agent.name))} />
     </>
   );
+}
+
+function mcpConfig(agentName: string, toolName: string) {
+  const root = process.cwd();
+  const tsx = path.join(root, "node_modules", ".bin", process.platform === "win32" ? "tsx.cmd" : "tsx");
+  const key = toolName.replace(/^ask_/, "").replace(/_/g, "-");
+  return JSON.stringify({ mcpServers: { [key]: { command: tsx, args: ["--conditions=react-server", path.join(root, "scripts", "mcp-serve.ts"), agentName] } } }, null, 2);
 }

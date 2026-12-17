@@ -90,6 +90,8 @@ src/lib/
   replay.ts         Test cases from chats, replay with recorded tool results, call diff, cost
   offline.ts, egress.ts   Offline-mode rules and the outbound-request guard (src/instrumentation.ts)
   approval-log.ts   HMAC hash chain of approve/deny decisions
+  plugin.ts, zip.ts Agent Plugins export/import (agent-plugins.org 1.1) and .zip download
+  agent-mcp-server.ts  Serves one agent as an MCP server (scripts/mcp-serve.ts)
   agent-tools.ts    Assembles an agent's skills and trusted MCP tools (chat and replay)
 src/app/
   api/agents/[id]/chat/route.ts   One chat turn = one run
@@ -98,6 +100,24 @@ src/app/
 ```
 
 A chat turn works like this. The browser (`useChat`) posts the conversation to the chat route. The route loads the agent, its skills and connections, connects to each MCP server (kept alive between turns), and builds one tool set: `load_skill`, `read_skill_file` and the enabled MCP tools. `runAgent` makes a single `streamText` call. The AI SDK runs the tool loop, and `stopWhen: isStepCount(maxSteps)` caps the steps. Tools marked "ask first" use the AI SDK's `toolApproval`. The call pauses, the UI shows Approve and Deny, and the decision is sent back as the next request. Approvals are HMAC-signed (`TOOL_APPROVAL_SECRET`, or a generated `data/.approval-secret`), so a crafted chat history can't approve its own write. Every step, tool call, result, error and token count is written to the `runs` and `run_events` tables, which the Runs page reads. The conversation is saved so a reload keeps it.
+
+## Take an agent elsewhere
+
+**Export as an Agent Plugin.** On an agent's edit page, "Export to folder" writes `exports/<name>/` in the [Agent Plugins 1.1](https://agent-plugins.org/specification) layout, and "Download .zip" gives the same folder zipped. It contains `plugin.json`, the agent's skills under `skills/`, and its connections in `mcp.json`. Other plugin-aware clients load the skills and MCP servers. The spec has no place for a system prompt, model or per-tool settings, so those go in `plugin.json` under `extensions["io.github.secrett0.agent-builder"]`, which other clients ignore. Secrets are never exported: env values and headers that refer to `.env.local` are left out, with a warning.
+
+**Import a plugin.** On the Agents page, "Import plugin" takes the path of an unzipped plugin folder. Skills are copied into `skills/` (an existing skill with different content is not overwritten), MCP servers become connections, and if the plugin came from Agent Builder the agent is recreated. `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` are expanded. Unsupported parts are reported rather than guessed at: legacy SSE servers, a stdio `cwd`, and hooks are skipped. Imported servers don't run until you test or use them, and they're pinned on first use like any other connection.
+
+**Call an agent from another MCP client.** The edit page also shows a config block for Claude Code, Cursor or any client that runs stdio servers:
+
+```json
+{ "mcpServers": { "page-summarizer": {
+  "command": "/path/to/agent-builder/node_modules/.bin/tsx",
+  "args": ["--conditions=react-server", "/path/to/agent-builder/scripts/mcp-serve.ts", "Page Summarizer"] } } }
+```
+
+The agent appears as one tool, `ask_page_summarizer`, that takes a task and returns the final answer. Each call is a fresh one-turn conversation, logged on the Runs page. Tools that ask first are never run this way, because there's nobody to approve them; the model is told so. Offline mode applies here too.
+
+Tested: export, import and the zip with unit tests and in the browser; the MCP server with an in-memory client and over real stdio against the sandboxed filesystem server and a stand-in for Ollama. Not tested: importing plugins made by other tools, and the config inside Claude Code or Cursor themselves.
 
 ## Reliability with local models
 

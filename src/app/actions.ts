@@ -15,6 +15,7 @@ import { envFilePath, extractSecrets, upsertEnvFile } from "@/lib/secrets";
 import { saveConversationAsTest, replayTestCase } from "@/lib/replay-service";
 import { assertOfflineAllowed, isOffline } from "@/lib/offline-service";
 import { offlineViolations } from "@/lib/offline";
+import { exportAgent, importPlugin, type ImportReport } from "@/lib/plugin-service";
 
 const AgentSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(80),
@@ -236,4 +237,27 @@ export async function setOfflineAction(on: boolean) {
 export async function clearEgressAction() {
   repo.clearEgress(getDb());
   revalidatePath("/privacy");
+}
+
+// ---------- plugins ----------
+export async function exportAgentAction(agentId: string): Promise<ActionResult<{ dir: string; warnings: string[] }>> {
+  try {
+    return { ok: true, data: exportAgent(getDb(), agentId) };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+export async function importPluginAction(_prev: unknown, form: FormData): Promise<ActionResult<ImportReport>> {
+  const dir = String(form.get("dir") ?? "").trim();
+  if (!dir) return { ok: false, error: "Enter the path of a plugin folder (the one that contains plugin.json)." };
+  try {
+    const report = importPlugin(getDb(), dir.replace(/^~(?=$|\/)/, process.env.HOME ?? "~"));
+    revalidatePath("/agents");
+    revalidatePath("/skills");
+    revalidatePath("/connections");
+    return { ok: true, data: report };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
 }
