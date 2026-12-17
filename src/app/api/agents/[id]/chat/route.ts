@@ -7,6 +7,7 @@ import { buildMcpTools } from "@/lib/mcp-tools";
 import { getPooledClient, dropPooledClient, listMcpTools } from "@/lib/mcp";
 import { defaultSkillsDir, listSkills } from "@/lib/skills";
 import { getApprovalSecret } from "@/lib/approval-secret";
+import { isLocalRequest } from "@/lib/local-request";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,6 +27,9 @@ function lastInput(messages: UIMessage[]) {
 }
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  if (!isLocalRequest(req.headers)) {
+    return Response.json({ error: "Agent Builder only accepts requests from its own page on this computer." }, { status: 403 });
+  }
   const { id } = await ctx.params;
   const db = getDb();
   const agent = repo.getAgent(db, id);

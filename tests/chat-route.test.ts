@@ -24,7 +24,7 @@ const { POST } = await import("@/app/api/agents/[id]/chat/route");
 
 async function send(messages: UIMessage[], conversationId: string, continuing?: UIMessage) {
   const res = await POST(
-    new Request("http://x/api", { method: "POST", body: JSON.stringify({ messages, conversationId }) }),
+    new Request("http://localhost:3000/api", { method: "POST", headers: { host: "localhost:3000" }, body: JSON.stringify({ messages, conversationId }) }),
     { params: Promise.resolve({ id: SEED_AGENT_ID }) },
   );
   expect(res.status).toBe(200);
@@ -79,4 +79,18 @@ describe("chat route", () => {
     expect(runs.map((r) => r.status).sort()).toEqual(["awaiting-approval", "completed"]);
     expect((repo.getLatestConversation(db, SEED_AGENT_ID)!.messages as UIMessage[]).length).toBe(2);
   }, 60_000);
+});
+
+describe("chat route access", () => {
+  it("refuses_a_request_posted_from_another_website", async () => {
+    const res = await POST(
+      new Request("http://localhost:3000/api", {
+        method: "POST",
+        headers: { host: "localhost:3000", origin: "https://evil.example" },
+        body: JSON.stringify({ messages: [] }),
+      }),
+      { params: Promise.resolve({ id: SEED_AGENT_ID }) },
+    );
+    expect(res.status).toBe(403);
+  });
 });

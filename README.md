@@ -15,7 +15,7 @@ Requires Node.js 20.9 or newer.
 ```bash
 npm install
 cp .env.example .env.local   # add the keys for the providers you use
-npm run dev                  # http://localhost:3000
+npm run dev                  # http://127.0.0.1:3000
 ```
 
 On first start the app creates `data/agent-builder.db` and seeds an example:
@@ -92,12 +92,20 @@ src/app/
 
 A chat turn works like this. The browser (`useChat`) posts the conversation to the chat route. The route loads the agent, its skills and connections, connects to each MCP server (kept alive between turns), and builds one tool set: `load_skill`, `read_skill_file` and the enabled MCP tools. `runAgent` makes a single `streamText` call. The AI SDK runs the tool loop, and `stopWhen: isStepCount(maxSteps)` caps the steps. Tools marked "ask first" use the AI SDK's `toolApproval`. The call pauses, the UI shows Approve and Deny, and the decision is sent back as the next request. Approvals are HMAC-signed (`TOOL_APPROVAL_SECRET`, or a generated `data/.approval-secret`), so a crafted chat history can't approve its own write. Every step, tool call, result, error and token count is written to the `runs` and `run_events` tables, which the Runs page reads. The conversation is saved so a reload keeps it.
 
+## Security
+
+Agent Builder has no login. Anyone who can reach it can run your agents with your API keys and your MCP servers. So:
+
+- **It only listens on your own computer.** `npm run dev` and `npm start` bind to `127.0.0.1`, so other devices on your network can't connect. Don't change this with `-H 0.0.0.0`, or put it behind a tunnel or reverse proxy, unless you add authentication first.
+- **The chat API refuses requests from other websites.** It rejects requests whose `Host` isn't a loopback name (this blocks DNS rebinding) and requests whose `Origin` isn't the app's own page. Next.js applies its own origin check to the form actions.
+- **stdio MCP servers run as you, with your full permissions.** A connection is a command your machine will execute. Only add servers you trust, and limit them with their own options where they have them (the filesystem example only allows `./sandbox`).
+- **Approval depends on how a server labels its tools.** Tools that a server marks `readOnlyHint: true` run without asking. A buggy or malicious server can mislabel a writing tool as read-only. For servers you don't fully trust, tick "Ask first" on every tool in the agent form.
+- **Keys stay in `.env.local`.** Use `${VAR}` references in connection env and headers, because the connection text itself is stored in `data/agent-builder.db` as written. `data/` and `.env*.local` are git-ignored.
+
 ## Known limitations
 
 - **Live model calls are not covered by tests.** The loop is tested with a mocked model, and the full UI flow was checked against a scripted stand-in for Ollama's API. Real Anthropic, OpenAI and Ollama calls depend on your keys and models.
 - **Small local models are unreliable at tool calling.** If an Ollama model ignores tools, try a larger one.
-- **The default approval rule trusts server annotations.** A tool is treated as safe only if its server marks it `readOnlyHint: true`. A server that mislabels a writing tool as read-only bypasses approval unless you tick "Ask first" yourself.
-- **stdio servers run as your user, with your permissions.** Only add servers you trust. The filesystem example is limited to `./sandbox` by its own argument.
 - **Tool lists are refreshed from the server at the start of each chat turn.** Toggles for tools that disappear are ignored, and new tools follow the default policy.
 - **Assistant text is shown as plain text,** without markdown rendering.
 - **One conversation per agent at a time.** "New chat" starts a fresh one; older ones stay in the database but there is no history browser.
