@@ -18,6 +18,7 @@ export function ConnectionForm({ connection }: { connection: Connection | null }
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [transport, setTransport] = useState<Transport>(connection?.transport ?? "stdio");
 
   function submit(form: FormData) {
@@ -33,6 +34,12 @@ export function ConnectionForm({ connection }: { connection: Connection | null }
         headers: fromLines(String(form.get("headers") ?? "")),
       });
       if (!res.ok) return setError(res.error);
+      const moved = res.data?.movedSecrets ?? [];
+      if (moved.length) {
+        setNotice(`Saved. ${moved.length} secret value${moved.length > 1 ? "s were" : " was"} moved to .env.local as ${moved.join(", ")}; the connection stores only \${VAR} references.`);
+        router.refresh();
+        return;
+      }
       router.push("/connections");
       router.refresh();
     });
@@ -84,8 +91,9 @@ export function ConnectionForm({ connection }: { connection: Connection | null }
         </>
       )}
       <p className="text-[13px] text-caution">
-        Secrets: write <code className="font-mono">{"${VAR}"}</code> and put the value in <code className="font-mono">.env.local</code>. Text here is stored in the database as written.
+        Secrets: write <code className="font-mono">{"${VAR}"}</code> and put the value in <code className="font-mono">.env.local</code>. If you paste a token here anyway, it is moved to <code className="font-mono">.env.local</code> on save and replaced with a reference.
       </p>
+      {notice && <p role="status" className="rounded border border-ok p-2 text-ok">{notice}</p>}
       {error && <p role="alert" className="rounded border border-danger bg-danger-soft p-2 text-danger">{error}</p>}
       <div className="flex gap-2">
         <button className="btn btn-primary" disabled={pending}>{pending ? "Saving…" : connection ? "Save connection" : "Add connection"}</button>

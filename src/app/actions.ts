@@ -9,6 +9,7 @@ import { testConnection, dropPooledClient } from "@/lib/mcp";
 import { defaultSkillsDir, deleteSkill, saveSkill } from "@/lib/skills";
 import type { McpToolInfo } from "@/lib/types";
 import { trustTools } from "@/lib/trust";
+import { envFilePath, extractSecrets, upsertEnvFile } from "@/lib/secrets";
 
 const AgentSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(80),
@@ -96,14 +97,23 @@ const ConnectionSchema = z
     message: "stdio needs a command; HTTP needs a URL",
   });
 
-export async function saveConnectionAction(id: string | null, input: unknown): Promise<ActionResult<{ id: string }>> {
+export async function saveConnectionAction(
+  id: string | null,
+  input: unknown,
+): Promise<ActionResult<{ id: string; movedSecrets: string[] }>> {
   const parsed = ConnectionSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  // Never store literal credentials: move them to .env.local and keep ${VAR} references.
+  const env = extractSecrets(parsed.data.name, "env", parsed.data.env);
+  const headers = extractSecrets(parsed.data.name, "header", parsed.data.headers);
+  const moved = [...env.moved, ...headers.moved];
+  if (moved.length) upsertEnvFile(envFilePath(), Object.fromEntries(moved.map((m) => [m.name, m.value])));
+  const data = { ...parsed.data, env: env.values, headers: headers.values };
   const db = getDb();
-  const c = id ? repo.updateConnection(db, id, parsed.data) : repo.createConnection(db, parsed.data);
+  const c = id ? repo.updateConnection(db, id, data) : repo.createConnection(db, data);
   if (id) await dropPooledClient(id); // config changed; reconnect on next chat
   revalidatePath("/connections");
-  return { ok: true, data: { id: c.id } };
+  return { ok: true, data: { id: c.id, movedSecrets: moved.map((m) => m.name) } };
 }
 
 export async function testConnectionAction(id: string): Promise<ActionResult<{ tools: McpToolInfo[] }>> {

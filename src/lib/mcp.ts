@@ -2,10 +2,11 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { Connection, McpToolInfo } from "./types";
+import { currentEnv } from "./secrets";
 export { defaultRequiresApproval } from "./tool-policy";
 
 /** Replace ${VAR} with process.env.VAR. Unknown variables are an error so misconfigurations show up in Test. */
-export function resolveEnvRefs(values: Record<string, string>, env: Record<string, string | undefined> = process.env): Record<string, string> {
+export function resolveEnvRefs(values: Record<string, string>, env: Record<string, string | undefined> = currentEnv()): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(values)) {
     out[k] = v.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) => {

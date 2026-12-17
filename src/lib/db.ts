@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 import { seedIfEmpty } from "./seed";
+import { moveConnectionSecrets } from "./secrets";
 
 export type Db = Database.Database;
 
@@ -95,6 +96,7 @@ export function getDb(): Db {
   if (!g.__agentBuilderDb) {
     g.__agentBuilderDb = openDb(path.join(DATA_DIR, "agent-builder.db"));
     seedIfEmpty(g.__agentBuilderDb);
+    moveConnectionSecrets(g.__agentBuilderDb); // older installs may have stored literal tokens
   }
   return g.__agentBuilderDb;
 }

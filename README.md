@@ -68,7 +68,7 @@ Only `name` and `description` go into the system prompt. The agent calls `load_s
 - **stdio**: a command and arguments, run from the project folder. Example: `npx` with args `-y`, `@modelcontextprotocol/server-everything`.
 - **Streamable HTTP**: a URL, plus optional headers.
 
-Put secrets in `.env.local` and reference them as `${VAR}` in env values or headers. The text you type is stored as written, so a literal token would end up in the database.
+Put secrets in `.env.local` and reference them as `${VAR}` in env values or headers. A literal token typed into the form is moved to `.env.local` automatically (see Security).
 
 Then open an agent, tick the connection and set each tool's **Enabled** and **Ask first** toggles. Tools are prefixed with the connection name, e.g. `filesystem__write_file`.
 
@@ -100,7 +100,7 @@ Agent Builder has no login. Anyone who can reach it can run your agents with you
 - **The chat API refuses requests from other websites.** It rejects requests whose `Host` isn't a loopback name (this blocks DNS rebinding) and requests whose `Origin` isn't the app's own page. Next.js applies its own origin check to the form actions.
 - **stdio MCP servers run as you, with your full permissions.** A connection is a command your machine will execute. Only add servers you trust, and limit them with their own options where they have them (the filesystem example only allows `./sandbox`).
 - **Approval depends on how a server labels its tools, so the labels are pinned.** Tools that a server marks `readOnlyHint: true` run without asking. The first time Agent Builder sees a connection's tools it records a SHA-256 fingerprint of each one (name, description, input schema, annotations). If a server later changes any of that, or adds a tool, the tool is withheld from every agent until you review the before/after on the Connections page and accept it. This stops a server from quietly relabelling a writing tool as read-only or slipping instructions into a description. Pinning can't catch a server that lies from the start, so for servers you don't fully trust, tick "Ask first" on every tool.
-- **Keys stay in `.env.local`.** Use `${VAR}` references in connection env and headers, because the connection text itself is stored in `data/agent-builder.db` as written. `data/` and `.env*.local` are git-ignored.
+- **Secrets stay out of the database.** Provider keys live in `.env.local`. If you paste a token into a connection's env or headers (anything named like `*_TOKEN`, `*_KEY`, `Authorization`, or shaped like `sk-…`, `ghp_…`, `Bearer …`), it is moved to `.env.local` on save as `AB_<CONNECTION>_<KIND>_<NAME>` and the connection stores only the `${VAR}` reference. Older databases are cleaned the same way at startup. `.env.local` is still a plaintext file (mode 600), not an OS keychain. `data/` and `.env*.local` are git-ignored.
 
 ## Known limitations
 
