@@ -109,7 +109,6 @@ Agent Builder has no login. Anyone who can reach it can run your agents with you
 - **Tool lists are refreshed from the server at the start of each chat turn.** Toggles for tools that disappear are ignored, and new tools follow the default policy.
 - **Assistant text is shown as plain text,** without markdown rendering.
 - **One conversation per agent at a time.** "New chat" starts a fresh one; older ones stay in the database but there is no history browser.
-- The bundled `@modelcontextprotocol/server-filesystem` 2.4.3 pulls in a `minimatch` version with moderate-severity advisories (`npm audit`). Upgrade it when a fixed release ships.
 
 ## License
 
