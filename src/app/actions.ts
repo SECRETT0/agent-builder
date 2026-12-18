@@ -15,6 +15,7 @@ import { envFilePath, extractSecrets, upsertEnvFile } from "@/lib/secrets";
 import { saveConversationAsTest, replayTestCase } from "@/lib/replay-service";
 import { assertOfflineAllowed, isOffline } from "@/lib/offline-service";
 import { offlineViolations } from "@/lib/offline";
+import { PROVIDER_IDS } from "@/lib/providers";
 import { exportAgent, importPlugin, type ImportReport } from "@/lib/plugin-service";
 
 const AgentSchema = z.object({
@@ -22,7 +23,7 @@ const AgentSchema = z.object({
   description: z.string().max(500),
   systemPrompt: z.string().max(20_000),
   model: z.object({
-    provider: z.enum(["anthropic", "openai", "ollama"]),
+    provider: z.enum(PROVIDER_IDS),
     modelId: z.string().trim().min(1, "Model id is required"),
     temperature: z.number().min(0).max(2),
   }),
@@ -130,7 +131,7 @@ export async function testConnectionAction(id: string): Promise<ActionResult<{ t
   const conn = repo.getConnection(db, id);
   if (!conn) return { ok: false, error: "Connection not found" };
   if (isOffline(db)) {
-    const v = offlineViolations({ provider: "ollama", ollamaUrl: "http://localhost", connections: [conn] });
+    const v = offlineViolations({ provider: "ollama", localUrl: "http://localhost", connections: [conn] });
     if (v.length) return { ok: false, error: `Offline mode is on. ${v.join(" ")}` };
   }
   try {
@@ -167,7 +168,7 @@ export async function acceptToolDefinitionsAction(id: string) {
 }
 
 export async function runProbeAction(provider: string, modelId: string): Promise<ActionResult<{ passed: number; total: number }>> {
-  const parsed = z.object({ provider: z.enum(["anthropic", "openai", "ollama"]), modelId: z.string().min(1) }).safeParse({ provider, modelId });
+  const parsed = z.object({ provider: z.enum(PROVIDER_IDS), modelId: z.string().min(1) }).safeParse({ provider, modelId });
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
   try {
     assertOfflineAllowed(getDb(), { provider: parsed.data.provider });
@@ -209,7 +210,7 @@ export async function deleteTestCaseAction(id: string) {
 }
 
 const PriceSchema = z.object({
-  provider: z.enum(["anthropic", "openai", "ollama"]),
+  provider: z.enum(PROVIDER_IDS),
   modelId: z.string().min(1),
   input: z.string().trim(),
   output: z.string().trim(),

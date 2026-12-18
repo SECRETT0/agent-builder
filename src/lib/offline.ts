@@ -21,12 +21,13 @@ export function isLoopbackHost(hostname: string): boolean {
  */
 export function offlineViolations(p: {
   provider: string;
-  ollamaUrl: string;
+  /** The provider's server address if it is a local provider (Ollama, OpenAI-compatible), else null. */
+  localUrl: string | null;
   connections: Pick<Connection, "name" | "transport" | "url" | "sandbox">[];
 }): string[] {
   const out: string[] = [];
-  if (p.provider !== "ollama") out.push(`The model provider "${p.provider}" is a cloud service. Offline mode only allows Ollama on this computer.`);
-  else if (!isLoopbackUrl(p.ollamaUrl)) out.push(`Ollama is configured at ${p.ollamaUrl}, which is not this computer.`);
+  if (p.localUrl === null) out.push(`The model provider "${p.provider}" is a cloud service. Offline mode only allows a local model server (Ollama or an OpenAI-compatible one) on this computer.`);
+  else if (!isLoopbackUrl(p.localUrl)) out.push(`The "${p.provider}" model server is configured at ${p.localUrl}, which is not this computer.`);
   for (const c of p.connections) {
     if (c.transport === "http") {
       if (!isLoopbackUrl(c.url)) out.push(`Connection "${c.name}" talks to ${c.url}, which is not this computer.`);

@@ -1,5 +1,7 @@
 import type { SandboxOptions } from "./sandbox";
-export type ProviderId = "anthropic" | "openai" | "ollama";
+export type ProviderId =
+  | "anthropic" | "openai" | "google" | "xai" | "mistral" | "groq" | "deepseek" | "openrouter"
+  | "ollama" | "openai-compatible";
 
 export interface ModelConfig {
   provider: ProviderId;

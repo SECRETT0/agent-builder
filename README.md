@@ -2,7 +2,7 @@
 
 A local-first, single-user prototype for building AI agents from three parts:
 
-- **A model**: Anthropic, OpenAI or a local Ollama model, through the [Vercel AI SDK](https://ai-sdk.dev).
+- **A model** from Anthropic, OpenAI, Google Gemini, xAI Grok, Mistral, Groq, DeepSeek or OpenRouter, or a local one through Ollama or any OpenAI-compatible server (LM Studio, llama.cpp, vLLM, LocalAI, Jan), all through the [Vercel AI SDK](https://ai-sdk.dev).
 - **Skills**: folders of markdown instructions the agent loads only when it needs them.
 - **Connections**: [MCP](https://modelcontextprotocol.io) servers whose tools the agent can call, switched on or off per tool, with approval required for anything that writes.
 
@@ -30,12 +30,26 @@ Try: *"Summarize example-article.html, then save the summary."* Saving asks for 
 
 API keys live only in `.env.local`. They are read on the server and never stored in the database or sent to the browser; the UI only learns whether each provider has a key.
 
-## Add a provider
+## Providers
 
-1. Install its AI SDK package, e.g. `npm install @ai-sdk/mistral`.
-2. Add an entry to `PROVIDERS` in `src/lib/providers.ts` (id, label, env var, suggested model ids).
-3. Add a `case` to `getModel()` in `src/lib/models.ts` that builds the model from the env var.
-4. Add the id to the `provider` enum in `src/app/actions.ts` and to `ProviderId` in `src/lib/types.ts`.
+| Provider | Key in `.env.local` | Notes |
+|---|---|---|
+| Anthropic | `ANTHROPIC_API_KEY` | |
+| OpenAI | `OPENAI_API_KEY` | |
+| Google Gemini | `GOOGLE_GENERATIVE_AI_API_KEY` | |
+| xAI Grok | `XAI_API_KEY` | |
+| Mistral | `MISTRAL_API_KEY` | |
+| Groq | `GROQ_API_KEY` | Hosts open models (gpt-oss, Llama, Qwen, Kimi) |
+| DeepSeek | `DEEPSEEK_API_KEY` | |
+| OpenRouter | `OPENROUTER_API_KEY` | One key, hundreds of models; type any id from openrouter.ai/models |
+| Ollama | none | `OLLAMA_BASE_URL`, default `http://localhost:11434/api` |
+| OpenAI-compatible | optional `OPENAI_COMPATIBLE_API_KEY` | `OPENAI_COMPATIBLE_BASE_URL`, default `http://localhost:1234/v1` (LM Studio) |
+
+The model lists in the agent form are suggestions taken from each provider's docs and the AI SDK's model catalog in December 2026; you can type any model id the provider accepts. Installed Ollama models and the models an OpenAI-compatible server reports appear on the Models page automatically. Offline mode accepts the two local providers when their address is on this computer.
+
+What's tested: every provider builds a model when its key is set and names the missing key otherwise, and the OpenAI-compatible path ran a full tool call against a local stand-in server. No real call was made to any cloud provider, so a model id that a provider has since renamed will only show up as an error in chat.
+
+To add another provider: install its AI SDK package, add an entry to `PROVIDERS` in `src/lib/providers.ts`, and add its id to `ProviderId` in `src/lib/types.ts`, and add a `case` to `getModel()` in `src/lib/models.ts`. Form validation and the UI pick it up from the catalog.
 
 ## Add a skill
 

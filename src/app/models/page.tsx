@@ -1,6 +1,6 @@
 import { getDb } from "@/lib/db";
 import * as repo from "@/lib/repo";
-import { listModelChoices } from "@/lib/models";
+import { listModelChoices, providerStatus } from "@/lib/models";
 import { setPriceAction } from "@/app/actions";
 import { PageHeader } from "@/components/page-header";
 import { ProbeButton } from "./probe-button";
@@ -24,6 +24,17 @@ export default async function ModelsPage() {
         title="Models"
         intro="Which models can actually drive an agent here. The probe runs four short tool-calling tasks through the same agent loop as chat, with fake tools. Cloud probes cost a few cents of tokens. Prices are yours to enter (USD per million tokens) and are only used to estimate replay costs on the Tests page."
       />
+      {providerStatus().some((p) => !p.configured) && (
+        <div className="mb-6 rounded border border-line-strong bg-surface p-3 text-[14px]">
+          <p className="font-medium">More providers are available with a key</p>
+          <p className="text-muted">Add a line to <code className="font-mono">.env.local</code> and restart the app. Their models then appear here.</p>
+          <ul className="mt-2 grid gap-x-6 gap-y-1 font-mono text-[13px] sm:grid-cols-2">
+            {providerStatus().filter((p) => !p.configured).map((p) => (
+              <li key={p.id}><span className="font-sans">{p.label}:</span> {p.envKey}=…</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {ollamaError && <p className="mb-6 rounded border border-line-strong bg-surface p-3 text-muted">{ollamaError}. Installed local models appear here when Ollama is running.</p>}
       <ul className="divide-y divide-line border-y border-line bg-surface">
         {rows.map((r) => {

@@ -115,7 +115,7 @@ export function AgentForm({ agent, skills, connections, providers, probes }: Pro
                 onChange={(e) => {
                   const p = e.target.value as ProviderId;
                   setProvider(p);
-                  setModelId(PROVIDERS.find((x) => x.id === p)!.models[0]);
+                  setModelId(PROVIDERS.find((x) => x.id === p)!.models[0] ?? "");
                 }}
               >
                 {providers.map((p) => (
@@ -145,6 +145,7 @@ export function AgentForm({ agent, skills, connections, providers, probes }: Pro
             <ProbeCard probe={probes.find((p) => p.provider === provider && p.modelId === modelId) ?? null} />
             <Link href="/models" className="mt-1 inline-block text-[13px] text-accent underline">Probe models</Link>
           </div>
+          {PROVIDERS.find((p) => p.id === provider)?.hint && <p className="mt-3 text-muted">{PROVIDERS.find((p) => p.id === provider)!.hint}</p>}
           {provider === "ollama" && <p className="mt-3 text-muted">Ollama must be running locally with this model pulled (<code className="font-mono">ollama pull {modelId}</code>). Tool calling needs a model that supports it.</p>}
         </Section>
 

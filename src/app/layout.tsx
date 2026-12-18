@@ -36,15 +36,18 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="hidden md:block mt-auto">
             <p className="label mb-2">Providers</p>
             <ul className="space-y-1 text-[13px]">
-              {providers.map((p) => (
-                <li key={p.id} className="flex items-center gap-2" title={p.configured ? "Ready" : `Set ${p.envKey} in .env.local`}>
-                  <span aria-hidden className={`inline-block size-2 rounded-full ${p.configured ? "bg-ok" : "border border-line-strong"}`} />
+              {providers.filter((p) => p.configured).map((p) => (
+                <li key={p.id} className="flex items-center gap-2" title={p.local ? "Runs on this computer" : "Key found in .env.local"}>
+                  <span aria-hidden className="inline-block size-2 rounded-full bg-ok" />
                   {p.label}
-                  <span className="sr-only">{p.configured ? "configured" : "not configured"}</span>
-                  {!p.configured && <span className="text-muted text-[12px]">no key</span>}
                 </li>
               ))}
             </ul>
+            {providers.some((p) => !p.configured) && (
+              <Link href="/models" className="mt-2 inline-block text-[12px] text-muted underline">
+                {providers.filter((p) => !p.configured).length} more need a key
+              </Link>
+            )}
           </div>
         </aside>
         <main className="min-w-0 p-4 md:p-8">{children}</main>

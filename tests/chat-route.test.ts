@@ -17,7 +17,7 @@ const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "sandbox-"));
 let model = scriptedModel([{ text: "unused" }]);
 
 vi.mock("@/lib/db", async (orig) => ({ ...(await orig<typeof import("@/lib/db")>()), getDb: () => db }));
-vi.mock("@/lib/models", () => ({ getModel: () => model, ollamaBaseUrl: () => "http://localhost:11434/api" }));
+vi.mock("@/lib/models", () => ({ getModel: () => model, ollamaBaseUrl: () => "http://localhost:11434/api", localProviderUrl: (p: string) => (p === "ollama" ? "http://localhost:11434/api" : null) }));
 vi.mock("@/lib/approval-secret", () => ({ getApprovalSecret: () => "test-secret" }));
 
 const { POST } = await import("@/app/api/agents/[id]/chat/route");

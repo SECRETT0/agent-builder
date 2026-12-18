@@ -13,13 +13,14 @@ describe("loopback urls", () => {
 });
 
 describe("offline violations", () => {
-  const local = { provider: "ollama", ollamaUrl: "http://localhost:11434/api" };
+  const local = { provider: "ollama", localUrl: "http://localhost:11434/api" };
   it("allows_a_local_model_and_a_sandboxed_stdio_server_without_network", () => {
     expect(offlineViolations({ ...local, connections: [conn({ sandbox: { enabled: true, network: false, writablePaths: [] } })] })).toEqual([]);
   });
   it("refuses_cloud_models_and_remote_ollama", () => {
-    expect(offlineViolations({ provider: "anthropic", ollamaUrl: local.ollamaUrl, connections: [] })[0]).toMatch(/anthropic/i);
-    expect(offlineViolations({ provider: "ollama", ollamaUrl: "http://gpu-box:11434/api", connections: [] })[0]).toMatch(/gpu-box/);
+    expect(offlineViolations({ provider: "anthropic", localUrl: null, connections: [] })[0]).toMatch(/anthropic/i);
+    expect(offlineViolations({ provider: "ollama", localUrl: "http://gpu-box:11434/api", connections: [] })[0]).toMatch(/gpu-box/);
+    expect(offlineViolations({ provider: "openai-compatible", localUrl: "http://127.0.0.1:1234/v1", connections: [] })).toEqual([]);
   });
   it("refuses_remote_http_servers_and_stdio_servers_that_could_reach_the_network", () => {
     const v = offlineViolations({
