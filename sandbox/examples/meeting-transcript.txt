@@ -1,0 +1,13 @@
+Weekly product sync, 2026-12-15
+Present: Priya, Tom, Aisha, Marco
+
+Priya: Beta signups are at 412, up from 290 last week. Most came from the newsletter.
+Tom: The export bug on Safari is still open. I think it's the blob URL handling.
+Aisha: I can pair with Tom on it Wednesday.
+Marco: Are we still launching on January 12?
+Priya: Yes, January 12 stays. We agreed last week, no change.
+Tom: Pricing page copy isn't final. Who owns that?
+Priya: Marco, can you take it? Draft by Friday.
+Marco: OK.
+Aisha: Should we add a free tier? Some beta users asked.
+Priya: Let's not decide today. I'll bring numbers next week.

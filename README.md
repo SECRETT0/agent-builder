@@ -26,6 +26,24 @@ On first start the app creates `data/agent-builder.db` and seeds an example:
 
 Try: *"Summarize example-article.html, then save the summary."* Saving asks for your approval in the chat.
 
+### Bundled skills
+
+Attach any of these to an agent in its edit form. They work with the filesystem connection, and `sandbox/examples/` has a file to try each one on.
+
+| Skill | What it does | Try it on |
+|---|---|---|
+| summarize-webpage | Short brief with key points from a page or saved HTML/text | `example-article.html` |
+| meeting-notes | Summary, decisions, action items with owners, open questions | `examples/meeting-transcript.txt` |
+| proofread | Fixes spelling and grammar, keeps the author's voice, lists changes | `examples/letter-with-typos.txt` |
+| draft-email | Email with subject line from bullet points, in the tone you ask for | any bullet points |
+| todo-list | Keeps `todo.md`: add, complete, remove and list tasks | "add: renew passport by 2027-02-01" |
+| organize-files | Proposes a tidier folder layout, moves files only after you agree | `examples/inbox/` |
+| extract-data | Pulls records out of messy text into a table, CSV or JSON | `examples/contacts-messy.txt` |
+| explain-code | Explains a source file top down and flags likely bugs | any file in the sandbox |
+| compare-files | Explains what changed in meaning between two versions | `examples/contract-v1.md` and `contract-v2.md` |
+
+They are written for small local models: short numbered steps, exact tool names, and explicit rules against inventing facts. They have been checked for valid format, not run against real models.
+
 `npm test` runs the test suite. `npm run seed` re-creates the example connection and agent if you deleted them.
 
 API keys live only in `.env.local`. They are read on the server and never stored in the database or sent to the browser; the UI only learns whether each provider has a key.

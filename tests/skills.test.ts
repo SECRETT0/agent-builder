@@ -103,3 +103,24 @@ describe("skill versions", () => {
     expect(skillVersions(dir, ["a"]).a).not.toBe(v1.a);
   });
 });
+
+describe("bundled skills", () => {
+  it("rejects_a_description_over_1024_characters", async () => {
+    const { parseSkillMd } = await import("@/lib/skills");
+    expect(() => parseSkillMd(`---\nname: a\ndescription: ${"x".repeat(1025)}\n---\nbody`)).toThrow(/1024/);
+  });
+
+  it("are_all_valid_and_every_file_they_mention_exists", async () => {
+    const fs = await import("node:fs"); const path = await import("node:path");
+    const { listSkills } = await import("@/lib/skills");
+    const dir = path.join(process.cwd(), "skills");
+    const { skills, invalid } = listSkills(dir) as { skills: { name: string; instructions: string }[]; invalid: unknown[] };
+    expect(invalid).toEqual([]);
+    expect(skills.length).toBeGreaterThanOrEqual(8);
+    for (const s of skills) {
+      for (const [, rel] of s.instructions.matchAll(/`((?:templates|references)\/[^`]+)`/g)) {
+        expect(fs.existsSync(path.join(dir, s.name, rel)), `${s.name}: ${rel}`).toBe(true);
+      }
+    }
+  });
+});

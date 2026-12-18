@@ -29,6 +29,9 @@ export function parseSkillMd(source: string): ParsedSkill {
   if (typeof description !== "string" || !description.trim()) {
     throw new SkillParseError("Frontmatter `description` is required");
   }
+  if (description.trim().length > 1024) {
+    throw new SkillParseError("Frontmatter `description` must be 1024 characters or fewer (Agent Skills spec)");
+  }
   return { name, description: description.trim(), instructions: m[2].trim() };
 }
 
