@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it, expect } from "vitest";
 import { openDb } from "@/lib/db";
 import * as repo from "@/lib/repo";
@@ -82,6 +85,43 @@ describe("connect wizard", () => {
     const { io } = scripted(["docs", "2", "https://docs.example.com/mcp", ""]);
     const c = await connectWizard(io, { db, saveSecrets: () => {}, sandboxAvailable: false });
     expect(c).toMatchObject({ transport: "http", url: "https://docs.example.com/mcp", headers: {} });
+  });
+});
+
+describe("connectors from the catalogue", () => {
+  it("refuses_a_name_already_in_use", async () => {
+    const db = openDb(":memory:");
+    repo.createConnection(db, { name: "github", transport: "http", command: "", args: [], env: {}, url: "https://x.example/mcp", headers: {} });
+    const { io, out } = scripted(["GitHub", "gh2", "2", "https://docs.example.com/mcp", ""]);
+    const c = await connectWizard(io, { db, saveSecrets: () => {}, sandboxAvailable: false });
+    expect(c.name).toBe("gh2");
+    expect(out.join("")).toMatch(/already/);
+  });
+
+  it("asks_what_an_entry_needs_and_keeps_secrets_out_of_the_database", async () => {
+    const { catalogWizard, saveCatalogConnection } = await import("@/lib/cli/wizard");
+    const { findConnector } = await import("@/lib/connector-catalog");
+    const db = openDb(":memory:");
+    const entry = findConnector("github")!;
+    const answers = ["", ...(entry.params ?? []).map(() => ""), ...[...(entry.env ?? []), ...(entry.headers ?? [])].map((f) => (f.secret ? "ghp_abcdefghijklmnopqrstuvwxyz0123456789" : ""))];
+    const { io, out } = scripted(answers);
+    const input = await catalogWizard(io, db, entry);
+    expect(input.name).toBe("github");
+    expect(out.join("")).toContain(entry.docs);
+    const envFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "cat-")), ".env.local");
+    const { connection } = saveCatalogConnection(db, input, envFile);
+    expect(JSON.stringify(repo.getConnection(db, connection.id))).not.toContain("ghp_");
+    expect(fs.readFileSync(envFile, "utf8")).toContain("ghp_abcdefghijklmnopqrstuvwxyz0123456789");
+  });
+
+  it("asks_for_your_own_app_client_for_google", async () => {
+    const { catalogWizard } = await import("@/lib/cli/wizard");
+    const { findConnector } = await import("@/lib/connector-catalog");
+    const db = openDb(":memory:");
+    const { io, out } = scripted(["", "client-123", "secret-456"]);
+    const input = await catalogWizard(io, db, findConnector("google-sheets")!);
+    expect(input.oauth).toMatchObject({ clientId: "client-123", clientSecret: "secret-456" });
+    expect(out.join("")).toMatch(/console\.cloud\.google\.com/);
   });
 });
 

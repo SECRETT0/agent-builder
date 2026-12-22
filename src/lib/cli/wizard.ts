@@ -5,6 +5,9 @@ import { DEFAULT_SANDBOX } from "../sandbox";
 import { effectiveSetting, toolKey } from "../tool-policy";
 import type { Agent, Connection, ModelConfig, ProviderId, ToolSetting } from "../types";
 import { PROVIDER_IDS } from "../providers";
+import { catalogConnection, CONNECTOR_CATALOG, type CatalogEntry, type CatalogField } from "../connector-catalog";
+import { secureConnectionInput } from "../secrets";
+import type { ConnectionInput } from "../types";
 
 /** Short terminal prompts for creating an agent and adding an MCP connection. */
 export interface PromptIO {
@@ -241,7 +244,7 @@ export function setToolPermission(db: Db, agent: Agent, ref: string, mode: strin
 
 export async function connectWizard(io: PromptIO, ctx: { db: Db; saveSecrets: (vars: Record<string, string>) => void; sandboxAvailable: boolean }): Promise<Connection> {
   io.write(`\n${bold("New connection")} ${dim("(an MCP server)")}\n`);
-  const name = await askRequired(io, "Name: ");
+  const name = await askUniqueName(io, ctx.db, "Name: ");
   io.write(`  ${dim("1.")} A program on this computer (stdio)\n  ${dim("2.")} A server at a URL (Streamable HTTP)\n`);
   let t: number[] | null = null;
   while (!t) { t = parseChoice(await io.ask("Type [1]: ") || "1", 2); if (!t) io.write("  Enter 1 or 2.\n"); }
@@ -290,4 +293,77 @@ export async function connectWizard(io: PromptIO, ctx: { db: Db; saveSecrets: (v
     io.write(dim(`  Moved ${ex.moved.map((m) => m.name).join(", ")} to .env.local.\n`));
   }
   return repo.createConnection(ctx.db, { name, transport: "http", command: "", args: [], env: {}, url, headers: ex.values });
+}
+
+/** Connection names must be unique: tools are prefixed with them and .env.local names come from them. */
+export function connectionNameTaken(db: Db, name: string) {
+  return repo.listConnections(db).some((c) => c.name.toLowerCase() === name.trim().toLowerCase());
+}
+
+async function askUniqueName(io: PromptIO, db: Db, q: string, def?: string): Promise<string> {
+  for (;;) {
+    const name = (await io.ask(q)).trim() || def || "";
+    if (!name) { io.write("  This one is required.\n"); continue; }
+    if (connectionNameTaken(db, name)) { io.write(`  A connection called "${name}" already exists. Pick another name.\n`); continue; }
+    return name;
+  }
+}
+
+const NEEDS: Record<string, string> = { none: "nothing", "api-key": "key" };
+/** What an entry asks of you, in a few words. */
+export function catalogNeeds(e: CatalogEntry) {
+  if (e.auth === "oauth") return e.oauth?.client === "own-app" ? "your own app, then sign in" : "sign in";
+  if (e.category === "Microsoft") return "Microsoft sign-in";
+  return NEEDS[e.auth] ?? e.auth;
+}
+
+export function searchCatalog(word?: string) {
+  const w = word?.trim().toLowerCase();
+  return CONNECTOR_CATALOG.filter((e) => !w || [e.id, e.name, e.category, e.description].some((x) => x.toLowerCase().includes(w)));
+}
+
+/** `connect <catalogue id>`: show the entry's steps, then ask only for what it needs. Saves nothing. */
+export async function catalogWizard(io: PromptIO, db: Db, entry: CatalogEntry): Promise<ConnectionInput> {
+  io.write(`\n${bold(entry.name)} ${dim(`${entry.maintainer === "vendor" ? "by the vendor" : "community-made"} · needs ${catalogNeeds(entry)}`)}\n${entry.description}\n`);
+  if (entry.setup?.length) {
+    io.write(`\n${bold("First")}\n`);
+    entry.setup.forEach((step, i) => io.write(`  ${i + 1}. ${step}\n`));
+  }
+  if (entry.note) io.write(`\n${dim(`Note: ${entry.note}`)}\n`);
+  io.write(dim(`Docs: ${entry.docs}\n\n`));
+
+  const name = await askUniqueName(io, db, `Connection name [${entry.id}]: `, entry.id);
+  const params: Record<string, string> = {};
+  for (const p of entry.params ?? []) {
+    const v = (await io.ask(`${p.label}${p.default ? ` [${p.default}]` : ""}: `)).trim();
+    if (v) params[p.key] = v;
+  }
+  const ask = async (fields: CatalogField[] | undefined) => {
+    const out: Record<string, string> = {};
+    for (const f of fields ?? []) {
+      if (f.help) io.write(dim(`  ${f.help}\n`));
+      const q = `${f.label}${f.required ? "" : dim(" (optional, blank to skip)")}${f.secret ? dim(" (saved to .env.local)") : ""}: `;
+      for (;;) {
+        const v = (await io.ask(q)).trim();
+        if (v || !f.required) { if (v) out[f.name] = v; break; }
+        io.write("  This one is required.\n");
+      }
+    }
+    return out;
+  };
+  const env = await ask(entry.env);
+  const headers = await ask(entry.headers);
+  let clientId: string | undefined, clientSecret: string | undefined;
+  if (entry.oauth?.client === "own-app") {
+    clientId = await askRequired(io, "Client ID: ");
+    if (entry.oauth.clientSecret !== false) clientSecret = await askRequired(io, `Client secret ${dim("(saved to .env.local)")}: `);
+  }
+  return catalogConnection(entry, { name, params, env, headers, clientId, clientSecret });
+}
+
+/** Move literal secrets to .env.local, then store the connection. */
+export function saveCatalogConnection(db: Db, input: ConnectionInput, envFile?: string) {
+  if (connectionNameTaken(db, input.name)) throw new Error(`A connection called "${input.name}" already exists.`);
+  const { input: safe, moved } = secureConnectionInput(input, envFile);
+  return { connection: repo.createConnection(db, safe), moved };
 }

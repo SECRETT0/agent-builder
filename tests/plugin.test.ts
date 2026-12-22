@@ -23,10 +23,10 @@ function setup() {
   const connections: import("@/lib/types").Connection[] = [
     { id: "c1", name: "filesystem", transport: "stdio" as const, command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "./sandbox"],
       env: { LOG: "1", TOKEN: "${AB_FILESYSTEM_ENV_TOKEN}" }, url: "", headers: {}, sandbox: { enabled: true, network: false, writablePaths: ["./sandbox"] },
-      tools: [], lastTestedAt: null, lastError: null },
+      tools: [], oauth: null, lastTestedAt: null, lastError: null },
     { id: "c2", name: "Remote Docs", transport: "http" as const, command: "", args: [], env: {}, url: "https://docs.example.com/mcp",
       headers: { Authorization: "${AB_REMOTE_DOCS_HEADER_AUTHORIZATION}", "X-Team": "blue" }, sandbox: DEFAULT_SANDBOX,
-      tools: [], lastTestedAt: null, lastError: null },
+      tools: [], oauth: null, lastTestedAt: null, lastError: null },
   ];
   return { skillsDir, agent, connections };
 }

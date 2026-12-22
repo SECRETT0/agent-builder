@@ -38,6 +38,9 @@ const { diffToolCalls, costOf } = await import("../src/lib/replay");
 const { exportAgent, importPlugin } = await import("../src/lib/plugin-service");
 const { zipFolder } = await import("../src/lib/zip");
 const { DEFAULT_SANDBOX } = await import("../src/lib/sandbox");
+const { findConnector } = await import("../src/lib/connector-catalog");
+const { catalogWizard, saveCatalogConnection, searchCatalog, catalogNeeds } = await import("../src/lib/cli/wizard");
+const { authorizeConnection, SignInRequiredError } = await import("../src/lib/oauth");
 
 installEgressGuard();
 const db = getDb();
@@ -252,8 +255,23 @@ async function testAndTrust(c: ReturnType<typeof findConnection>) {
   } catch (e) {
     repo.recordConnectionTest(db, c.id, { error: (e as Error).message });
     say(style.red(`failed: ${(e as Error).message}`));
+    if (e instanceof SignInRequiredError) { say(style.dim(`Sign in: ${BIN} signin "${c.name}"`)); return; }
     say(style.dim(`The connection is saved. Fix the server and run ${BIN} test "${c.name}", or remove it: ${BIN} disconnect "${c.name}"`));
   }
+}
+
+function openInBrowser(url: string) {
+  const [cmd, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
+  try { spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref(); } catch { /* the printed link is enough */ }
+}
+
+async function signIn(c: ReturnType<typeof findConnection>) {
+  if (!c.oauth) fail(`"${c.name}" doesn't use a browser sign-in.`);
+  say(`Signing in to ${c.name}. Your browser should open; if it doesn't, open this link:`);
+  await authorizeConnection(db, c.id, {
+    onUrl: (url) => { say(`\n  ${url}\n`); openInBrowser(url); say(style.dim("Waiting for you to finish in the browser (Ctrl+C to stop)…")); },
+  });
+  say(style.green("Signed in."));
 }
 
 async function review(c: ReturnType<typeof findConnection>, accept: boolean) {
@@ -343,7 +361,10 @@ ${style.bold("Skills")}
   skills new <name>                  start a SKILL.md
 
 ${style.bold("Connections (MCP servers)")}
-  connect                            add one (command or URL)
+  connectors [word]                  ready-made ones: Google, Microsoft, website builders, …
+  connect <id>                       add one from that list (asks only what it needs)
+  connect                            add any other server (command or URL)
+  signin <connection>                sign in again when a sign-in expired or was revoked
   connections                        list them
   test <connection>                  connect and list its tools
   review <connection> [--yes]        see tools that changed since you accepted them
@@ -477,14 +498,39 @@ try {
     }
 
     case "connect": {
-      const c = await connectWizard(io, {
-        db, sandboxAvailable: process.platform === "linux" || process.platform === "darwin",
-        saveSecrets: (vars) => upsertEnvFile(envFilePath(), vars),
-      });
+      let c;
+      if (arg) {
+        const entry = findConnector(arg) ?? fail(`No connector "${arg}". See: ${BIN} connectors ${arg}`);
+        const { connection, moved } = saveCatalogConnection(db, await catalogWizard(io, db, entry));
+        c = connection;
+        if (moved.length) say(style.dim(`Moved ${moved.join(", ")} to .env.local.`));
+        if (c.sandbox.enabled) say(style.dim("Runs in the sandbox, as this connector suggests."));
+        if (c.oauth) await signIn(c);
+      } else {
+        c = await connectWizard(io, {
+          db, sandboxAvailable: process.platform === "linux" || process.platform === "darwin",
+          saveSecrets: (vars) => upsertEnvFile(envFilePath(), vars),
+        });
+      }
       await testAndTrust(c);
       say(style.dim(`Give it to an agent: ${BIN} edit <agent> --add-connection "${c.name}"`));
       break;
     }
+    case "connectors": {
+      const found = searchCatalog(arg);
+      if (!found.length) { say(`No connector matches "${arg}".`); break; }
+      let cat = "";
+      for (const e of found) {
+        if (e.category !== cat) { cat = e.category; say(`\n${style.bold(cat)}`); }
+        say(`  ${e.id.padEnd(18)} ${e.name} ${style.dim(`- ${e.description} (${catalogNeeds(e)})`)}`);
+      }
+      say(style.dim(`\nAdd one: ${BIN} connect <id>. Not listed? ${BIN} connect asks for any command or URL.`));
+      break;
+    }
+    case "signin":
+      await signIn(findConnection(arg));
+      await testAndTrust(findConnection(arg));
+      break;
     case "connections": {
       const all = repo.listConnections(db);
       if (!all.length) say(`No connections yet. Add one: ${BIN} connect`);
@@ -610,6 +656,8 @@ try {
   if (e instanceof EndOfInput) say();
   else if (e instanceof UserError || (e instanceof Error && !process.env.DEBUG)) {
     say(style.red((e as Error).message));
+    const m = /"([^"]+)" needs you to sign in/.exec((e as Error).message);
+    if (m) say(style.dim(`Sign in: ${BIN} signin "${m[1]}"`));
     process.exitCode = 1;
   } else throw e;
 } finally {

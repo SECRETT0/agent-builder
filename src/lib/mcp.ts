@@ -1,7 +1,9 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { Connection, McpToolInfo } from "./types";
+import type { Connection, McpToolInfo, OAuthSettings } from "./types";
+import { isSignedIn } from "./oauth-store";
+import { SignInRequiredError, StoredSignIn } from "./oauth-provider";
 import { currentEnv } from "./secrets";
 import { sandboxCommand, type SandboxOptions } from "./sandbox";
 import os from "node:os";
@@ -31,9 +33,23 @@ export function resolveEnvRefs(values: Record<string, string>, env: Record<strin
 
 type ConnectionConfig = Pick<Connection, "name" | "transport" | "command" | "args" | "env" | "url" | "headers"> & {
   sandbox?: SandboxOptions;
+  /** Needed for connections that sign in: tokens are stored under the connection's id. */
+  id?: string;
+  oauth?: OAuthSettings | null;
 };
 
 const CONNECT_TIMEOUT_MS = 20_000;
+/** The first `npx` run downloads the server before it can answer. */
+const NPX_TIMEOUT_MS = 90_000;
+
+/**
+ * The SDK's default environment leaves out proxy settings, so behind a proxy `npx` waits for
+ * the registry forever and the server never starts. Pass those (and only those) through.
+ */
+const PROXY_VARS = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy", "NODE_EXTRA_CA_CERTS", "npm_config_registry", "npm_config_cafile", "npm_config_proxy", "npm_config_https_proxy"];
+export function proxyEnvironment(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  return Object.fromEntries(PROXY_VARS.flatMap((k) => (env[k] ? [[k, env[k]!]] : [])));
+}
 
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -56,7 +72,7 @@ export async function connectMcp(conn: ConnectionConfig): Promise<{ client: Clie
     const stdio = new StdioClientTransport({
       command,
       args,
-      env: { ...getDefaultEnvironment(), ...resolveEnvRefs(conn.env) },
+      env: { ...getDefaultEnvironment(), ...proxyEnvironment(), ...resolveEnvRefs(conn.env) },
       cwd: process.cwd(),
       stderr: "pipe",
     });
@@ -71,15 +87,22 @@ export async function connectMcp(conn: ConnectionConfig): Promise<{ client: Clie
     } catch {
       throw new Error(`"${conn.url}" is not a valid URL`);
     }
+    let authProvider;
+    if (conn.oauth) {
+      if (!conn.id || !isSignedIn(conn.id, conn.url)) throw new SignInRequiredError(conn.name);
+      authProvider = new StoredSignIn({ id: conn.id, name: conn.name, url: conn.url, oauth: conn.oauth });
+    }
     transport = new StreamableHTTPClientTransport(url, {
+      authProvider,
       requestInit: { headers: resolveEnvRefs(conn.headers) },
     });
   }
 
   try {
-    await withTimeout(client.connect(transport), CONNECT_TIMEOUT_MS, `Connecting to "${conn.name}"`);
+    await withTimeout(client.connect(transport), conn.transport === "stdio" && conn.command === "npx" ? NPX_TIMEOUT_MS : CONNECT_TIMEOUT_MS, `Connecting to "${conn.name}"`);
   } catch (e) {
     await client.close().catch(() => {});
+    if (e instanceof SignInRequiredError) throw e;
     const detail = stderrBuf.trim() ? `\n\nServer stderr:\n${stderrBuf.trim()}` : "";
     throw new Error(`${(e as Error).message}${detail}`);
   }
@@ -121,7 +144,7 @@ const g = globalThis as unknown as { __mcpPool?: Map<string, Pooled> };
 const pool = (g.__mcpPool ??= new Map());
 const IDLE_MS = 5 * 60_000;
 
-const configKey = (c: Connection) => JSON.stringify([c.transport, c.command, c.args, c.env, c.url, c.headers, c.sandbox]);
+const configKey = (c: Connection) => JSON.stringify([c.transport, c.command, c.args, c.env, c.url, c.headers, c.sandbox, c.oauth]);
 
 export async function getPooledClient(conn: Connection): Promise<Client> {
   const key = configKey(conn);

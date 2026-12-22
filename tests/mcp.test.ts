@@ -57,3 +57,10 @@ describe.runIf(hasBwrap)("sandboxed stdio server (bwrap)", () => {
     }
   }, 30_000);
 });
+
+describe("proxy settings for local servers", () => {
+  it("passes_proxy_variables_and_nothing_else", async () => {
+    const { proxyEnvironment } = await import("@/lib/mcp");
+    expect(proxyEnvironment({ HTTPS_PROXY: "http://p:3128", no_proxy: "localhost", ANTHROPIC_API_KEY: "sk-x", PATH: "/bin" })).toEqual({ HTTPS_PROXY: "http://p:3128", no_proxy: "localhost" });
+  });
+});
