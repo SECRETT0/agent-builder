@@ -52,10 +52,14 @@ export function importPlugin(db: Db, dir: string): ImportReport {
       upsertEnvFile(envFilePath(), Object.fromEntries(moved.map((m) => [m.name, m.value])));
       notes.push(`Moved ${moved.map((m) => m.name).join(", ")} from "${s.name}" to .env.local.`);
     }
-    const c = repo.createConnection(db, { ...s.connection, env: env.values, headers: headers.values });
+    const taken = new Set(repo.listConnections(db).map((x) => x.name.toLowerCase()));
+    let name = s.connection.name;
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${s.connection.name} ${n}`;
+    if (name !== s.connection.name) notes.push(`A connection called "${s.connection.name}" already exists, so this one is "${name}".`);
+    const c = repo.createConnection(db, { ...s.connection, name, env: env.values, headers: headers.values });
     idByServer.set(s.name, c.id);
     connections.push(c.name);
-    if (c.transport === "stdio" && !c.sandbox.enabled) notes.push(`"${c.name}" runs ${c.command} as you. Turn on its sandbox on the Connections page if you don't fully trust it.`);
+    if (c.transport === "stdio" && !c.sandbox.enabled) notes.push(`"${c.name}" runs ${c.command} as you. If you don't fully trust it, run: agent-builder sandbox "${c.name}" on`);
   }
 
   let agentId: string | null = null;

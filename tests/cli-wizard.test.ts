@@ -85,21 +85,44 @@ describe("connect wizard", () => {
   });
 });
 
-describe("edit agent wizard", () => {
-  it("changes_the_chosen_fields_and_tool_permissions_then_saves", async () => {
+describe("plain edit commands", () => {
+  function setupAgent() {
     const db = openDb(":memory:");
     const conn = repo.createConnection(db, { name: "filesystem", transport: "stdio", command: "node", args: [], env: {}, url: "", headers: {} });
     repo.recordConnectionTest(db, conn.id, { tools: [
       { name: "read_text_file", inputSchema: {}, annotations: { readOnlyHint: true } },
       { name: "write_file", inputSchema: {} },
     ] });
-    const agent = repo.createAgent(db, { name: "A", description: "", systemPrompt: "old", model: { provider: "ollama", modelId: "llama3.2", temperature: 0.3 }, skills: [], connectionIds: [conn.id] });
-    // menu: 4 = instructions; 6 = tool permissions; then pick tool 2 (write_file) -> 3 = off; then blank back; 0 = save
-    const { io } = scripted(["4", "Be kind.", "6", "2", "3", "", "0"]);
-    const { editAgentWizard } = await import("@/lib/cli/wizard");
-    const saved = await editAgentWizard(io, agent, { db, providers, skills: [], localModels: async () => [] });
-    expect(saved.systemPrompt).toBe("Be kind.");
+    const agent = repo.createAgent(db, { name: "A", description: "", systemPrompt: "old", model: { provider: "ollama", modelId: "llama3.2", temperature: 0.3 }, skills: ["proofread"], connectionIds: [] });
+    return { db, conn, agent };
+  }
+  const skills = [{ name: "proofread", description: "" }, { name: "todo-list", description: "" }];
+
+  it("parses_flags_and_positionals", async () => {
+    const { parseArgs } = await import("@/lib/cli/wizard");
+    expect(parseArgs(["edit", "My agent", "--model", "groq:openai/gpt-oss-120b", "--skills=a,b", "--yes"])).toEqual({
+      positional: ["edit", "My agent"], flags: { model: "groq:openai/gpt-oss-120b", skills: "a,b", yes: true },
+    });
+  });
+
+  it("applies_edits_and_rejects_unknown_skills_connections_and_providers", async () => {
+    const { applyAgentEdits } = await import("@/lib/cli/wizard");
+    const { db, conn, agent } = setupAgent();
+    const saved = applyAgentEdits(db, agent, { model: "groq:openai/gpt-oss-120b", "add-skill": "todo-list", "remove-skill": "proofread", connections: "filesystem", instructions: "Be kind.", "max-steps": "4", temperature: "0" }, skills);
+    expect(saved).toMatchObject({ systemPrompt: "Be kind.", maxSteps: 4, skills: ["todo-list"], connectionIds: [conn.id], model: { provider: "groq", modelId: "openai/gpt-oss-120b", temperature: 0 } });
+    expect(() => applyAgentEdits(db, saved, { skills: "nope" }, skills)).toThrow(/nope/);
+    expect(() => applyAgentEdits(db, saved, { connections: "gone" }, skills)).toThrow(/gone/);
+    expect(() => applyAgentEdits(db, saved, { model: "acme:x" }, skills)).toThrow(/acme/);
+    expect(() => applyAgentEdits(db, saved, { colour: "red" }, skills)).toThrow(/colour/);
+  });
+
+  it("sets_one_tool_permission", async () => {
+    const { applyAgentEdits, setToolPermission } = await import("@/lib/cli/wizard");
+    const { db, conn, agent } = setupAgent();
+    const a = applyAgentEdits(db, agent, { connections: "filesystem" }, skills);
+    const saved = setToolPermission(db, a, "filesystem/write_file", "off");
     expect(saved.toolSettings[`${conn.id}:write_file`]).toEqual({ enabled: false, requireApproval: true });
-    expect(repo.getAgent(db, agent.id)!.systemPrompt).toBe("Be kind.");
+    expect(setToolPermission(db, saved, "write_file", "run").toolSettings[`${conn.id}:write_file`]).toEqual({ enabled: true, requireApproval: false });
+    expect(() => setToolPermission(db, saved, "filesystem/nope", "ask")).toThrow(/nope/);
   });
 });

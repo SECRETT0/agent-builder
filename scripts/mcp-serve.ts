@@ -3,8 +3,8 @@
  *
  *   node_modules/.bin/tsx --conditions=react-server scripts/mcp-serve.ts "<agent name or id>"
  *
- * The Agents page shows a ready-to-paste config for each agent. Runs are logged to the same
- * database, so they appear on the Runs page. Nothing may be printed to stdout except the
+ * `agent-builder serve <agent> --config` prints a ready-to-paste config. Runs are logged to the same
+ * database, so they appear in `agent-builder runs`. Nothing may be printed to stdout except the
  * MCP protocol, so diagnostics go to stderr.
  */
 // Work from the project folder whatever the MCP client's cwd is: data/, skills/ and .env.local live there.

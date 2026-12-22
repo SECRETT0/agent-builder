@@ -1,52 +1,59 @@
 # Agent Builder
 
-A local-first, single-user prototype for building AI agents from three parts:
+Build AI agents in your terminal from three parts:
 
 - **A model** from Anthropic, OpenAI, Google Gemini, xAI Grok, Mistral, Groq, DeepSeek or OpenRouter, or a local one through Ollama or any OpenAI-compatible server (LM Studio, llama.cpp, vLLM, LocalAI, Jan), all through the [Vercel AI SDK](https://ai-sdk.dev).
 - **Skills**: folders of markdown instructions the agent loads only when it needs them.
-- **Connections**: [MCP](https://modelcontextprotocol.io) servers whose tools the agent can call, switched on or off per tool, with approval required for anything that writes.
+- **Connections**: [MCP](https://modelcontextprotocol.io) servers whose tools the agent can call, each tool set to run, ask first, or off.
 
-Everything runs on your machine. There is no auth and no deployment story: it is meant for one person tinkering locally.
+There is no website or app. You clone this repository, and everything (creating agents, chatting, approving actions, checking logs) happens through plain commands. Data stays on your computer.
 
-## Setup
+## Install
 
-Requires Node.js 20.9 or newer.
+Requires Node.js 20.9 or newer and git.
 
 ```bash
+git clone https://github.com/SECRETT0/agent-builder.git
+cd agent-builder
 npm install
-cp .env.example .env.local   # add the keys for the providers you use
-npm run dev                  # http://127.0.0.1:3000
+cp .env.example .env.local   # add keys for the providers you use (none needed for Ollama)
+npm link                     # optional: makes the `agent-builder` command available everywhere
 ```
 
-On first start the app creates `data/agent-builder.db` and seeds an example:
+Without `npm link`, run every command below as `npm run cli -- <command>` from the folder.
 
-- the **summarize-webpage** skill (`skills/summarize-webpage/`)
-- a **filesystem** connection: the official MCP filesystem server, limited to `./sandbox`
-- a **Page Summarizer** agent that uses both (Claude Sonnet 5.5 by default; switch it to any provider in its edit form)
+The first run creates `data/agent-builder.db` with an example: the **summarize-webpage** skill, a **filesystem** connection (the official MCP filesystem server, limited to `./sandbox`) and a **Page Summarizer** agent using both.
 
-Try: *"Summarize example-article.html, then save the summary."* Saving asks for your approval in the chat.
+## Quick start
 
-### Bundled skills
+```bash
+agent-builder new                 # name, model, skills, connections: a few short questions
+agent-builder chat "My agent"     # talk to it
+```
 
-Attach any of these to an agent in its edit form. They work with the filesystem connection, and `sandbox/examples/` has a file to try each one on.
+In a chat, anything that changes files or data stops and asks `Allow filesystem__write_file {...}? [y/N]`. Type `/save-test` to keep the conversation as a test, `/new` to start over, `/exit` to quit.
 
-| Skill | What it does | Try it on |
-|---|---|---|
-| summarize-webpage | Short brief with key points from a page or saved HTML/text | `example-article.html` |
-| meeting-notes | Summary, decisions, action items with owners, open questions | `examples/meeting-transcript.txt` |
-| proofread | Fixes spelling and grammar, keeps the author's voice, lists changes | `examples/letter-with-typos.txt` |
-| draft-email | Email with subject line from bullet points, in the tone you ask for | any bullet points |
-| todo-list | Keeps `todo.md`: add, complete, remove and list tasks | "add: renew passport by 2027-02-01" |
-| organize-files | Proposes a tidier folder layout, moves files only after you agree | `examples/inbox/` |
-| extract-data | Pulls records out of messy text into a table, CSV or JSON | `examples/contacts-messy.txt` |
-| explain-code | Explains a source file top down and flags likely bugs | any file in the sandbox |
-| compare-files | Explains what changed in meaning between two versions | `examples/contract-v1.md` and `contract-v2.md` |
+Change an agent with options instead of menus:
 
-They are written for small local models: short numbered steps, exact tool names, and explicit rules against inventing facts. They have been checked for valid format, not run against real models.
+```bash
+agent-builder edit "My agent" --model ollama:qwen3 --add-skill proofread --max-steps 20
+agent-builder edit "My agent" --instructions "Answer in French."
+agent-builder tool "My agent" filesystem/write_file run     # run | ask | off
+agent-builder show "My agent"                               # model, skills and every tool's setting
+```
 
-`npm test` runs the test suite. `npm run seed` re-creates the example connection and agent if you deleted them.
+`agent-builder help` lists every command:
 
-API keys live only in `.env.local`. They are read on the server and never stored in the database or sent to the browser; the UI only learns whether each provider has a key.
+| Area | Commands |
+|---|---|
+| Agents | `new`, `chat`, `agents`, `show`, `edit`, `tool`, `delete`, `export`, `import`, `serve` |
+| Skills | `skills`, `skills new <name>` |
+| Connections | `connect`, `connections`, `test`, `review`, `sandbox`, `disconnect` |
+| Models | `models`, `probe`, `price` |
+| Tests | `tests`, `replay`, `delete-test` |
+| Logs and privacy | `runs`, `log`, `approvals`, `offline`, `network` |
+
+Names can be shortened to any unique start (`chat page` finds "Page Summarizer"). `delete` and `disconnect` take `--yes` to skip the question, for scripts.
 
 ## Providers
 
@@ -63,15 +70,33 @@ API keys live only in `.env.local`. They are read on the server and never stored
 | Ollama | none | `OLLAMA_BASE_URL`, default `http://localhost:11434/api` |
 | OpenAI-compatible | optional `OPENAI_COMPATIBLE_API_KEY` | `OPENAI_COMPATIBLE_BASE_URL`, default `http://localhost:1234/v1` (LM Studio) |
 
-The model lists in the agent form are suggestions taken from each provider's docs and the AI SDK's model catalog in December 2026; you can type any model id the provider accepts. Installed Ollama models and the models an OpenAI-compatible server reports appear on the Models page automatically. Offline mode accepts the two local providers when their address is on this computer.
+The model lists shown by `agent-builder new` are suggestions taken from each provider's docs and the AI SDK's model catalog in December 2026; you can type any model id the provider accepts. Installed Ollama models and the models an OpenAI-compatible server reports appear in `agent-builder models` and in `new` automatically. Offline mode accepts the two local providers when their address is on this computer.
 
-What's tested: every provider builds a model when its key is set and names the missing key otherwise, and the OpenAI-compatible path ran a full tool call against a local stand-in server. No real call was made to any cloud provider, so a model id that a provider has since renamed will only show up as an error in chat.
+What's tested: every provider builds a model when its key is set and names the missing key otherwise, and the OpenAI-compatible path ran a full tool call against a local stand-in server. No real call was made to any cloud provider, so a model id that a provider has since renamed will only show up as an error in chat. Run `agent-builder probe <provider:model>` once your key is in to see if it works.
 
-To add another provider: install its AI SDK package, add an entry to `PROVIDERS` in `src/lib/providers.ts`, and add its id to `ProviderId` in `src/lib/types.ts`, and add a `case` to `getModel()` in `src/lib/models.ts`. Form validation and the UI pick it up from the catalog.
+To add another provider: install its AI SDK package, add an entry to `PROVIDERS` in `src/lib/providers.ts`, and add its id to `ProviderId` in `src/lib/types.ts`, and add a `case` to `getModel()` in `src/lib/models.ts`. `new`, `edit --model` and `models` pick it up from the catalog.
 
-## Add a skill
+## Skills
 
-In the UI: **Skills → New skill**. Or on disk:
+### Bundled skills
+
+Attach any of these with `agent-builder edit <agent> --add-skill <name>`, or pick them in `new`. They work with the filesystem connection, and `sandbox/examples/` has a file to try each one on.
+
+| Skill | What it does | Try it on |
+|---|---|---|
+| summarize-webpage | Short brief with key points from a page or saved HTML/text | `example-article.html` |
+| meeting-notes | Summary, decisions, action items with owners, open questions | `examples/meeting-transcript.txt` |
+| proofread | Fixes spelling and grammar, keeps the author's voice, lists changes | `examples/letter-with-typos.txt` |
+| draft-email | Email with subject line from bullet points, in the tone you ask for | any bullet points |
+| todo-list | Keeps `todo.md`: add, complete, remove and list tasks | "add: renew passport by 2027-02-01" |
+| organize-files | Proposes a tidier folder layout, moves files only after you agree | `examples/inbox/` |
+| extract-data | Pulls records out of messy text into a table, CSV or JSON | `examples/contacts-messy.txt` |
+| explain-code | Explains a source file top down and flags likely bugs | any file in the sandbox |
+| compare-files | Explains what changed in meaning between two versions | `examples/contract-v1.md` and `contract-v2.md` |
+
+They are written for small local models: short numbered steps, exact tool names, and explicit rules against inventing facts. They have been checked for valid format, not run against real models.
+
+Make your own with `agent-builder skills new weekly-report`, which writes `skills/weekly-report/SKILL.md` for you to fill in. A skill folder looks like:
 
 ```
 skills/
@@ -91,65 +116,33 @@ description: When to use this skill. This line is all the agent sees up front.
 …
 ```
 
-Only `name` and `description` go into the system prompt. The agent calls `load_skill` to get the full instructions, and `read_skill_file` to read extra files. Broken skills are listed with their error on the Skills page instead of being silently skipped.
+Only `name` and `description` go into the system prompt. The agent calls `load_skill` to get the full instructions, and `read_skill_file` to read extra files. `agent-builder skills` lists broken skills with their error instead of skipping them silently.
 
-## Add an MCP server
+## Connections (MCP servers)
 
-**Connections → Add an MCP server**, then **Test**. Test starts the server, lists its tools and caches them for the agent form. If it fails, the error and the server's stderr are shown.
+`agent-builder connect` asks for either:
 
-- **stdio**: a command and arguments, run from the project folder. Example: `npx` with args `-y`, `@modelcontextprotocol/server-everything`.
-- **Streamable HTTP**: a URL, plus optional headers.
+- **a command** (stdio), e.g. `npx -y @modelcontextprotocol/server-everything`, then optional `NAME=value` environment lines, or
+- **a URL** (Streamable HTTP), then optional `Name: value` header lines.
 
-Put secrets in `.env.local` and reference them as `${VAR}` in env values or headers. A literal token typed into the form is moved to `.env.local` automatically (see Security).
+It starts the server, lists its tools (`!` marks tools that ask before running) and saves it. Give it to an agent with `agent-builder edit <agent> --add-connection <name>`. Tools are prefixed with the connection name, e.g. `filesystem__write_file`. `agent-builder test <name>` checks it again; a failure prints the error and the server's stderr.
 
-Then open an agent, tick the connection and set each tool's **Enabled** and **Ask first** toggles. Tools are prefixed with the connection name, e.g. `filesystem__write_file`.
+Put secrets in `.env.local` and reference them as `${VAR}`. A token typed into `connect` is moved to `.env.local` automatically (see Security).
 
-## Architecture
+## Tests and replay
 
-```
-src/lib/
-  types.ts          Agent, Connection, Run shapes
-  db.ts, repo.ts    SQLite schema (better-sqlite3) and plain query functions
-  skills.ts         SKILL.md parsing, validation, list/read/write on disk
-  mcp.ts            MCP client: connect (stdio | HTTP), list tools, test, process-wide pool
-  mcp-tools.ts      MCP tools -> AI SDK dynamic tools, per-agent toggles, approval list
-  tool-policy.ts    Default policy: tools not annotated read-only ask first
-  agent-runtime.ts  System prompt, skill tools, and the agent loop (runAgent)
-  models.ts         Provider -> AI SDK model (server only)
-  text-tool-calls.ts  Recovers tool calls a model wrote as text
-  claims.ts         Flags "done" claims no successful tool call backs
-  probe.ts          Model capability probe (Models page)
-  replay.ts         Test cases from chats, replay with recorded tool results, call diff, cost
-  offline.ts, egress.ts   Offline-mode rules and the outbound-request guard (src/instrumentation.ts)
-  approval-log.ts   HMAC hash chain of approve/deny decisions
-  plugin.ts, zip.ts Agent Plugins export/import (agent-plugins.org 1.1) and .zip download
-  agent-mcp-server.ts  Serves one agent as an MCP server (scripts/mcp-serve.ts)
-  agent-tools.ts    Assembles an agent's skills and trusted MCP tools (chat and replay)
-src/app/
-  api/agents/[id]/chat/route.ts   One chat turn = one run
-  actions.ts                      Server actions for the forms
-  agents/ skills/ connections/ runs/   Pages
+Type `/save-test [name]` in a chat to keep it as a test: your turns, every tool call with its result, the token count and a hash of each attached skill. Then:
+
+```bash
+agent-builder tests
+agent-builder replay <test> --model groq:openai/gpt-oss-120b
 ```
 
-A chat turn works like this. The browser (`useChat`) posts the conversation to the chat route. The route loads the agent, its skills and connections, connects to each MCP server (kept alive between turns), and builds one tool set: `load_skill`, `read_skill_file` and the enabled MCP tools. `runAgent` makes a single `streamText` call. The AI SDK runs the tool loop, and `stopWhen: isStepCount(maxSteps)` caps the steps. Tools marked "ask first" use the AI SDK's `toolApproval`. The call pauses, the UI shows Approve and Deny, and the decision is sent back as the next request. Approvals are HMAC-signed (`TOOL_APPROVAL_SECRET`, or a generated `data/.approval-secret`), so a crafted chat history can't approve its own write. Every step, tool call, result, error and token count is written to the `runs` and `run_events` tables, which the Runs page reads. The conversation is saved so a reload keeps it.
+Each turn runs again through the normal agent loop, and the output lines up the recorded tool calls against the new ones (same, changed input, missing, extra) with tokens and estimated cost. Set prices with `agent-builder price <provider:model> <$ per M input> <$ per M output>`; nothing is priced by default.
 
-## Take an agent elsewhere
+Replay doesn't change anything. A call that matches the recording (same tool, same input) gets the recorded result. Other calls to read-only tools run live. Calls to tools that ask first are never run; the model gets an error saying so. Skill reads always run live, so if you edit a skill and replay, the new version is used.
 
-**Export as an Agent Plugin.** On an agent's edit page, "Export to folder" writes `exports/<name>/` in the [Agent Plugins 1.1](https://agent-plugins.org/specification) layout, and "Download .zip" gives the same folder zipped. It contains `plugin.json`, the agent's skills under `skills/`, and its connections in `mcp.json`. Other plugin-aware clients load the skills and MCP servers. The spec has no place for a system prompt, model or per-tool settings, so those go in `plugin.json` under `extensions["io.github.secrett0.agent-builder"]`, which other clients ignore. Secrets are never exported: env values and headers that refer to `.env.local` are left out, with a warning.
-
-**Import a plugin.** On the Agents page, "Import plugin" takes the path of an unzipped plugin folder. Skills are copied into `skills/` (an existing skill with different content is not overwritten), MCP servers become connections, and if the plugin came from Agent Builder the agent is recreated. `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` are expanded. Unsupported parts are reported rather than guessed at: legacy SSE servers, a stdio `cwd`, and hooks are skipped. Imported servers don't run until you test or use them, and they're pinned on first use like any other connection.
-
-**Call an agent from another MCP client.** The edit page also shows a config block for Claude Code, Cursor or any client that runs stdio servers:
-
-```json
-{ "mcpServers": { "page-summarizer": {
-  "command": "/path/to/agent-builder/node_modules/.bin/tsx",
-  "args": ["--conditions=react-server", "/path/to/agent-builder/scripts/mcp-serve.ts", "Page Summarizer"] } } }
-```
-
-The agent appears as one tool, `ask_page_summarizer`, that takes a task and returns the final answer. Each call is a fresh one-turn conversation, logged on the Runs page. Tools that ask first are never run this way, because there's nobody to approve them; the model is told so. Offline mode applies here too.
-
-Tested: export, import and the zip with unit tests and in the browser; the MCP server with an in-memory client and over real stdio against the sandboxed filesystem server and a stand-in for Ollama. Not tested: importing plugins made by other tools, and the config inside Claude Code or Cursor themselves.
+Limits: matching is exact, so a model that writes the same path differently shows as "changed" and gets no recorded result. Live read-only calls can see files that changed since recording. Replay has been tested with a scripted model and a stand-in for Ollama, not with real models.
 
 ## Reliability with local models
 
@@ -157,36 +150,67 @@ Small and local models fail in a few predictable ways. Agent Builder handles fou
 
 - **Loops.** If the model calls the same tool with the same arguments 3 times in one turn, the next step is forced to answer in text, and the run log records `loop-detected`.
 - **Tool calls written as text.** Some models print `<tool_call>{...}</tool_call>`, a bare JSON object, or `[TOOL_CALLS]` instead of using the tool-calling API. These are parsed back into real tool calls (still subject to approval) and logged as `tool-call-repaired`.
-- **Claimed success.** If the final answer says it saved, wrote or created something, but no writing tool succeeded in that turn, the chat shows an "Unverified" note and the run log records `unverified-claim`. This is a keyword check, so it can miss claims and occasionally flag honest ones.
-- **Which model can drive which agent.** The Models page lists your installed Ollama models and the configured cloud models. "Run probe" gives a model four short scripted tasks with fake tools (one call, no call needed, a two-step chain, typed arguments) and records the score. The agent form shows the score for the selected model. Four tasks is a smoke test, not a benchmark. **The probes have only been checked against a scripted stand-in for Ollama, not against real models.**
+- **Claimed success.** If the final answer says it saved, wrote or created something, but no writing tool succeeded in that turn, the chat shows an "unverified" note and the run log records `unverified-claim`. This is a keyword check, so it can miss claims and occasionally flag honest ones.
+- **Which model can drive which agent.** `agent-builder models` lists your installed local models and the configured cloud ones. `agent-builder probe <provider:model>` gives a model four short scripted tasks with fake tools (one call, no call needed, a two-step chain, typed arguments) and records the score, which `models` then shows. Four tasks is a smoke test, not a benchmark. **The probes have only been checked against a scripted stand-in for Ollama, not against real models.**
 
-## Tests and replay
+## Take an agent elsewhere
 
-Press **Save as test** in a chat to keep it as a test case: the user's turns, every tool call with its result, the token count and a hash of each attached skill. On the Tests page, pick a model and press **Replay**. Each turn runs again through the normal agent loop, then the page lines up the recorded tool calls against the new ones (same, different input, not called, new call) and shows tokens and estimated cost. Enter prices per million tokens on the Models page to see costs; nothing is priced by default.
+**Export as an Agent Plugin.** `agent-builder export <agent> [--zip]` writes `exports/<name>/` in the [Agent Plugins 1.1](https://agent-plugins.org/specification) layout: `plugin.json`, the agent's skills under `skills/`, and its connections in `mcp.json`. Other plugin-aware clients load the skills and MCP servers. The spec has no place for a system prompt, model or per-tool settings, so those go in `plugin.json` under `extensions["io.github.secrett0.agent-builder"]`, which other clients ignore. Secrets are never exported: env values and headers that refer to `.env.local` are left out, with a warning.
 
-Replay doesn't change anything. A call that matches the recording (same tool, same input) gets the recorded result. Other calls to read-only tools run live. Calls to tools that ask first are never run; the model gets an error saying so. Skill reads always run live, so if you edit a skill and replay, the new version is used and the result says the skill changed since recording.
+**Import a plugin.** `agent-builder import <folder>` takes an unzipped plugin folder. Skills are copied into `skills/` (an existing skill with different content is not overwritten), MCP servers become connections (renamed if the name is taken), and if the plugin came from Agent Builder the agent is recreated. `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` are expanded. Legacy SSE servers, a stdio `cwd`, and hooks are skipped and reported. Imported servers don't run until you test or use them, and they're pinned on first use like any other connection.
 
-Limits: matching is exact, so a model that writes the same path differently gets a "different input" row and no recorded result. Live read-only calls can see files that changed since recording. Replay has been tested with a scripted model and a stand-in for Ollama, not with real models.
+**Call an agent from another MCP client.** `agent-builder serve <agent> --config` prints a block for Claude Code, Cursor or any client that runs stdio servers; `agent-builder serve <agent>` is the server itself. The agent appears as one tool, `ask_<agent_name>`, that takes a task and returns the final answer. Each call is a fresh one-turn conversation, logged in `agent-builder runs`. Tools that ask first are never run this way, because there's nobody to approve them; the model is told so. Offline mode applies here too.
+
+Tested: export, import and the zip with unit tests and from the terminal; the MCP server over real stdio (initialize handshake through `bin/agent-builder.mjs`) and with an in-memory client. Not tested: importing plugins made by other tools, and the config inside Claude Code or Cursor themselves.
+
+## How it works
+
+```
+bin/agent-builder.mjs   The `agent-builder` command: runs scripts/cli.ts with tsx
+scripts/cli.ts          Every command
+scripts/mcp-serve.ts    Serves one agent over MCP (stdio)
+src/lib/
+  cli/chat-session.ts   One chat turn in the terminal: streaming, y/n approvals
+  cli/wizard.ts         `new` and `connect` questions, `edit` options, tool permissions
+  types.ts              Agent, Connection, Run shapes
+  db.ts, repo.ts        SQLite schema (better-sqlite3) and plain query functions
+  skills.ts             SKILL.md parsing, validation, list/read/write on disk
+  mcp.ts                MCP client: connect (stdio | HTTP), list tools, test, process-wide pool
+  mcp-tools.ts          MCP tools -> AI SDK dynamic tools, per-agent settings, approval list
+  tool-policy.ts        Default policy: tools not annotated read-only ask first
+  agent-runtime.ts      System prompt, skill tools, and the agent loop (runAgent)
+  agent-tools.ts        Assembles an agent's skills and trusted MCP tools (chat, replay, serve)
+  models.ts, providers.ts   Provider -> AI SDK model
+  text-tool-calls.ts    Recovers tool calls a model wrote as text
+  claims.ts             Flags "done" claims no successful tool call backs
+  probe.ts              Model check (`probe`)
+  replay.ts             Test cases from chats, replay with recorded tool results, call diff, cost
+  offline.ts, egress.ts Offline-mode rules and the outbound-request guard
+  approval-log.ts       HMAC hash chain of allow/deny decisions
+  plugin.ts, zip.ts     Agent Plugins export/import and .zip
+  agent-mcp-server.ts   Serves one agent as an MCP server
+```
+
+A chat turn: the agent's skills and connections are loaded, each MCP server is connected (and kept alive for the whole chat), and one tool set is built: `load_skill`, `read_skill_file` and the enabled MCP tools. `runAgent` makes a single `streamText` call; the AI SDK runs the tool loop, capped at the agent's max steps. Tools set to "ask" use the AI SDK's `toolApproval`: the call pauses, the terminal asks y/N, and the answer is sent back as a signed approval (`TOOL_APPROVAL_SECRET`, or a generated `data/.approval-secret`). Every step, tool call, result, error and token count goes to the `runs` and `run_events` tables (`agent-builder runs`, `agent-builder log <run>`).
+
+`npm test` runs the test suite, `npm run typecheck` the type check, and `npm run seed` re-creates the example connection and agent if you deleted them.
 
 ## Security
 
-Agent Builder has no login. Anyone who can reach it can run your agents with your API keys and your MCP servers. So:
-
-- **It only listens on your own computer.** `npm run dev` and `npm start` bind to `127.0.0.1`, so other devices on your network can't connect. Don't change this with `-H 0.0.0.0`, or put it behind a tunnel or reverse proxy, unless you add authentication first.
-- **The chat API refuses requests from other websites.** It rejects requests whose `Host` isn't a loopback name (this blocks DNS rebinding) and requests whose `Origin` isn't the app's own page. Next.js applies its own origin check to the form actions.
-- **stdio MCP servers run as you, unless you sandbox them.** A connection is a command your machine will execute. Tick "Run this server in an OS sandbox" on a connection to contain it. On Linux this uses [bubblewrap](https://github.com/containers/bubblewrap) (`sudo apt install bubblewrap`): the filesystem is read-only, your home folder is hidden except this project, `.env.local` and `data/` are hidden, only the listed paths are writable, and the network is cut unless you allow it. This is covered by tests on Linux, including a server that is configured to allow `/` but still cannot write outside its writable path. On macOS it uses `sandbox-exec` with an equivalent profile; Apple has deprecated `sandbox-exec` and **this profile has not been tested on a Mac**. Windows is not supported: a sandboxed connection refuses to start there rather than run unprotected. Without the sandbox, only add servers you trust.
-- **Approval depends on how a server labels its tools, so the labels are pinned.** Tools that a server marks `readOnlyHint: true` run without asking. The first time Agent Builder sees a connection's tools it records a SHA-256 fingerprint of each one (name, description, input schema, annotations). If a server later changes any of that, or adds a tool, the tool is withheld from every agent until you review the before/after on the Connections page and accept it. This stops a server from quietly relabelling a writing tool as read-only or slipping instructions into a description. Pinning can't catch a server that lies from the start, so for servers you don't fully trust, tick "Ask first" on every tool.
-- **No telemetry, and an offline mode you can check.** Agent Builder sends no telemetry, and the npm scripts set `NEXT_TELEMETRY_DISABLED=1` for Next.js. The Privacy page lists every host the server has sent a request to (model providers and HTTP connections go through `fetch`, which is wrapped at startup). Turn on **offline mode** there and agents refuse to run unless the model is Ollama on this computer, HTTP connections point at this computer, and every stdio connection runs in the sandbox with network off; any other outbound `fetch` from the server is refused. Limits: the guard can't see child processes (that's what the sandbox is for) or code using `node:http` directly, and `next dev` itself asks registry.npmjs.org for newer Next.js versions (you'll see it in the list; `npm run build && npm start` doesn't do this).
-- **Approvals are logged in a tamper-evident chain.** Each approve or deny is stored with an HMAC over the entry and the previous entry's hash, keyed by the approval secret. The Privacy page verifies the chain and shows the first broken entry if anything was edited, removed or reordered. Someone who can read `data/.approval-secret` (or `TOOL_APPROVAL_SECRET`) can rebuild the whole chain, so this detects tampering by anyone else, not by you or by malware running as you.
-- **Secrets stay out of the database.** Provider keys live in `.env.local`. If you paste a token into a connection's env or headers (anything named like `*_TOKEN`, `*_KEY`, `Authorization`, or shaped like `sk-…`, `ghp_…`, `Bearer …`), it is moved to `.env.local` on save as `AB_<CONNECTION>_<KIND>_<NAME>` and the connection stores only the `${VAR}` reference. Older databases are cleaned the same way at startup. `.env.local` is still a plaintext file (mode 600), not an OS keychain. `data/` and `.env*.local` are git-ignored.
+- **Nothing listens on the network.** The terminal app opens no port. `serve` talks to the MCP client over stdin/stdout only.
+- **stdio MCP servers run as you, unless you sandbox them.** A connection is a command your machine will execute. `agent-builder sandbox <connection> on [--network] [--write path,...]` contains it. On Linux this uses [bubblewrap](https://github.com/containers/bubblewrap) (`sudo apt install bubblewrap`): the filesystem is read-only, your home folder is hidden except this project, `.env.local` and `data/` are hidden, only the listed paths are writable, and the network is cut unless you allow it. This is covered by tests on Linux, including a server that is configured to allow `/` but still cannot write outside its writable path. On macOS it uses `sandbox-exec` with an equivalent profile; Apple has deprecated `sandbox-exec` and **this profile has not been tested on a Mac**. Windows is not supported: a sandboxed connection refuses to start there rather than run unprotected. Without the sandbox, only add servers you trust.
+- **Approval depends on how a server labels its tools, so the labels are pinned.** Tools that a server marks `readOnlyHint: true` run without asking. The first time Agent Builder sees a connection's tools it records a SHA-256 fingerprint of each one (name, description, input schema, annotations). If a server later changes any of that, or adds a tool, the tool is withheld from every agent, and the chat says so, until you run `agent-builder review <connection>`, read the before/after, and accept it. This stops a server from quietly relabelling a writing tool as read-only or slipping instructions into a description. Pinning can't catch a server that lies from the start, so for servers you don't fully trust, set every tool to `ask`.
+- **No telemetry, and an offline mode you can check.** Agent Builder sends no telemetry. `agent-builder network` lists every host the program has sent a request to (model providers and HTTP connections go through `fetch`, which is wrapped at startup). With `agent-builder offline on`, agents refuse to run unless the model is a local server on this computer, HTTP connections point at this computer, and every stdio connection runs in the sandbox with network off; any other outbound `fetch` is refused. Limits: the guard can't see child processes (that's what the sandbox is for) or code using `node:http` directly.
+- **Approvals are logged in a tamper-evident chain.** Each allow or deny is stored with an HMAC over the entry and the previous entry's hash, keyed by the approval secret. `agent-builder approvals` verifies the chain and names the first broken entry if anything was edited, removed or reordered. Someone who can read `data/.approval-secret` (or `TOOL_APPROVAL_SECRET`) can rebuild the whole chain, so this detects tampering by anyone else, not by you or by malware running as you.
+- **Secrets stay out of the database.** Provider keys live in `.env.local`. If you type a token into `connect` (anything named like `*_TOKEN`, `*_KEY`, `Authorization`, or shaped like `sk-…`, `ghp_…`, `Bearer …`), it is moved to `.env.local` as `AB_<CONNECTION>_<KIND>_<NAME>` and the connection stores only the `${VAR}` reference. Older databases are cleaned the same way at startup. `.env.local` is still a plaintext file (mode 600), not an OS keychain. `data/` and `.env*.local` are git-ignored.
 
 ## Known limitations
 
-- **Live model calls are not covered by tests.** The loop is tested with a mocked model, and the full UI flow was checked against a scripted stand-in for Ollama's API. Real Anthropic, OpenAI and Ollama calls depend on your keys and models.
-- **Small local models are unreliable at tool calling.** If an Ollama model ignores tools, try a larger one.
-- **Tool lists are refreshed from the server at the start of each chat turn.** Toggles for tools that disappear are ignored, and new tools follow the default policy.
-- **Assistant text is shown as plain text,** without markdown rendering.
-- **One conversation per agent at a time.** "New chat" starts a fresh one; older ones stay in the database but there is no history browser.
+- **Live model calls are not covered by tests.** The loop is tested with a scripted model, and the terminal commands were run against a scripted stand-in for Ollama's API. Real cloud and local model behaviour depends on your keys and models.
+- **Small local models are unreliable at tool calling.** Run `agent-builder probe` before relying on one; if it ignores tools, try a larger one.
+- **Chats aren't saved.** A chat lasts until you `/exit`; its runs and approvals stay in the log, and `/save-test` keeps it as a test, but there is no way to reopen an old conversation yet.
+- **Answers are plain text,** without markdown rendering.
+- **Tested on Linux only.** macOS and Windows terminals should work (no native code beyond better-sqlite3), but haven't been tried.
 
 ## License
 

@@ -42,7 +42,7 @@ export function getModel(cfg: ModelConfig): LanguageModel {
 
 function requireKey(name: string): string {
   const v = process.env[name];
-  if (!v) throw new Error(`${name} is not set. Add it to .env.local and restart \`npm run dev\`.`);
+  if (!v) throw new Error(`${name} is not set. Add it to .env.local (see .env.example).`);
   return v;
 }
 

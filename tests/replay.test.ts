@@ -148,3 +148,36 @@ describe("cost", () => {
     expect(costOf({ input: 10, output: 10 }, null)).toBeNull();
   });
 });
+
+describe("test case from a terminal conversation", () => {
+  it("reads_turns_and_tool_outcomes_from_model_messages", async () => {
+    const { extractTestCaseFromModelMessages } = await import("@/lib/replay");
+    const history = [
+      { role: "user", content: "List my files" },
+      { role: "assistant", content: [{ type: "tool-call", toolCallId: "c1", toolName: "fs__list", input: { path: "." } }] },
+      { role: "tool", content: [{ type: "tool-result", toolCallId: "c1", toolName: "fs__list", output: { type: "json", value: ["a.txt"] } }] },
+      { role: "assistant", content: [{ type: "text", text: "You have a.txt." }] },
+      { role: "user", content: [{ type: "text", text: "Save a copy" }] },
+      { role: "assistant", content: [
+        { type: "tool-call", toolCallId: "c2", toolName: "fs__write", input: { path: "b" } },
+        { type: "tool-approval-request", approvalId: "a1", toolCallId: "c2" },
+      ] },
+      { role: "tool", content: [{ type: "tool-approval-response", approvalId: "a1", approved: false }] },
+      { role: "tool", content: [{ type: "tool-result", toolCallId: "c2", toolName: "fs__write", output: { type: "execution-denied" } }] },
+      { role: "assistant", content: [
+        { type: "tool-call", toolCallId: "c3", toolName: "fs__read", input: { path: "x" } },
+      ] },
+      { role: "tool", content: [{ type: "tool-result", toolCallId: "c3", toolName: "fs__read", output: { type: "error-text", value: "not found" } }] },
+      { role: "assistant", content: "Okay." },
+    ];
+    expect(extractTestCaseFromModelMessages(history as never)).toEqual({
+      turns: ["List my files", "Save a copy"],
+      calls: [
+        { turn: 0, toolName: "fs__list", input: { path: "." }, outcome: "ok", output: ["a.txt"] },
+        { turn: 1, toolName: "fs__write", input: { path: "b" }, outcome: "denied" },
+        { turn: 1, toolName: "fs__read", input: { path: "x" }, outcome: "error", error: "not found" },
+      ],
+      finalText: "Okay.",
+    });
+  });
+});

@@ -4,6 +4,7 @@ import { extractSecrets } from "../secrets";
 import { DEFAULT_SANDBOX } from "../sandbox";
 import { effectiveSetting, toolKey } from "../tool-policy";
 import type { Agent, Connection, ModelConfig, ProviderId, ToolSetting } from "../types";
+import { PROVIDER_IDS } from "../providers";
 
 /** Short terminal prompts for creating an agent and adding an MCP connection. */
 export interface PromptIO {
@@ -138,72 +139,104 @@ export async function createAgentWizard(io: PromptIO, ctx: WizardContext): Promi
 }
 
 /** Menu to change one part of an agent at a time, including per-tool permissions. Saves on 0. */
-export async function editAgentWizard(io: PromptIO, agent: Agent, ctx: WizardContext): Promise<Agent> {
-  const a = structuredClone(agent);
-  for (;;) {
-    io.write(`\n${bold(`Edit ${a.name}`)}\n`);
-    list(io, [
-      `Name ${dim(a.name)}`,
-      `Model ${dim(`${a.model.provider}:${a.model.modelId}`)}`,
-      `Skills ${dim(a.skills.join(", ") || "none")}`,
-      `Instructions ${dim(a.systemPrompt.length > 60 ? `${a.systemPrompt.slice(0, 59)}…` : a.systemPrompt)}`,
-      `Connections ${dim(a.connectionIds.map((id) => repo.getConnection(ctx.db, id)?.name ?? "missing").join(", ") || "none")}`,
-      "Tool permissions",
-      `Max steps per turn ${dim(String(a.maxSteps))}`,
-    ]);
-    io.write(`  ${dim("0.")} Save and finish\n`);
-    const choice = (await io.ask("Change [0]: ")).trim() || "0";
-    if (choice === "0") break;
-    switch (choice) {
-      case "1": a.name = await askRequired(io, "Name: "); break;
-      case "2": a.model = await pickModel(io, ctx, a.model); break;
-      case "3": {
-        const cur = a.skills.map((n) => ctx.skills.findIndex((s) => s.name === n)).filter((i) => i >= 0);
-        a.skills = (await pickMany(io, "Skills", ctx.skills, skillLabel, cur)).map((i) => ctx.skills[i].name);
-        break;
-      }
-      case "4": a.systemPrompt = (await io.ask("Instructions (one line, blank to keep): ")).trim() || a.systemPrompt; break;
-      case "5": {
-        const conns = repo.listConnections(ctx.db);
-        const cur = a.connectionIds.map((id) => conns.findIndex((c) => c.id === id)).filter((i) => i >= 0);
-        a.connectionIds = (await pickMany(io, "Connections", conns, connLabel, cur)).map((i) => conns[i].id);
-        break;
-      }
-      case "6": await editToolPermissions(io, a, ctx.db); break;
-      case "7": {
-        const n = Number((await io.ask(`Max steps [${a.maxSteps}]: `)).trim() || a.maxSteps);
-        if (Number.isInteger(n) && n >= 1 && n <= 100) a.maxSteps = n; else io.write("  Enter a whole number from 1 to 100.\n");
-        break;
-      }
-      default: io.write("  Enter a number from the list.\n");
-    }
+/** `edit <agent> --model provider:model …` and friends: split words into positionals and --flags. */
+export function parseArgs(words: string[]): { positional: string[]; flags: Record<string, string | true> } {
+  const positional: string[] = [];
+  const flags: Record<string, string | true> = {};
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (!w.startsWith("--")) { positional.push(w); continue; }
+    const eq = w.indexOf("=");
+    if (eq > 0) flags[w.slice(2, eq)] = w.slice(eq + 1);
+    else if (i + 1 < words.length && !words[i + 1].startsWith("--")) flags[w.slice(2)] = words[++i];
+    else flags[w.slice(2)] = true;
   }
-  return repo.updateAgent(ctx.db, a.id, a);
+  return { positional, flags };
 }
 
-const describeSetting = (s: ToolSetting) => (!s.enabled ? "off" : s.requireApproval ? "asks first" : "runs without asking");
+export const EDIT_FLAGS = ["name", "model", "temperature", "instructions", "description", "skills", "add-skill", "remove-skill",
+  "connections", "add-connection", "remove-connection", "max-steps"] as const;
 
-async function editToolPermissions(io: PromptIO, a: Agent, db: Db) {
-  for (;;) {
-    const rows = a.connectionIds.flatMap((id) => {
-      const c = repo.getConnection(db, id);
-      return c ? c.tools.map((t) => ({ c, t })) : [];
-    });
-    if (!rows.length) { io.write(dim("  No tools known yet. Attach a connection and test it (npm run cli -- connect).\n")); return; }
-    io.write(`\n${bold("Tool permissions")}\n`);
-    list(io, rows.map(({ c, t }) => `${c.name}: ${t.name} ${dim(describeSetting(effectiveSetting(a.toolSettings, c.id, t)))}`));
-    const pick = (await io.ask("Tool to change (blank to go back): ")).trim();
-    if (!pick) return;
-    const i = parseChoice(pick, rows.length);
-    if (!i) { io.write("  Enter a number from the list.\n"); continue; }
-    const { c, t } = rows[i[0]];
-    io.write(`  ${dim("1.")} Runs without asking\n  ${dim("2.")} Asks first\n  ${dim("3.")} Off\n`);
-    const mode = parseChoice(await io.ask("Setting: "), 3);
-    if (!mode) continue;
-    a.toolSettings = { ...a.toolSettings, [toolKey(c.id, t.name)]: [
-      { enabled: true, requireApproval: false }, { enabled: true, requireApproval: true }, { enabled: false, requireApproval: true },
-    ][mode[0]] };
+const csv = (v: string | true | undefined) => (typeof v === "string" ? v.split(",").map((x) => x.trim()).filter(Boolean) : []);
+
+/** Apply edit flags to an agent and save it. Throws with a plain message on anything unknown. */
+export function applyAgentEdits(db: Db, agent: Agent, flags: Record<string, string | true>, skills: { name: string }[]): Agent {
+  const unknown = Object.keys(flags).filter((f) => !(EDIT_FLAGS as readonly string[]).includes(f));
+  if (unknown.length) throw new Error(`Unknown option --${unknown[0]}. Options: ${EDIT_FLAGS.map((f) => `--${f}`).join(" ")}`);
+  for (const [k, v] of Object.entries(flags)) if (v === true) throw new Error(`--${k} needs a value.`);
+  const a = structuredClone(agent);
+  const str = (k: string) => flags[k] as string | undefined;
+
+  if (str("name")?.trim()) a.name = str("name")!.trim();
+  if (str("description") !== undefined) a.description = str("description")!;
+  if (str("instructions")?.trim()) a.systemPrompt = str("instructions")!.trim();
+  if (str("model")) {
+    const m = str("model")!;
+    const i = m.indexOf(":");
+    const provider = m.slice(0, i) as ProviderId;
+    if (i < 1 || !PROVIDER_IDS.includes(provider) || !m.slice(i + 1)) {
+      throw new Error(`Model must look like provider:model, e.g. ollama:llama3.2. "${m.slice(0, Math.max(i, 0)) || m}" is not one of: ${PROVIDER_IDS.join(", ")}`);
+    }
+    a.model = { ...a.model, provider, modelId: m.slice(i + 1) };
   }
+  if (str("temperature") !== undefined) {
+    const t = Number(str("temperature"));
+    if (!Number.isFinite(t) || t < 0 || t > 2) throw new Error("--temperature must be a number from 0 to 2.");
+    a.model.temperature = t;
+  }
+  if (str("max-steps") !== undefined) {
+    const n = Number(str("max-steps"));
+    if (!Number.isInteger(n) || n < 1 || n > 100) throw new Error("--max-steps must be a whole number from 1 to 100.");
+    a.maxSteps = n;
+  }
+
+  const skillName = (n: string) => {
+    if (!skills.some((s) => s.name === n)) throw new Error(`No skill named "${n}". See: agent-builder skills`);
+    return n;
+  };
+  if (flags.skills !== undefined) a.skills = csv(flags.skills).map(skillName);
+  for (const n of csv(flags["add-skill"]).map(skillName)) if (!a.skills.includes(n)) a.skills.push(n);
+  const drop = csv(flags["remove-skill"]);
+  a.skills = a.skills.filter((n) => !drop.includes(n));
+
+  const conns = repo.listConnections(db);
+  const connId = (n: string) => {
+    const c = conns.find((x) => x.name.toLowerCase() === n.toLowerCase() || x.id === n);
+    if (!c) throw new Error(`No connection named "${n}". See: agent-builder connections`);
+    return c.id;
+  };
+  if (flags.connections !== undefined) a.connectionIds = csv(flags.connections).map(connId);
+  for (const id of csv(flags["add-connection"]).map(connId)) if (!a.connectionIds.includes(id)) a.connectionIds.push(id);
+  const dropC = csv(flags["remove-connection"]).map(connId);
+  a.connectionIds = a.connectionIds.filter((id) => !dropC.includes(id));
+
+  return repo.updateAgent(db, a.id, a);
+}
+
+export const describeSetting = (s: ToolSetting) => (!s.enabled ? "off" : s.requireApproval ? "asks first" : "runs without asking");
+
+const MODES: Record<string, ToolSetting> = {
+  run: { enabled: true, requireApproval: false },
+  ask: { enabled: true, requireApproval: true },
+  off: { enabled: false, requireApproval: true },
+};
+
+/** `tool <agent> <connection>/<tool> run|ask|off`. The connection part may be left out when the tool name is unique. */
+export function setToolPermission(db: Db, agent: Agent, ref: string, mode: string): Agent {
+  const setting = MODES[mode];
+  if (!setting) throw new Error("The setting must be run, ask or off.");
+  const slash = ref.lastIndexOf("/");
+  const connName = slash > 0 ? ref.slice(0, slash).toLowerCase() : null;
+  const toolName = slash > 0 ? ref.slice(slash + 1) : ref;
+  const matches = agent.connectionIds.flatMap((id) => {
+    const c = repo.getConnection(db, id);
+    if (!c || (connName && c.name.toLowerCase() !== connName)) return [];
+    return c.tools.filter((t) => t.name === toolName).map((t) => ({ c, t }));
+  });
+  if (!matches.length) throw new Error(`${agent.name} has no tool "${ref}". See: agent-builder show "${agent.name}"`);
+  if (matches.length > 1) throw new Error(`More than one connection has "${toolName}". Write it as connection/${toolName}.`);
+  const { c, t } = matches[0];
+  return repo.updateAgent(db, agent.id, { ...agent, toolSettings: { ...agent.toolSettings, [toolKey(c.id, t.name)]: setting } });
 }
 
 export async function connectWizard(io: PromptIO, ctx: { db: Db; saveSecrets: (vars: Record<string, string>) => void; sandboxAvailable: boolean }): Promise<Connection> {

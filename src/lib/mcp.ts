@@ -104,7 +104,7 @@ export async function listMcpTools(client: Client): Promise<McpToolInfo[]> {
   return tools;
 }
 
-/** Connect, list tools, disconnect. Used by the Connections page "Test" button. */
+/** Connect, list tools, disconnect. Used by `agent-builder connect` and `agent-builder test`. */
 export async function testConnection(conn: ConnectionConfig): Promise<McpToolInfo[]> {
   const { client } = await connectMcp(conn);
   try {

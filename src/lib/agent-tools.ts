@@ -43,7 +43,7 @@ export async function assembleAgentTools(db: Database.Database, agent: Agent, lo
           connection: connection.name,
           changed: trust.changed.map((c) => c.tool.name),
           added: trust.added.map((t) => t.name),
-          note: "Withheld from the agent until accepted on the Connections page.",
+          note: "Withheld from the agent until you accept it: agent-builder review <connection>",
         });
       }
       attached.push({ connection: { ...connection, tools: trust.trusted }, client });

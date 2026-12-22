@@ -2,10 +2,10 @@ import type { LanguageModel, ModelMessage, ToolSet } from "ai";
 import { runAgent, type RunAgentOptions, type RunLogger } from "../agent-runtime";
 
 /**
- * One chat turn in the terminal: the same agent loop as the web chat. Text streams as it
+ * One chat turn in the terminal, through the shared agent loop (runAgent). Text streams as it
  * arrives, tool calls are shown on their own lines, and any tool that asks first stops the
- * loop until the person answers y/n. Approvals are signed with the server's secret, exactly
- * as in the browser, so a crafted history can't approve itself.
+ * loop until the person answers y/n. Approvals are signed with the local approval secret,
+ * so a crafted history can't approve itself.
  */
 export interface TerminalIO {
   write(s: string): void;
@@ -41,9 +41,12 @@ export const style = {
 };
 
 /** Runs one user turn. `history` is extended in place with everything the turn produced. */
-export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: string, io: TerminalIO): Promise<{ text: string; error: string | null }> {
+export interface TurnResult { text: string; error: string | null; usage: { input: number; output: number } }
+
+export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: string, io: TerminalIO): Promise<TurnResult> {
   history.push({ role: "user", content: userText });
   let text = "";
+  const usage = { input: 0, output: 0 };
   for (let round = 0; round < MAX_APPROVAL_ROUNDS; round++) {
     let error: string | null = null;
     const logger = d.newLogger();
@@ -82,15 +85,18 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
       newline();
       text = await r.text;
       history.push(...(await r.responseMessages));
+      const u = await r.totalUsage;
+      usage.input += u.inputTokens ?? 0;
+      usage.output += u.outputTokens ?? 0;
     } catch (e) {
       error ??= (e as Error).message; // keep the provider's own error over the SDK's follow-up one
     }
     if (error) {
       newline();
       io.write(style.red(`Error: ${error}\n`));
-      return { text, error };
+      return { text, error, usage };
     }
-    if (requests.length === 0) return { text, error: null };
+    if (requests.length === 0) return { text, error: null, usage };
 
     const responses = [];
     for (const q of requests) {
@@ -101,5 +107,5 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
     history.push({ role: "tool", content: responses });
   }
   io.write(style.yellow("Stopped: too many approval rounds in one turn.\n"));
-  return { text, error: "too many approval rounds" };
+  return { text, error: "too many approval rounds", usage };
 }
