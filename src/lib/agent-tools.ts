@@ -4,7 +4,7 @@ import type { ToolSet } from "ai";
 import * as repo from "./repo";
 import { buildSkillTools, type RunLogger } from "./agent-runtime";
 import { buildMcpTools, exposedToolName, IMAGE_RESULT_PROVIDERS } from "./mcp-tools";
-import { getPooledClient, dropPooledClient, listMcpTools } from "./mcp";
+import { getPooledClient, dropPooledClient, listMcpTools, pooledToolCaller } from "./mcp";
 import { defaultSkillsDir, listSkills, type ParsedSkill } from "./skills";
 import { trustTools } from "./trust";
 import { isOwnBundledServer } from "./connector-catalog";
@@ -53,7 +53,9 @@ export async function assembleAgentTools(db: Database.Database, agent: Agent, lo
           note: "Withheld from the agent until you accept it: agent-builder review <connection>",
         });
       }
-      attached.push({ connection: { ...connection, tools: trust.trusted }, client });
+      // Each call goes back through the pool, so a long chat never holds a client the pool closed.
+      void client;
+      attached.push({ connection: { ...connection, tools: trust.trusted }, client: pooledToolCaller(connection) });
     } catch (e) {
       await dropPooledClient(cid);
       const error = (e as Error).message;

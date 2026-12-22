@@ -338,3 +338,28 @@ describe("after a no", () => {
     void call;
   });
 });
+
+describe("the run log", () => {
+  it("has_the_result_of_an_approved_tool_call", async () => {
+    const s = setup([true]);
+    const loggers: ReturnType<typeof memoryLogger>[] = [];
+    const model = scriptedModel([{ toolCall: { name: "write", input: { p: "a" } } }, { text: "Done." }]);
+    await chatTurn({ ...s.deps, model, newLogger: () => { const l = memoryLogger(); loggers.push(l); return l; } }, [], "go", s.io);
+    const events = loggers.flatMap((l) => l.events);
+    expect(s.writes).toEqual(["a"]);
+    expect(events.filter((e) => e.type === "tool-result").map((e) => (e.payload as { toolName: string }).toolName)).toEqual(["write"]);
+  });
+});
+
+describe("a false saved", () => {
+  it("is_flagged_when_the_named_file_isnt_there_or_the_last_change_failed", async () => {
+    const { mentionedFiles } = await import("@/lib/claims");
+    expect(mentionedFiles("I have saved index.html and site/about.html. Open `book.html`.")).toEqual(["index.html", "site/about.html", "book.html"]);
+    const s = setup([]);
+    const tools = { ...s.deps.tools, read: tool({ description: "r", inputSchema: z.object({}), execute: async (): Promise<string> => { throw new Error("Not connected"); } }) };
+    const model = scriptedModel([{ toolCall: { name: "read", input: {} } }, { text: "I have saved the five pages. Open index.html." }]);
+    await chatTurn({ ...s.deps, tools, model, isActionTool: () => true, fileExists: (f) => f !== "index.html" }, [], "go", s.io);
+    expect(s.out.join("")).toMatch(/Check this: .*index\.html.* isn't there/);
+    expect(s.out.join("").match(/Check this/g)).toHaveLength(1);
+  });
+});

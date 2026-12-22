@@ -107,7 +107,12 @@ function deniedInInput(messages: ModelMessage[]): ToolOutcome[] {
 }
 
 /** Wrap each tool's execute so the claim check knows what really ran in this request. */
-function recordOutcomes(tools: ToolSet, outcomes: ToolOutcome[]): ToolSet {
+/**
+ * Records every tool run's outcome, and logs its result or error. Logged here rather than from
+ * the step, because a tool the person approved runs at the start of the next request, before
+ * any step, and would otherwise leave no trace in the run log.
+ */
+function recordOutcomes(tools: ToolSet, outcomes: ToolOutcome[], logger: RunLogger, ran: Set<string>): ToolSet {
   return Object.fromEntries(
     Object.entries(tools).map(([name, t]) => {
       const exec = t.execute;
@@ -115,12 +120,16 @@ function recordOutcomes(tools: ToolSet, outcomes: ToolOutcome[]): ToolSet {
       return [name, {
         ...t,
         execute: async (input: unknown, opts: unknown) => {
+          const toolCallId = (opts as { toolCallId?: string } | undefined)?.toolCallId;
+          if (toolCallId) ran.add(toolCallId);
           try {
             const out = await (exec as (i: unknown, o: unknown) => unknown)(input, opts);
             outcomes.push({ toolName: name, outcome: "success" });
+            logger.event("tool-result", { toolCallId, toolName: name, output: withoutImages(out) });
             return out;
           } catch (e) {
             outcomes.push({ toolName: name, outcome: "error" });
+            logger.event("tool-error", { toolCallId, toolName: name, error: String(e) });
             throw e;
           }
         },
@@ -129,17 +138,15 @@ function recordOutcomes(tools: ToolSet, outcomes: ToolOutcome[]): ToolSet {
   ) as ToolSet;
 }
 
-function logStep(logger: RunLogger, step: StepResult<ToolSet>) {
+function logStep(logger: RunLogger, step: StepResult<ToolSet>, ran: Set<string>) {
   for (const part of step.content) {
     switch (part.type) {
       case "tool-call":
         logger.event("tool-call", { toolCallId: part.toolCallId, toolName: part.toolName, input: part.input });
         break;
-      case "tool-result":
-        logger.event("tool-result", { toolCallId: part.toolCallId, toolName: part.toolName, output: withoutImages(part.output) });
-        break;
-      case "tool-error":
-        logger.event("tool-error", { toolCallId: part.toolCallId, toolName: part.toolName, error: String(part.error) });
+      // tool-result and tool-error are logged when the tool runs (see recordOutcomes)
+      case "tool-error": // e.g. input that failed the tool's schema, so the tool never ran
+        if (!ran.has(part.toolCallId)) logger.event("tool-error", { toolCallId: part.toolCallId, toolName: part.toolName, error: String(part.error) });
         break;
       case "tool-approval-request":
         logger.event("approval-request", { toolCallId: part.toolCall.toolCallId, toolName: part.toolCall.toolName, input: part.toolCall.input });
@@ -183,6 +190,7 @@ export function runAgent(o: RunAgentOptions) {
   let pendingApproval = false;
   let loopLogged = false;
   const outcomes: ToolOutcome[] = deniedInInput(o.messages);
+  const ran = new Set<string>(); // tool calls whose result or error was logged when they ran
   const isAction = o.isActionTool ?? ((n: string) => !SKILL_TOOLS.has(n));
   const baseInstructions = `${buildSystemPrompt(o.agent.systemPrompt, o.skills, o.preload)}\n\n${todayLine(o.now ?? new Date())}`;
 
@@ -197,7 +205,7 @@ export function runAgent(o: RunAgentOptions) {
     ...(o.maxRetries !== undefined ? { maxRetries: o.maxRetries } : {}),
     instructions: baseInstructions,
     messages: o.messages,
-    tools: recordOutcomes(o.tools, outcomes),
+    tools: recordOutcomes(o.tools, outcomes, o.logger, ran),
     temperature: o.agent.model.temperature,
     // Stop at the step limit, or if the model keeps looping even after tools were switched off.
     stopWhen: [isStepCount(o.agent.maxSteps), ({ steps }) => detectLoop(steps, LOOP_THRESHOLD + 1) !== null],
@@ -219,7 +227,7 @@ export function runAgent(o: RunAgentOptions) {
     onStepEnd: (step) => {
       steps++;
       pendingApproval = step.content.some((p) => p.type === "tool-approval-request" && !p.isAutomatic);
-      logStep(o.logger, step);
+      logStep(o.logger, step, ran);
       o.onStepMessages?.(step.response.messages as ModelMessage[]);
     },
     onEnd: (e) => {

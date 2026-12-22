@@ -28,3 +28,13 @@ export function findUnbackedClaim(text: string, outcomes: ToolOutcome[], isActio
   }
   return `The agent says it ${verb} something, but no tool that changes anything ran successfully in this turn.`;
 }
+
+/** Does the text say something was saved or changed? (The same phrases as findUnbackedClaim.) */
+export const claimsAction = (text: string) => CLAIM.test(text);
+
+/** File names the text mentions, such as index.html or site/about.html. */
+export function mentionedFiles(text: string): string[] {
+  const out = new Set<string>();
+  for (const m of text.matchAll(/(?:^|[\s`"'(\[])((?:[A-Za-z]:)?[\w./\\-]*\.(?:html?|css|js|json|md|txt|csv|svg|xlsx|docx|pdf))(?=$|[\s`"').,;:!?\]])/gim)) out.add(m[1]);
+  return [...out];
+}
