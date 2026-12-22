@@ -211,7 +211,8 @@ describe("a lighter model to switch to", () => {
   it("is_offered_for_busy_or_limited_models", async () => {
     const { lighterModel } = await import("@/lib/providers");
     expect(lighterModel("google", "gemini-3.8-flash")).toBe("gemini-3.5-flash-lite");
-    expect(lighterModel("google", "gemini-3.5-flash-lite")).toBeNull();
+    expect(lighterModel("google", "gemini-3.5-flash-lite")).toBe("gemini-3.1-flash-lite");
+    expect(lighterModel("google", "gemini-3.1-flash-lite")).toBeNull();
     expect(lighterModel("ollama", "qwen3")).toBeNull();
   });
 });
@@ -287,5 +288,36 @@ describe("approval questions", () => {
     expect(s).toContain("site/index.html");
     expect(s).toMatch(/51 lines, 450 characters/);
     expect(s.length).toBeLessThan(200);
+  });
+});
+
+describe("a success claim after declined saves", () => {
+  it("is_flagged_in_the_chat", async () => {
+    const s = setup([false]);
+    const model = scriptedModel([{ toolCall: { name: "write", input: { p: "site/index.html" } } }, { text: "I have successfully built the one-page website." }]);
+    const r = await chatTurn({ ...s.deps, model, isActionTool: (n) => n === "write" }, [], "build it", s.io);
+    expect(s.writes).toEqual([]);
+    expect(r.text).toMatch(/successfully built/);
+    expect(s.out.join("")).toMatch(/Check this: .*built.*write was denied/);
+  });
+});
+
+describe("allowing a folder for the chat", () => {
+  it("asks_once_then_allows_later_writes_in_that_folder", async () => {
+    const { folderGrants } = await import("@/lib/cli/folder-grant");
+    const writes: string[] = [];
+    const asked: string[] = [];
+    const io: TerminalIO = {
+      write: () => {}, confirm: async () => false,
+      approve: async (q, folder) => { asked.push(folder); return "folder"; },
+    };
+    const tools = { files__write: tool({ description: "w", inputSchema: z.object({ path: z.string() }), execute: async ({ path }) => { writes.push(path); return "ok"; } }) };
+    const grants = folderGrants({ sandbox: "/tmp/nowhere-sb", prefixes: ["files"], existedBefore: () => false });
+    const deps = { agent: { systemPrompt: "s", maxSteps: 5, model: { temperature: 0 } }, skills: [], approvalRequired: ["files__write"], approvalSecret: "x", tools, newLogger: () => memoryLogger(), grants };
+    const history: ModelMessage[] = [];
+    await chatTurn({ ...deps, model: scriptedModel([{ toolCall: { name: "files__write", input: { path: "site/a.html" } } }, { text: "ok" }]) }, history, "one", io);
+    await chatTurn({ ...deps, model: scriptedModel([{ toolCall: { name: "files__write", input: { path: "site/b.css" } } }, { text: "ok" }]) }, history, "two", io);
+    expect(writes).toEqual(["site/a.html", "site/b.css"]);
+    expect(asked).toEqual(["site"]);
   });
 });

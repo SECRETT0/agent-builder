@@ -45,7 +45,9 @@ const { authorizeConnection, SignInRequiredError } = await import("../src/lib/oa
 const { browserCommand } = await import("../src/lib/cli/open-url");
 const { setupWizard, checkKey } = await import("../src/lib/cli/setup");
 const { skillsToPreload } = await import("../src/lib/main-skills");
-const { lighterModel } = await import("../src/lib/providers");
+const { folderGrants } = await import("../src/lib/cli/folder-grant");
+const { exposedToolName } = await import("../src/lib/mcp-tools");
+const { lighterModels } = await import("../src/lib/providers");
 const { MAIN_SKILLS, UPCOMING_MAIN_SKILL_FOLDERS, findMainSkill, mainSkillStatus, createAgentWithSkills, attachMainSkill } = await import("../src/lib/main-skills");
 const { runDoctor } = await import("../src/lib/doctor");
 const { SEED_AGENT_ID } = await import("../src/lib/seed");
@@ -114,6 +116,14 @@ const io = {
       const a = (await io.ask(`${q} [y/N] `, { prefill: false })).trim().toLowerCase();
       if (a === "" || a === "n" || a === "no") return false;
       if (a === "y" || a === "yes") return true;
+    }
+  },
+  approve: async (q: string, folder: string): Promise<"yes" | "no" | "folder"> => {
+    for (;;) {
+      const a = (await io.ask(`${q}\n  ${style.dim(`y = yes, n = no, a = yes, and allow changes in ${folder}/ for the rest of this chat`)} [y/N/a] `, { prefill: false })).trim().toLowerCase();
+      if (a === "" || a === "n" || a === "no") return "no";
+      if (a === "y" || a === "yes") return "yes";
+      if (a === "a" || a === "all") return "folder";
     }
   },
 };
@@ -404,19 +414,22 @@ async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boole
   }
   say(style.dim("Type a message. /details shows tool inputs, /new starts over, /exit quits. Ctrl+C stops an answer."));
 
+  // Folder grants only for connections that work in ./sandbox, where the paths can be checked.
+  const sandboxDir = path.resolve(ROOT, "sandbox");
+  const sandboxPrefixes = agent.connectionIds.map((id) => repo.getConnection(db, id)).filter((c) => c && c.transport === "stdio"
+    && (c.args ?? []).some((a) => path.resolve(ROOT, a) === sandboxDir)).map((c) => exposedToolName(c!.name, "x").slice(0, -3));
+  const grants = folderGrants({ sandbox: sandboxDir, prefixes: sandboxPrefixes, existedBefore: (a) => fs.existsSync(a) });
   const preloadNames = skillsToPreload(agent.skills);
   const preload = kit.skills.filter((sk) => preloadNames.includes(sk.name));
   const history: ModelMessage[] = [];
   const usage = { input: 0, output: 0 };
   let resumable = false;
-  const lighter = () => {
-    const id = lighterModel(current.provider, current.modelId);
-    if (!id) return undefined;
+  const lighter = () => lighterModels(current.provider, current.modelId).flatMap((id) => {
     try {
       const m = getModel({ ...current, modelId: id });
-      return { model: m, modelId: id, onSwitch: () => { model = m; current = { ...current, modelId: id }; } };
-    } catch { return undefined; }
-  };
+      return [{ model: m, modelId: id, onSwitch: () => { model = m; current = { ...current, modelId: id }; } }];
+    } catch { return []; }
+  });
   const runTurn = async (line: string, resume: boolean) => {
     turnAbort = new AbortController();
     holdInput(true);
@@ -425,7 +438,7 @@ async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boole
         model, agent: { ...agent, model: current }, skills: kit.skills, preload, tools: kit.tools, approvalRequired: kit.approvalRequired,
         approvalSecret: secret, isActionTool: (n) => kit.actionTools.has(n), newLogger,
         onDecision: (d) => appendApproval(db, secret, { runId, toolName: d.toolName, input: d.input, approved: d.approved }),
-        abortSignal: turnAbort.signal, fallback: lighter(), details, resume,
+        abortSignal: turnAbort.signal, fallback: lighter(), details, resume, grants,
         label: `${style.bold(agent.name)} › `,
       }, history, line, io);
     } finally { turnAbort = null; holdInput(false); }
@@ -446,15 +459,22 @@ async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boole
     return false;
   };
 
+  const busy = (r: { errorKind?: string }) => r.errorKind === "busy" || r.errorKind === "limit";
+  /** One message (or a carry-on), then the busy handling: another provider if they agree, or Enter later. */
+  const turn = async (line: string, resume: boolean) => {
+    let r = await runTurn(line, resume);
+    usage.input += r.usage.input; usage.output += r.usage.output;
+    if (busy(r) && (await offerOtherProvider())) {
+      r = await runTurn("", true);
+      usage.input += r.usage.input; usage.output += r.usage.output;
+    }
+    resumable = Boolean(r.resumable) || busy(r);
+    if (resumable) say(style.dim("Press Enter to try again from where it stopped."));
+  };
+
   for (;;) {
     const line = (await io.ask(`\n${style.bold("you ›")} `)).trim();
-    if (!line && resumable) {
-      const r = await runTurn("", true);
-      usage.input += r.usage.input; usage.output += r.usage.output;
-      resumable = Boolean(r.resumable);
-      if (resumable) say(style.dim("Press Enter to try again from where it stopped."));
-      continue;
-    }
+    if (!line && resumable) { await turn("", true); continue; }
     if (!line) continue;
     if (line === "/details") { details = !details; say(style.dim(details ? "Showing tool inputs and results." : "Showing tools in plain words.")); continue; }
     if (line === "/exit" || line === "/quit") return;
@@ -470,14 +490,8 @@ async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boole
     if (line.startsWith("/")) { say(style.dim("Commands: /details, /save-test [name], /new, /exit")); continue; }
     // A message typed after a failed try replaces the unanswered one, so it isn't asked twice.
     if (resumable) { resumable = false; if (history.at(-1)?.role === "user") history.pop(); }
-    let r = await runTurn(line, false);
-    usage.input += r.usage.input; usage.output += r.usage.output;
-    if ((r.errorKind === "busy" || r.errorKind === "limit") && (await offerOtherProvider())) {
-      r = await runTurn("", r.resumable || history.at(-1)?.role === "user");
-      usage.input += r.usage.input; usage.output += r.usage.output;
-    }
-    resumable = Boolean(r.resumable) || (r.errorKind === "busy" || r.errorKind === "limit");
-    if (resumable) say(style.dim("Press Enter to try again from where it stopped."));
+    await turn(line, false);
+
   }
 }
 

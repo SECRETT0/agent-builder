@@ -5,7 +5,7 @@
  */
 export interface ToolOutcome { toolName: string; outcome: "success" | "error" | "denied" }
 
-const VERBS = "saved|wrote|written|created|deleted|removed|updated|sent|moved|renamed|edited|appended|uploaded|posted|committed|overwrote|overwritten";
+const VERBS = "built|made|generated|added|fixed|replaced|saved|wrote|written|created|deleted|removed|updated|sent|moved|renamed|edited|appended|uploaded|posted|committed|overwrote|overwritten";
 const CLAIM = new RegExp(
   [
     `\\bI(?:'ve| have|'ll have)?\\s+(?:now\\s+|successfully\\s+|already\\s+)?(${VERBS})\\b`, // I saved / I've written

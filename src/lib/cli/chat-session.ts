@@ -1,5 +1,6 @@
-import { PROVIDERS } from "../providers";
+import { PROVIDERS, lighterModel } from "../providers";
 import { wrapLanguageModel, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
+import type { FolderGrants } from "./folder-grant";
 import { runAgent, type RunAgentOptions, type RunLogger } from "../agent-runtime";
 
 /**
@@ -13,6 +14,8 @@ export interface TerminalIO {
   /** A real terminal: the waiting line is redrawn in place instead of printed again. */
   live?: boolean;
   confirm(question: string): Promise<boolean>;
+  /** Yes / no / yes for everything in this folder for the rest of the chat. */
+  approve?(question: string, folder: string): Promise<"yes" | "no" | "folder">;
 }
 
 export interface ChatDeps {
@@ -36,8 +39,10 @@ export interface ChatDeps {
   retryDelayMs?: number;
   /** Carry on from the messages already in history instead of sending userText. */
   resume?: boolean;
-  /** Used for the rest of the turn when the agent's model stays busy or rate-limited. */
-  fallback?: { model: LanguageModel; modelId: string; onSwitch?: () => void };
+  /** Tried in order for the rest of the turn when the agent's model stays busy or rate-limited. */
+  fallback?: Fallback | Fallback[];
+  /** Folders the person allowed changes in for this chat (see folder-grant.ts). */
+  grants?: FolderGrants;
   /** Show tool inputs and results in full instead of plain words. */
   details?: boolean;
   /** Printed before the answer, e.g. "Website builder › ". */
@@ -98,7 +103,7 @@ export function explainModelError(e: unknown, agent: { name?: string; model: { p
   const label = PROVIDERS.find((p) => p.id === provider)?.label ?? provider;
   const others = PROVIDERS.find((p) => p.id === provider)?.models.filter((m) => m !== modelId) ?? [];
   if (modelErrorKind(e) === "busy") {
-    return `${label} says ${modelId || "the model"} is busy right now (${status ? `${status}: ` : ""}${msg.split("\n")[0]}). This is on their side and usually passes in a few minutes.${others.length ? ` A lighter model often still answers: ${BIN_EDIT(agent.name)} --model ${provider}:${PROVIDERS.find((p) => p.id === provider)?.light ?? others[0]}` : ""}`;
+    return `${label} says ${modelId || "the model"} is busy right now (${status ? `${status}: ` : ""}${msg.split("\n")[0]}). This is on their side and usually passes in a few minutes.${lighterModel(provider, modelId) ? ` A lighter model often still answers: ${BIN_EDIT(agent.name)} --model ${provider}:${lighterModel(provider, modelId)}` : " Press Enter in a minute to try again from where it stopped."}`;
   }
   if (status === 429 || /quota|rate.?limit|resource has been exhausted|too many requests/i.test(msg)) {
     return `${label} says you've reached a usage limit (${msg.split("\n")[0]}). Free tiers allow only a few requests a minute and a daily total: wait a minute and try again, or use another model with ${BIN_EDIT(agent.name)} --model <provider:model>.`;
@@ -120,6 +125,9 @@ export interface TurnResult {
   resumable?: boolean;
 }
 
+export interface Fallback { model: LanguageModel; modelId: string; onSwitch?: () => void }
+const fallbacksOf = (d: ChatDeps): Fallback[] => (d.fallback ? (Array.isArray(d.fallback) ? d.fallback : [d.fallback]) : []);
+
 const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
   if (signal?.aborted) { reject(signal.reason); return; }
   const t = setTimeout(resolve, ms);
@@ -134,10 +142,12 @@ type StreamingModel = { doStream: (p: unknown) => PromiseLike<unknown> };
  * is one model request inside the agent loop, the tool results already gathered are kept.
  */
 function retryingModel(
-  d: ChatDeps, state: { switched: boolean; lastError?: unknown },
-  notify: { retry: (e: unknown, n: number, of: number, waitMs: number, first: boolean) => void; switched: () => void },
+  d: ChatDeps, state: { level: number; lastError?: unknown },
+  notify: { retry: (e: unknown, n: number, of: number, waitMs: number, first: boolean) => void; switched: (from: string, to: Fallback) => void },
 ): LanguageModel {
   const tries = d.maxRetries ?? 5;
+  const chain = fallbacksOf(d);
+  const primaryId = (d.agent as { model: { modelId?: string } }).model.modelId ?? "the model";
   const base = d.retryDelayMs ?? 2_000;
   return wrapLanguageModel({
     model: d.model as Parameters<typeof wrapLanguageModel>[0]["model"],
@@ -146,15 +156,15 @@ function retryingModel(
       wrapStream: async ({ doStream, params }) => {
         for (let attempt = 0; ; attempt++) {
           try {
-            return state.switched && d.fallback
-              ? await (d.fallback.model as unknown as StreamingModel).doStream(params) as Awaited<ReturnType<typeof doStream>>
+            return state.level > 0
+              ? await (chain[state.level - 1].model as unknown as StreamingModel).doStream(params) as Awaited<ReturnType<typeof doStream>>
               : await doStream();
           } catch (e) {
             const kind = modelErrorKind(e);
             const fromServer = (e as { statusCode?: number; isRetryable?: boolean })?.statusCode !== undefined || (e as { isRetryable?: boolean })?.isRetryable;
             if ((kind !== "busy" && kind !== "limit") || !fromServer || params.abortSignal?.aborted) throw e;
             // With a lighter model to fall back on, don't keep someone waiting on a busy one.
-            const limit = d.fallback && !state.switched ? Math.min(tries, 2) : tries;
+            const limit = state.level < chain.length ? Math.min(tries, 2) : tries;
             if (attempt < limit) {
               const wait = Math.min(base * 2 ** attempt, 30_000);
               for (let left = wait; left > 0; left -= 1_000) {
@@ -163,7 +173,13 @@ function retryingModel(
               }
               continue;
             }
-            if (d.fallback && !state.switched) { state.switched = true; attempt = -1; notify.switched(); continue; }
+            if (state.level < chain.length) {
+              const from = state.level === 0 ? primaryId : chain[state.level - 1].modelId;
+              state.level++;
+              attempt = -1;
+              notify.switched(from, chain[state.level - 1]);
+              continue;
+            }
             state.lastError = e;
             throw e;
           }
@@ -180,7 +196,8 @@ export function describeToolCall(toolName: string, input: unknown): string {
   if (toolName === "load_skill") return `Reading the ${String(i.name ?? "")} skill`;
   if (toolName === "read_skill_file") return `Reading ${String(i.path ?? "a skill file")}`;
   if (bare === "save_site") {
-    const files = Array.isArray(i.files) ? i.files.map((f) => (f as { path?: string }).path).filter(Boolean) : [];
+    const list = Array.isArray(i.files) ? i.files : Array.isArray((i.site as { files?: unknown })?.files) ? (i.site as { files: unknown[] }).files : null;
+    const files = list ? list.map((f) => (f as { path?: string }).path).filter(Boolean) : [];
     return `Saving and checking the site${files.length ? ` (${files.join(", ")})` : ""}`;
   }
   if (bare === "check_page") return "Checking the page";
@@ -213,8 +230,9 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
   const usage = { input: 0, output: 0 };
   let shownAnything = false;
   const primaryName = (d.agent as { model: { modelId?: string } }).model.modelId ?? "the model";
-  const state: { switched: boolean; lastError?: unknown } = { switched: false };
-  const modelName = () => (state.switched && d.fallback ? d.fallback.modelId : primaryName);
+  const state: { level: number; lastError?: unknown } = { level: 0 };
+  const chain = fallbacksOf(d);
+  const modelName = () => (state.level > 0 ? chain[state.level - 1].modelId : primaryName);
   const label = d.label ?? "";
   const shown = new Set<string>();
   if (label) io.write(label);
@@ -224,7 +242,15 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
     state.lastError = undefined;
     const roundStart = history.length;
     let errorKind: ModelErrorKind | undefined;
-    const logger = d.newLogger();
+    const base = d.newLogger();
+    const warnings: string[] = [];
+    const logger: RunLogger = {
+      event: (type, payload) => {
+        if (type === "unverified-claim") warnings.push((payload as { message?: string })?.message ?? "The agent claims something it didn't do.");
+        base.event(type, payload);
+      },
+      finish: (p) => base.finish(p),
+    };
     const stall = new AbortController();
     const signal = d.abortSignal ? AbortSignal.any([d.abortSignal, stall.signal]) : stall.signal;
     let lineOpen = atLabel;
@@ -256,10 +282,10 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
         if (io.live) showStatus(msg); else if (first) say(style.dim(`  (${msg})\n`));
         lastOutput = lastPart = Date.now();
       },
-      switched: () => {
-        logger.event("model-retry", { model: d.fallback!.modelId, switchedFrom: primaryName });
-        say(style.yellow(`  ${primaryName} is still busy, so this answer continues on ${d.fallback!.modelId}.\n`));
-        d.fallback!.onSwitch?.();
+      switched: (from, to) => {
+        logger.event("model-retry", { model: to.modelId, switchedFrom: from });
+        say(style.yellow(`  ${from} is still busy, so this answer continues on ${to.modelId}.\n`));
+        to.onSwitch?.();
       },
     });
     let stepMessages: ModelMessage[] = [];
@@ -374,11 +400,25 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
       if (resumable) history.push(...done);
       return { text, error, errorKind, usage, resumable };
     }
+    for (const w of warnings) { newline(); io.write(style.yellow(`  Check this: ${w} Nothing may have been saved.\n`)); }
     if (requests.length === 0) return { text, error: null, usage };
 
     const responses = [];
     for (const q of requests) {
-      const approved = await io.confirm(`${style.bold("Allow")} ${describeToolCall(q.toolName, q.input)} ${style.dim(`[${q.toolName}]`)} ${d.details ? brief(q.input, 4000) : approvalSummary(q.input)}?`);
+      const question = `${style.bold("Allow")} ${describeToolCall(q.toolName, q.input)} ${style.dim(`[${q.toolName}]`)} ${d.details ? brief(q.input, 4000) : approvalSummary(q.input)}?`;
+      let approved: boolean;
+      const already = d.grants?.allowed(q.toolName, q.input);
+      const folder = already ? null : d.grants?.offer(q.toolName, q.input);
+      if (already) {
+        approved = true;
+        io.write(style.dim(`  · Allowed: ${describeToolCall(q.toolName, q.input)} (you allowed changes in ${already}/ for this chat)\n`));
+      } else if (folder && io.approve) {
+        const a = await io.approve(question, folder);
+        approved = a !== "no";
+        if (a === "folder") d.grants!.grant(q.toolName, q.input);
+      } else {
+        approved = await io.confirm(question);
+      }
       d.onDecision?.({ toolName: q.toolName, input: q.input, approved });
       responses.push({ type: "tool-approval-response" as const, approvalId: q.approvalId, approved });
     }

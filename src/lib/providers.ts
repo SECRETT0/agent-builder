@@ -17,12 +17,14 @@ export interface ProviderInfo {
   tagline?: string;
   /** A lighter, usually less busy model to offer when the chosen one is overloaded or rate-limited. */
   light?: string;
+  /** Further light models to try in order after `light`, when that one is busy too. */
+  lighter?: string[];
 }
 
 export const PROVIDERS: ProviderInfo[] = [
   { id: "anthropic", label: "Anthropic", light: "claude-haiku-5-5", envKey: "ANTHROPIC_API_KEY", tagline: "Claude models", keyUrl: "https://console.anthropic.com/settings/keys", check: { url: "https://api.anthropic.com/v1/models", auth: "x-api-key", headers: { "anthropic-version": "2023-06-01" } }, models: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5-2"] },
   { id: "openai", label: "OpenAI", light: "gpt-5.4-mini", envKey: "OPENAI_API_KEY", tagline: "GPT models", keyUrl: "https://platform.openai.com/api-keys", check: { url: "https://api.openai.com/v1/models", auth: "bearer" }, models: ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-5.4-mini"] },
-  { id: "google", label: "Google Gemini", light: "gemini-3.5-flash-lite", envKey: "GOOGLE_GENERATIVE_AI_API_KEY", tagline: "has a free tier", keyUrl: "https://aistudio.google.com/app/apikey", hint: "Free keys have small daily limits (reported as about 20 requests a day for gemini-3.8-flash in late 2026), and one message can use several requests when the agent calls tools. Free keys also leave out some models, such as pro previews.", check: { url: "https://generativelanguage.googleapis.com/v1beta/models", auth: "x-goog-api-key" }, models: ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-pro-preview", "gemini-3.5-flash-lite"] },
+  { id: "google", label: "Google Gemini", light: "gemini-3.5-flash-lite", lighter: ["gemini-3.1-flash-lite"], envKey: "GOOGLE_GENERATIVE_AI_API_KEY", tagline: "has a free tier", keyUrl: "https://aistudio.google.com/app/apikey", hint: "Free keys have small daily limits (reported as about 20 requests a day for gemini-3.8-flash in late 2026), and one message can use several requests when the agent calls tools. Free keys also leave out some models, such as pro previews.", check: { url: "https://generativelanguage.googleapis.com/v1beta/models", auth: "x-goog-api-key" }, models: ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-pro-preview", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"] },
   { id: "xai", label: "xAI Grok", envKey: "XAI_API_KEY", keyUrl: "https://console.x.ai", check: { url: "https://api.x.ai/v1/models", auth: "bearer" }, models: ["grok-4.7", "grok-4.6", "grok-4.5"] },
   { id: "mistral", label: "Mistral", light: "mistral-small-latest", envKey: "MISTRAL_API_KEY", keyUrl: "https://console.mistral.ai/api-keys", check: { url: "https://api.mistral.ai/v1/models", auth: "bearer" }, models: ["mistral-large-latest", "mistral-medium-latest", "mistral-small-latest", "ministral-8b-latest"] },
   { id: "groq", label: "Groq", light: "openai/gpt-oss-20b", envKey: "GROQ_API_KEY", tagline: "fast open models, has a free tier", keyUrl: "https://console.groq.com/keys", check: { url: "https://api.groq.com/openai/v1/models", auth: "bearer" }, models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "moonshotai/kimi-k2-instruct-0905", "llama-3.3-70b-versatile", "qwen/qwen3.6-27b"] },
@@ -41,8 +43,15 @@ export const PROVIDERS: ProviderInfo[] = [
 export const PROVIDER_IDS = PROVIDERS.map((p) => p.id) as [ProviderId, ...ProviderId[]];
 export const LOCAL_PROVIDERS = new Set<ProviderId>(PROVIDERS.filter((p) => p.local).map((p) => p.id));
 
-/** The lighter model to suggest instead of modelId, or null when there's none or it's already the light one. */
+/** Light models to fall back on from modelId, in order: none that is modelId or comes before it. */
+export function lighterModels(provider: string, modelId: string): string[] {
+  const p = PROVIDERS.find((x) => x.id === provider);
+  const chain = [p?.light, ...(p?.lighter ?? [])].filter((m): m is string => Boolean(m));
+  const at = chain.indexOf(modelId);
+  return at >= 0 ? chain.slice(at + 1) : chain;
+}
+
+/** The first lighter model to suggest instead of modelId, or null. */
 export function lighterModel(provider: string, modelId: string): string | null {
-  const light = PROVIDERS.find((p) => p.id === provider)?.light;
-  return light && light !== modelId ? light : null;
+  return lighterModels(provider, modelId)[0] ?? null;
 }
