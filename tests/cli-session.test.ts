@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { tool, type ModelMessage } from "ai";
+import { tool, simulateReadableStream, type ModelMessage } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
 import { z } from "zod";
 import { chatTurn, type TerminalIO } from "@/lib/cli/chat-session";
 import { scriptedModel, memoryLogger } from "./helpers";
@@ -100,5 +101,60 @@ describe("model errors in plain words", () => {
   it("leaves_other_errors_as_they_are", async () => {
     const { explainModelError } = await import("@/lib/cli/chat-session");
     expect(explainModelError(new Error("socket hang up"), agent as never)).toBe("socket hang up");
+  });
+});
+
+describe("a turn never ends or waits silently", () => {
+  const u = { inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined }, outputTokens: { total: 0, text: 0, reasoning: undefined } };
+  const streamOf = (chunks: unknown[], delay?: number) => new MockLanguageModelV4({
+    doStream: async () => ({ stream: simulateReadableStream({ chunks: chunks as never[], initialDelayInMs: delay ?? 0 }) }),
+  });
+
+  it("says_so_when_the_model_sends_back_nothing", async () => {
+    const s = setup([]);
+    const model = streamOf([{ type: "finish", finishReason: { unified: "stop", raw: "STOP" }, usage: u }]);
+    const r = await chatTurn({ ...s.deps, model }, [], "hi", s.io);
+    expect(r.error).toMatch(/empty/i);
+    expect(s.out.join("")).toMatch(/empty answer/i);
+  });
+
+  it("explains_an_answer_cut_off_or_blocked", async () => {
+    const s = setup([]);
+    const model = streamOf([{ type: "finish", finishReason: { unified: "content-filter", raw: "SAFETY" }, usage: u }]);
+    await chatTurn({ ...s.deps, model }, [], "hi", s.io);
+    expect(s.out.join("")).toMatch(/blocked/i);
+  });
+
+  it("shows_that_the_model_is_thinking_when_it_only_sends_reasoning", async () => {
+    const s = setup([]);
+    const model = streamOf([
+      { type: "reasoning-start", id: "r" }, { type: "reasoning-delta", id: "r", delta: "hmm" }, { type: "reasoning-end", id: "r" },
+      { type: "text-start", id: "t" }, { type: "text-delta", id: "t", delta: "Hello" }, { type: "text-end", id: "t" },
+      { type: "finish", finishReason: { unified: "stop", raw: undefined }, usage: u },
+    ]);
+    await chatTurn({ ...s.deps, model }, [], "hi", s.io);
+    expect(s.out.join("")).toMatch(/thinking/i);
+    expect(s.out.join("")).toContain("Hello");
+  });
+
+  it("keeps_saying_it_is_waiting_while_the_model_is_slow", async () => {
+    const s = setup([]);
+    const model = streamOf([
+      { type: "text-start", id: "t" }, { type: "text-delta", id: "t", delta: "Late" }, { type: "text-end", id: "t" },
+      { type: "finish", finishReason: { unified: "stop", raw: undefined }, usage: u },
+    ], 120);
+    await chatTurn({ ...s.deps, model, waitNoticeMs: 40 }, [], "hi", s.io);
+    expect(s.out.join("")).toMatch(/still waiting/i);
+  });
+
+  it("stops_when_you_press_ctrl_c", async () => {
+    const s = setup([]);
+    const model = streamOf([{ type: "text-start", id: "t" }, { type: "text-delta", id: "t", delta: "never" }], 5_000);
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 50);
+    const t0 = Date.now();
+    const r = await chatTurn({ ...s.deps, model, abortSignal: ac.signal }, [], "hi", s.io);
+    expect(Date.now() - t0).toBeLessThan(3_000);
+    expect(r.error).toMatch(/stopped/i);
   });
 });

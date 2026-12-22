@@ -25,6 +25,8 @@ export interface ChatDeps {
   newLogger: () => RunLogger;
   onDecision?: (d: { toolName: string; input: unknown; approved: boolean }) => void;
   abortSignal?: AbortSignal;
+  /** Print "still waiting" after this long without output (default 15 s). */
+  waitNoticeMs?: number;
 }
 
 const MAX_APPROVAL_ROUNDS = 20;
@@ -74,6 +76,8 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
   history.push({ role: "user", content: userText });
   let text = "";
   const usage = { input: 0, output: 0 };
+  let shownAnything = false;
+  const modelName = (d.agent as { model: { modelId?: string } }).model.modelId ?? "the model";
   for (let round = 0; round < MAX_APPROVAL_ROUNDS; round++) {
     let error: string | null = null;
     const logger = d.newLogger();
@@ -84,14 +88,38 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
     const requests: { approvalId: string; toolName: string; input: unknown }[] = [];
     let lineOpen = false;
     const newline = () => { if (lineOpen) { io.write("\n"); lineOpen = false; } };
+    // Never wait in silence: say so while the model (or a retry after a rate limit) takes long.
+    let lastOutput = Date.now();
+    const waitMs = d.waitNoticeMs ?? 15_000;
+    const timer = setInterval(() => {
+      if (Date.now() - lastOutput < waitMs) return;
+      newline();
+      io.write(style.dim(`  (still waiting for ${modelName}… Ctrl+C stops)\n`));
+      lastOutput = Date.now();
+    }, Math.min(waitMs, 1_000));
+    let thinkingShown = false;
+    let finishReason = "";
     try {
       for await (const part of r.stream) {
+        lastOutput = Date.now();
         switch (part.type) {
           case "text-delta":
+            if (!part.text) break;
             io.write(part.text);
+            shownAnything = true;
             lineOpen = !part.text.endsWith("\n");
             break;
+          case "reasoning-start":
+            if (!thinkingShown) { newline(); io.write(style.dim("  (thinking…)\n")); thinkingShown = true; }
+            break;
+          case "finish-step":
+            finishReason = part.finishReason;
+            break;
+          case "abort":
+            error = "Stopped.";
+            break;
           case "tool-call":
+            shownAnything = true;
             newline();
             io.write(style.dim(`  → ${part.toolName} ${brief(part.input)}\n`));
             break;
@@ -116,11 +144,18 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
       usage.input += u.inputTokens ?? 0;
       usage.output += u.outputTokens ?? 0;
     } catch (e) {
-      error ??= explainModelError(e, d.agent as never); // keep the provider's own error over the SDK's follow-up one
+      error ??= d.abortSignal?.aborted ? "Stopped." : explainModelError(e, d.agent as never); // keep the provider's own error over the SDK's follow-up one
+    } finally {
+      clearInterval(timer);
+    }
+    if (!error && requests.length === 0 && !shownAnything && !text.trim()) {
+      error = finishReason === "content-filter" ? `${modelName} blocked this answer (a safety filter). Try rewording the message.`
+        : finishReason === "length" ? `${modelName} hit its output limit before answering. Try a shorter request, or another model.`
+        : `${modelName} sent back an empty answer${finishReason ? ` (finish reason: ${finishReason})` : ""}. Try again, or try another model with: agent-builder edit <agent> --model provider:model`;
     }
     if (error) {
       newline();
-      io.write(style.red(`Error: ${error}\n`));
+      io.write(error === "Stopped." ? style.yellow("Stopped.\n") : style.red(`Error: ${error}\n`));
       return { text, error, usage };
     }
     if (requests.length === 0) return { text, error: null, usage };

@@ -67,6 +67,7 @@ const io = {
     if (!rl) {
       rl = readline.createInterface({ input: stdin, output: stdout, terminal: stdin.isTTY });
       lines = rl[Symbol.asyncIterator]();
+      rl.on("SIGINT", onInterrupt);
     }
     stdout.write(q);
     const next = await lines!.next();
@@ -82,6 +83,15 @@ const io = {
     }
   },
 };
+
+// Ctrl+C stops the answer being written; a second Ctrl+C (or one at a prompt) quits.
+let turnAbort: AbortController | null = null;
+function onInterrupt() {
+  if (turnAbort && !turnAbort.signal.aborted) { turnAbort.abort(); return; }
+  stdout.write("\n");
+  process.exit(130);
+}
+process.on("SIGINT", onInterrupt);
 
 class UserError extends Error {}
 const fail = (msg: string): never => { throw new UserError(msg); };
@@ -144,9 +154,9 @@ async function defaultModel() {
   return null;
 }
 
-async function makeFromTemplate(id: string) {
+async function makeFromTemplate(id: string, chosen?: { provider: string; modelId: string } | null) {
   const t = findTemplate(id) ?? fail(`No ready-made agent "${id}". Choose from: ${AGENT_TEMPLATES.map((x) => x.id).join(", ")}`);
-  const model = (await defaultModel()) ?? fail(`Set up a model first: ${BIN} setup`);
+  const model = (chosen ? { ...chosen, temperature: 0.3 } : await defaultModel()) as Awaited<ReturnType<typeof defaultModel>> ?? fail(`Set up a model first: ${BIN} setup`);
   const { agent, created } = createFromTemplate(db, t, model, skillList());
   say(`\n${style.green("Created")} ${style.bold(agent.name)} ${style.dim(`(${agent.model.provider}:${agent.model.modelId}, skills: ${agent.skills.join(", ")})`)}`);
   for (const c of created) await testAndTrust(c, true);
@@ -155,8 +165,8 @@ async function makeFromTemplate(id: string) {
   return agent;
 }
 
-async function newAgent(template?: string) {
-  if (template) return makeFromTemplate(template);
+async function newAgent(template?: string, chosen?: { provider: string; modelId: string } | null) {
+  if (template) return makeFromTemplate(template, chosen);
   const skills = skillList();
   const ready = AGENT_TEMPLATES.filter((t) => templateStatus(t, skills).available);
   if (ready.length) {
@@ -166,7 +176,7 @@ async function newAgent(template?: string) {
     for (;;) {
       const a = (await io.ask(`Choose [${ready.length + 1}]: `)).trim();
       const n = a === "" ? ready.length + 1 : Number(a);
-      if (Number.isInteger(n) && n >= 1 && n <= ready.length) return makeFromTemplate(ready[n - 1].id);
+      if (Number.isInteger(n) && n >= 1 && n <= ready.length) return makeFromTemplate(ready[n - 1].id, chosen);
       if (n === ready.length + 1) break;
     }
   }
@@ -190,7 +200,7 @@ async function setup() {
   const seedProvider = seedAgent && providerStatus().find((p) => p.id === seedAgent.model.provider);
   if (seedAgent && seedProvider && !seedProvider.configured) repo.updateAgent(db, seedAgent.id, { ...seedAgent, model: { ...seedAgent.model, ...picked } });
   say(`${style.green("Ready:")} ${picked.provider}:${picked.modelId}`);
-  const agent = await newAgent();
+  const agent = await newAgent(undefined, picked);
   if (await io.confirm("Chat with it now?")) await chat(agent);
   return agent;
 }
@@ -287,11 +297,13 @@ async function chat(agent: ReturnType<typeof findAgent>) {
     }
     if (line.startsWith("/")) { say(style.dim("Commands: /save-test [name], /new, /exit")); continue; }
     io.write(`${style.bold(agent.name)} › `);
+    turnAbort = new AbortController();
     const r = await chatTurn({
       model, agent, skills: kit.skills, tools: kit.tools, approvalRequired: kit.approvalRequired,
       approvalSecret: secret, isActionTool: (n) => kit.actionTools.has(n), newLogger,
       onDecision: (d) => appendApproval(db, secret, { runId, toolName: d.toolName, input: d.input, approved: d.approved }),
-    }, history, line, io);
+      abortSignal: turnAbort.signal,
+    }, history, line, io).finally(() => { turnAbort = null; });
     usage.input += r.usage.input;
     usage.output += r.usage.output;
   }
