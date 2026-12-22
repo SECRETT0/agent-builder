@@ -361,7 +361,23 @@ export function checkFigures(report: string, wb: Workbook, figuresFile?: string)
 
 export interface SheetInput { name: string; sql: string; currency?: string; money?: string[]; percent?: string[]; total?: string[] }
 
-export function writeWorkbook(target: string, wb: Workbook, sheets: SheetInput[]): string {
+/** Arithmetic and these functions only: a formula in a file people open must not fetch or run anything. */
+const SAFE_FUNCTIONS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "IF", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "AND", "OR", "NOT", "COUNT", "SUMPRODUCT", "MEDIAN"]);
+function calculatorSheet(rows: (string | number)[][]): XLSX.WorkSheet {
+  const ws = XLSX.utils.aoa_to_sheet(rows.map((r) => r.map((c) => (typeof c === "string" && c.startsWith("=") ? 0 : c))));
+  rows.forEach((r, y) => r.forEach((c, x) => {
+    if (typeof c !== "string" || !c.startsWith("=")) return;
+    const f = c.slice(1), names = [...f.matchAll(/([A-Za-z_.]+)\s*\(/g)].map((m) => m[1].toUpperCase());
+    const bad = names.find((n) => !SAFE_FUNCTIONS.has(n));
+    if (bad || /[|[\]]/.test(f)) throw new Error(`The formula ${c} isn't allowed${bad ? ` (${bad})` : ""}. Use arithmetic and: ${[...SAFE_FUNCTIONS].join(", ")}`);
+    // No stored value: Excel and LibreOffice work it out when the file opens.
+    ws[XLSX.utils.encode_cell({ r: y, c: x })] = { t: "n", f };
+  }));
+  ws["!cols"] = Array.from({ length: Math.max(...rows.map((r) => r.length)) }, (_, x) => ({ wch: Math.min(60, Math.max(12, ...rows.map((r) => (String(r[x] ?? "").startsWith("=") ? 0 : String(r[x] ?? "").length + 2)))) }));
+  return ws;
+}
+
+export function writeWorkbook(target: string, wb: Workbook, sheets: SheetInput[], calculator?: { name: string; rows: (string | number)[][] }): string {
   const out = XLSX.utils.book_new();
   const used = new Set<string>();
   const info: string[] = [];
@@ -374,6 +390,10 @@ export function writeWorkbook(target: string, wb: Workbook, sheets: SheetInput[]
     for (const c of [...(s.money ?? []), ...(s.percent ?? []), ...(s.total ?? [])]) if (!r.columns.includes(c)) throw new Error(`"${name}" has no column "${c}". It has: ${r.columns.join(", ")}`);
     const ws = XLSX.utils.aoa_to_sheet([r.columns, ...r.rows]);
     const totalRow = s.total?.length && r.rows.length ? r.rows.length + 1 : 0;
+    for (const c of s.percent ?? []) {
+      const vals = r.rows.map((row) => row[r.columns.indexOf(c)]).filter((v): v is number => typeof v === "number");
+      if (vals.length && vals.every((v) => Math.abs(v) <= 1) && vals.some((v) => v && !Number.isInteger(v))) throw new Error(`"${c}" in "${name}" holds fractions such as ${vals.find((v) => v)}, which would show as ${vals.find((v) => v)!.toFixed(1)}%. Multiply by 100.0 in the query. If they really are below 1%, leave the column out of percent and put (%) in its name.`);
+    }
     r.columns.forEach((c, x) => {
       const nums = r.rows.map((row) => row[x]).filter((v): v is number => typeof v === "number");
       const col = XLSX.utils.encode_col(x);
@@ -388,16 +408,22 @@ export function writeWorkbook(target: string, wb: Workbook, sheets: SheetInput[]
       const fmt = s.money?.includes(c) ? `"${(s.currency ?? "").replace(/"/g, "")}"${plain}` : s.percent?.includes(c) ? '0.0"%"' : nums.length && !/year|\bid$/i.test(c) ? (nums.every(Number.isInteger) ? "#,##0" : "#,##0.00") : undefined;
       if (fmt) for (let y = 1; y <= Math.max(r.rows.length, totalRow); y++) { const cell = ws[XLSX.utils.encode_cell({ r: y, c: x })]; if (cell?.t === "n") cell.z = fmt; }
     });
+    // Dates arrive as text; store real ones, so Excel can sort, filter and group them.
+    r.rows.forEach((row, y) => row.forEach((v, x) => {
+      if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+      const day = Date.parse(`${v}T00:00:00Z`);
+      if (!Number.isNaN(day)) ws[XLSX.utils.encode_cell({ r: y + 1, c: x })] = { t: "n", v: day / 86_400_000 + 25_569, z: "yyyy-mm-dd" };
+    }));
     ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(r.rows.length, totalRow), c: r.columns.length - 1 } });
     ws["!cols"] = r.columns.map((c, x) => ({ wch: Math.min(60, Math.max(c.length + 2, 10, ...r.rows.slice(0, 200).map((row) => String(row[x] ?? "").length + 2))) }));
     if (r.rows.length) ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: r.rows.length, c: r.columns.length - 1 } }) };
     XLSX.utils.book_append_sheet(out, ws, name);
     info.push(`${name} (${r.rows.length} rows)`);
   }
-  if (!used.has("queries")) {
-    const ws = XLSX.utils.aoa_to_sheet([["Sheet", "Query it came from"], ...sheets.map((s) => [s.name, s.sql])]);
-    ws["!cols"] = [{ wch: 24 }, { wch: 100 }];
-    XLSX.utils.book_append_sheet(out, ws, "Queries");
+  if (calculator) {
+    if (used.has(calculator.name.toLowerCase())) throw new Error(`Two sheets are called "${calculator.name}"`);
+    XLSX.utils.book_append_sheet(out, calculatorSheet(calculator.rows), calculator.name.replace(/[\\/?*[\]:]/g, " ").trim() || "What if");
+    info.push(calculator.name);
   }
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, XLSX.write(out, { type: "buffer", bookType: "xlsx" }) as Buffer);

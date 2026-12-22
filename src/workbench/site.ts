@@ -36,11 +36,12 @@ export async function saveSite(root: Root, o: PageOptions & { page: string; file
   const page = root.existing(o.page);
   const head = `Saved ${saved.map((f) => root.relative(f)).join(", ") || "nothing new"}.\nTo see it, open this file in a browser: ${page}\n\n`;
   try {
-    const report = formatPageReport(o.page, await checkPage(root, o.page, o));
+    // All at once: the user is waiting.
+    const [checked, desktop, phone] = await Promise.all([checkPage(root, o.page, o), viewPage(root, o.page, "desktop", 0, o), viewPage(root, o.page, "phone", 0, o)]);
+    const report = formatPageReport(o.page, checked);
     const shots: Shot[] = [];
     let views = "";
-    for (const size of ["desktop", "phone"] as const) {
-      const v = await viewPage(root, o.page, size, 0, o);
+    for (const [size, v] of [["desktop", desktop], ["phone", phone]] as const) {
       views += `\n${v.note.replace("Call again with", "Use view_page with")}`;
       shots.push(...v.shots.map((s) => ({ ...s, label: `${size}, ${s.label}` })));
     }

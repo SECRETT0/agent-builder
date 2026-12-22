@@ -315,7 +315,7 @@ function inspectDocument() {
   const sizes = new Map<number, number>(), fams = new Map<string, number>();
   for (const e of textual) { const s = cs(e); const z = Math.round(parseFloat(s.fontSize) * 2) / 2; sizes.set(z, (sizes.get(z) ?? 0) + 1); const f = s.fontFamily.split(",")[0].replace(/["']/g, "").trim(); fams.set(f, (fams.get(f) ?? 0) + own(e).length); }
   const zs = [...sizes.keys()].sort((a, b) => a - b);
-  facts.push(`Fonts: ${[...fams].sort((a, b) => b[1] - a[1]).map(([f]) => `${f}${/^(system-ui|sans-serif|serif|monospace|ui-|-apple)/.test(f) ? "" : document.fonts.check(`16px "${f}"`) && [...document.fonts].some((x) => x.family.replace(/["']/g, "") === f && x.status === "loaded") ? " (loaded)" : " (not a loaded web font; shows only if installed)"}`).join(", ")}. Text sizes: ${zs.join(", ")}px`);
+  facts.push(`Fonts: ${[...fams].sort((a, b) => b[1] - a[1]).map(([f]) => `${f}${/^(system-ui|sans-serif|serif|monospace|ui-|-apple)/.test(f) ? "" : [...document.fonts].some((x) => x.family.replace(/["']/g, "") === f && x.status === "loaded") ? " (loaded)" : " (not a loaded web font; shows only if installed)"}`).join(", ")}. Text sizes: ${zs.join(", ")}px`);
   if (zs.length > 9) improve.push(`${zs.length} different text sizes. Cut to 6 to 8 from one scale`);
   if (fams.size > 3) improve.push(`${fams.size} font families. Two is usually enough`);
   const h1s = shown.filter((e) => e.tagName === "H1"), h2s = shown.filter((e) => e.tagName === "H2");

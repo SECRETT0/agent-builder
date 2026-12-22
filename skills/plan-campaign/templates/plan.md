@@ -1,38 +1,29 @@
-# Campaign plan: <name>
+# <Campaign>: plan
 
 **In one line:** who, what promise, which action, by when.
 
-## Goal and sums
-| | Low case | High case | Basis (past data or assumption) |
+## Confirm first
+- What you assumed and what they must supply, in the order it's needed
+
+## The goal
+| Where they come from | Low | Middle | High | Based on |
+|---|---|---|---|---|
+
+What this says about the goal, honestly.
+
+## Who and what we say
+The person and their moment. The promise. Three ways into it.
+
+## What happens when
+| Date | What goes out | Who | Time |
 |---|---|---|---|
-| Budget | | | |
-| Cost per click | | | |
-| Visits | | | |
-| Visit → action rate | | | |
-| Actions | | | |
 
-## Audience
-The moment, what they do today, what holds them back. Not for: …
-
-## Message
-**Proposition:**
-**Reasons to believe:**
-**Objections and answers:**
-| Angle | Idea | Why it might win |
-|---|---|---|
-
-## Channels
-| Channel | Job | Budget | Stop if |
+## Money
+| On | Amount | Go on if | Stop if |
 |---|---|---|---|
-Left out, and why:
 
-## Timeline
-| Week | What | Who |
+## Checkpoints
+| By | Expect | If it's less |
 |---|---|---|
 
-## Measurement
-| Number | Where to read it | Decide what, when |
-|---|---|---|
-
-## Before launch
-- [ ] What the user must supply or approve
+Left out, and why.

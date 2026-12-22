@@ -25,11 +25,11 @@ Start from where the moment of need happens. Existing customers and lists first:
 | linkedin | intro 600 (150), headline 200 (70), description 300 (100) |
 | tiktok | text 100 (80) |
 | x | text 280 |
-| email | subject (50), preheader (90), body |
+| email | subject (50), preheader (90) |
 | sms | text 160, or 70 with an emoji or special characters |
-| landing | title (60), meta-description (155), headline, body |
+| landing | title (60), meta-description (155) |
 
-For anything else use channel `other`. Checked in December 2026; platforms change these.
+Other texts have no limit worth measuring. Checked in December 2026; platforms change these.
 
 Google mixes headlines at random, so each must make sense alone and next to any other: vary them (what it is, the benefit, proof, price, place, action) instead of repeating one.
 

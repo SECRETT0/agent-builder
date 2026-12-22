@@ -41,7 +41,11 @@ SELECT sum((b.s - a.s) * a.h) AS mix, sum((b.h - a.h) * b.s) AS like_for_like FR
 
 **Concentration**: rank by value and find how many customers make up 80%.
 
-**Cohorts**: first purchase month per customer, then the share still buying 1, 2, 3 months later. Compare only months that every cohort has reached.
+**Who stays** (members, subscribers, repeat buyers): give the share still there after 3, 6 and 12 months, by plan and by joining period. For each length, count only people who joined long enough ago to have reached it; otherwise recent joiners make things look better or worse than they are. "40% of those who left did so within 90 days" has that fault, because recent joiners can only have left early.
+
+**Did an offer pay?** Estimate how many would have come without it (earlier periods, the trend in full-price sales), compare the money from both groups over the same length of time, and find the number of "would have come anyway" at which the gain is zero.
+
+**Change against last year**: use the same days in both years, and show each group's share of the change.
 
 ## Traps
 

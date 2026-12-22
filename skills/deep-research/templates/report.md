@@ -1,20 +1,25 @@
-# <The question, as a question>
+# <The question, with their situation in it>
 
-## Answer
-Two to four sentences that answer it. **Confidence: high | medium | low**, because …
+<Date, and the decision this is for>
 
-## What the evidence shows
-### <Sub-question, or the finding as a sentence>
-Claim with its figure, unit, date and scope [1]. Second, independent source [2].
+## Recommendation
+What to do, in two or three sentences, with the numbers it rests on. What you assumed about them, in one line.
 
-## Where sources disagree
-Who says what, and the likely reason. Leave out if they don't.
+### Go ahead if / wait if
+Three to five tests they can apply themselves.
 
-## What I couldn't establish
-- Open question, and what would settle it
+## <Finding, or the thing they asked about>
+Claim with its size, date and who it covers ([source](https://…)). A table if there are figures to compare.
 
-## What this means for you
-The sums or conditions for their case. What to do, what to avoid, signs to act on, when to stop. What would change this advice.
+## <What it comes to in your case>
+The sums, and how they change if the main assumption changes.
 
-## Sources
-[1] Title, publisher, date, URL
+## What goes wrong
+| Problem | How often, or evidence | What to do |
+|---|---|---|
+
+## What to do, in order
+1. First step, by when
+
+## How sure this is
+Firm: … Uncertain: … Not found: …

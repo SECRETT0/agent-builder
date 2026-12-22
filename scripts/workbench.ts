@@ -3,11 +3,10 @@
  *
  *   node --import tsx scripts/workbench.ts ./sandbox [--for website] [--allow-network]
  *
- * --for offers only the tools one main skill needs: website, research, writing, data, campaign.
+ * --for offers only the tools one main skill needs: website, writing, data, campaign.
  *
  * It only reads and writes inside the given folder. --allow-network lets it fetch Google
- * Fonts for page checks and open the links in a research ledger; without it, it makes no
- * network requests at all.
+ * Fonts for page checks; without it, it makes no network requests at all.
  *
  * To run one tool by hand and print the result (images go to the given folder):
  *   node --import tsx scripts/workbench.ts ./sandbox --run check_page '{"path":"site/index.html"}' [--images out]

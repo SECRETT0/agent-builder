@@ -11,6 +11,12 @@ What it means, compared with what. What drove it, in amounts that add up. How su
 
 ![<finding>](chart-1.svg)
 
+## If you are deciding about <the choice>
+What it turns on, the break-even, and how the answer changes with the shakiest assumption.
+
+| If … | then … |
+|---|---|
+
 ## What I cleaned or left out
 - 12 duplicate rows removed (same order ID and all other fields)
 

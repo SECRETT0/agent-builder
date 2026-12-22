@@ -46,27 +46,28 @@ Read `references/analysis.md` for query patterns and traps. In general:
 - Try to break your main finding: leave out the largest item, use another period, split by one more group. If it falls apart, that is the finding.
 - Data like this shows that things go together, not that one causes the other. Say "went with", and name another possible explanation.
 
+**Then go one step past the question, to the decision.** The reader will choose something, so work out what the choice turns on:
+- What would have happened anyway? Compare with that, not with nothing.
+- Where is the break-even: how many, at what margin, for how long? Show a small table of how the answer changes with the assumption you're least sure of.
+- What can't the file show (costs, reasons, who is missing) that could overturn the advice?
+
 ## 5. Write it up
 
-Write for the person who has to decide, not for another analyst. `report.md` follows `templates/report.md`: the answer first, then at most five findings in order of importance. Each is a sentence with a number, then what it means, what drove it and what to do. Two or three small tables at most. No SQL, no file names, no column names in the text. Round for people (about 3 figures) and the same way throughout.
+Write for the person who has to decide, not for another analyst. `report.md` follows `templates/report.md`: the answer first, then at most five findings in order of importance. Each is a sentence with a number, then what it means, what drove it and what to do. Tables where the reader will compare figures. No SQL, file names or column names in the text. Round for people (about 3 figures) and the same way throughout. If you left rows out of a figure, say so beside it. If they need to look at particular rows, list those in the report.
 
 If the reader has to convince someone else, add the one or two sentences they can say to that person.
 
-Put the evidence in a separate file, `figures.md`: one row for every number in the report, with an ID, the value as written, and in backticks the one query that returns it:
+**Charts**: the question they asked, over time, split by the groups they asked about; and the most urgent finding. Usually two. `save_chart` draws them: `line` for change over time, with one line per group (up to 4), `bar` to compare groups, sorted. The title states the finding; the subtitle gives measure, unit and period. Make sure the query returns every period, also the empty ones.
 
-`| F1 | £12,345 | ` followed by the query in backticks and ` |`. The template shows it. Include calculated numbers too (differences, shares, yearly rates). A row whose query is only `SELECT 100` proves nothing; if a number comes from no data, take it out of the text or say where it comes from.
-
-**Charts**: the main measure over time, and the most urgent finding. Usually two. `save_chart` draws them: `bar` to compare groups (sorted), `line` for change over time. The title states the finding; the subtitle gives measure, unit and period. For a line, make sure the query returns every period, also the empty ones.
-
-**Excel**, if asked for or if the user works in spreadsheets: `save_workbook` with one sheet per summary, first the one that answers the question, last the cleaned rows. Name columns for a reader ("Paid revenue", not `rev_paid`), and set `currency`, `money`, `percent` and `total`. Check that columns agree with each other: if you show revenue, orders and average, the first divided by the second must give the third. Never overwrite the user's file.
+**Excel**, if asked for or if the user works in spreadsheets: `save_workbook` with one sheet per summary, first the one that answers the question, last the cleaned rows. Name columns for a reader ("Paid revenue", not `rev_paid`), and set `currency`, `money`, `percent` and `total`. Percentages are numbers like 14.1. Columns must agree with each other: revenue divided by orders must give the average shown. If the decision rests on an assumption, add a `calculator` sheet so they can change it. Never overwrite the user's file.
 
 ## 6. Check
 
-1. Run `check_figures` with the report and `figures.md`. Fix every mismatch, and add a query for every number that has none.
+1. Save the evidence as `working/figures.md`, following `templates/figures.md`: one row for every number the answer and findings rest on, with the query that returns it. Run `check_figures`, and fix every mismatch. This file is for you; don't refer the reader to it.
 2. Do the breakdowns add up to the control totals?
-3. Sanity: is any number surprising? Surprising means probably wrong, so look at the rows behind it before you believe it.
+3. Is any number surprising? Surprising means probably wrong, so look at the rows behind it before you believe it.
 4. Reread the answer: does it say more than the data shows?
 
 ## 7. Hand over
 
-The answer in two or three sentences, the most important caveat about the data, what you cleaned (in one line), and where the files are. Mention a follow-up only if it would change the decision.
+The answer in two or three sentences, the most important caveat about the data, what you cleaned (in one line), and where the report and the Excel file are.

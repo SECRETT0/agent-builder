@@ -2,11 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { checkCampaign, copyDocument, toAssets } from "./campaign";
+import { checkAds } from "./campaign";
 import { chartSvg } from "./chart";
-import { checkFigures, parseDelimited, toMarkdown, Workbook, writeWorkbook } from "./data";
+import { checkFigures, toMarkdown, Workbook, writeWorkbook } from "./data";
 import { checkPage, formatPageReport, pageImage, viewPage } from "./page";
-import { checkReport, checkSources } from "./research";
 import { Root } from "./root";
 import { saveSite } from "./site";
 import { checkText, formatTextReport } from "./text";
@@ -14,10 +13,9 @@ import { checkText, formatTextReport } from "./text";
 /** Which tools each main skill needs, so an agent isn't sent descriptions of tools it won't use. */
 export const TOOL_SETS = {
   website: ["save_site", "check_page", "view_page"],
-  research: ["check_report", "check_sources"],
   writing: ["check_text"],
   data: ["profile_data", "query_data", "check_figures", "save_chart", "save_workbook"],
-  campaign: ["check_campaign", "save_copy_document", "save_image"],
+  campaign: ["check_ads", "check_text", "save_image"],
 };
 export type ToolSet = keyof typeof TOOL_SETS;
 
@@ -44,10 +42,6 @@ export function createWorkbenchServer(o: WorkbenchOptions): McpServer {
   }) as typeof server.registerTool;
   const reads = { readOnlyHint: true, openWorldHint: false };
   const writes = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
-  const readAssets = (p: string) => {
-    const [head = [], ...rows] = parseDelimited(root.read(p), ",");
-    return toAssets(rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""]))));
-  };
   const withData = <T,>(given: string[], f: (wb: Workbook) => T): T => {
     const wb = new Workbook(given.map((g) => root.existing(g)));
     try { return f(wb); } finally { wb.close(); }
@@ -83,16 +77,6 @@ export function createWorkbenchServer(o: WorkbenchOptions): McpServer {
     inputSchema: { path: file("The draft"), max_words: z.number().int().positive().optional(), min_words: z.number().int().positive().optional(), sources: z.array(z.string().max(500)).max(20).optional().describe("Notes or source files the facts come from") }, annotations: reads,
   }, async ({ path: p, max_words, min_words, sources }) => text(formatTextReport(checkText(root.read(p), { maxWords: max_words, minWords: min_words, evidence: sources?.length ? sources.map((s) => root.read(s)).join("\n") : undefined }))));
 
-  server.registerTool("check_report", {
-    description: "Check a research report against its source ledger: every citation exists, every figure is cited, and figures and quotations match the passages recorded in the ledger.",
-    inputSchema: { report: file("The report"), ledger: file("The source ledger") }, annotations: reads,
-  }, async ({ report: r, ledger }) => report(checkReport(root.read(r), root.read(ledger))));
-
-  if (o.allowNetwork) server.registerTool("check_sources", {
-    description: "Open every link in a source ledger and check that the quoted passages really appear on the page. Catches misremembered and invented quotes.",
-    inputSchema: { ledger: file("The source ledger") }, annotations: { readOnlyHint: true, openWorldHint: true },
-  }, async ({ ledger }) => text(await checkSources(root.read(ledger))));
-
   server.registerTool("profile_data", {
     description: "Describe data files before analysing them: tables, columns, types, missing values, duplicates, outliers, inconsistent spellings, gaps in dates. Gives the table names to use in query_data.",
     inputSchema: { files }, annotations: reads,
@@ -120,28 +104,18 @@ export function createWorkbenchServer(o: WorkbenchOptions): McpServer {
   });
 
   server.registerTool("save_workbook", {
-    description: "Save query results as an Excel file, one sheet per query. A last sheet lists the queries.",
-    inputSchema: { path: file("Where to save it, ending in .xlsx"), files, currency: z.string().max(4).optional().describe("Symbol for the money columns, such as £"), sheets: z.array(z.object({ name: z.string().min(1).max(31), sql: sql.describe('Name the columns for a reader: sum("Amount") AS "Revenue"'), money: z.array(z.string()).optional().describe("Columns to show as money"), percent: z.array(z.string()).optional().describe("Columns holding percentages, such as 14.1"), total: z.array(z.string()).optional().describe("Columns to add up in a total row") })).min(1).max(20) }, annotations: writes,
-  }, async ({ path: p, files: f, currency, sheets }) => {
+    description: "Save query results as an Excel file, one sheet per query, with formats, totals and an optional what-if calculator.",
+    inputSchema: { path: file("Where to save it, ending in .xlsx"), files, currency: z.string().max(4).optional().describe("Symbol for the money columns, such as £"), sheets: z.array(z.object({ name: z.string().min(1).max(31), sql: sql.describe('Name the columns for a reader: sum("Amount") AS "Revenue"'), money: z.array(z.string()).optional().describe("Columns to show as money"), percent: z.array(z.string()).optional().describe("Columns holding percentages as numbers such as 14.1, not 0.141"), total: z.array(z.string()).optional().describe("Columns to add up in a total row") })).min(1).max(20), calculator: z.object({ name: z.string().min(1).max(31), rows: z.array(z.array(z.union([z.string().max(500), z.number()])).max(12)).min(1).max(60) }).optional().describe('A small sheet the user can play with, for what-if sums. Cells starting with = are formulas: [["Would have joined anyway", 56], ["Gain", "=B1*2"]]') }, annotations: writes,
+  }, async ({ path: p, files: f, currency, sheets, calculator }) => {
     const target = root.writable(p, ".xlsx");
-    const info = withData(f, (wb) => writeWorkbook(target, wb, sheets.map((s) => ({ currency, ...s }))));
+    const info = withData(f, (wb) => writeWorkbook(target, wb, sheets.map((s) => ({ currency, ...s })), calculator));
     return text(`Saved ${root.relative(target)}: ${info}`);
   });
 
-  server.registerTool("check_campaign", {
-    description: "Check marketing copy in a CSV (id,channel,field,text,url,audience,message): character limits per channel, tracking links, duplicates, stock phrases. Give `brief` to also catch numbers and quotes the brief doesn't contain.",
-    inputSchema: { path: file("The CSV of ads, emails and posts"), brief: file("The campaign brief").optional() }, annotations: reads,
-  }, async ({ path: p, brief }) => report(checkCampaign(readAssets(p), brief ? root.read(brief) : undefined)));
-
-  server.registerTool("save_copy_document", {
-    description: "Turn the campaign CSV into a readable document (.md) grouped by channel and angle, with character counts, for the user to approve and paste from.",
-    inputSchema: { csv: file("The CSV of ads, emails and posts"), path: file("Where to save it, ending in .md"), title: z.string().min(1).max(200) }, annotations: writes,
-  }, async ({ csv, path: p, title }) => {
-    const target = root.writable(p, ".md");
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, copyDocument(readAssets(csv), title));
-    return text(`Saved ${root.relative(target)}`);
-  });
+  server.registerTool("check_ads", {
+    description: "Measure ad and email texts against each platform's length limits and rules. Send the texts themselves, all in one call.",
+    inputSchema: { ads: z.array(z.object({ id: z.string().min(1).max(60).describe("Which ad or email it belongs to, such as Ad B"), channel: z.string().max(40).describe("google-search, google-pmax, meta, linkedin, tiktok, x, email, sms or landing"), field: z.string().max(40).describe("headline, description, primary, intro, text, subject, preheader, title, …"), text: z.string().min(1).max(5000) })).min(1).max(200) }, annotations: reads,
+  }, async ({ ads }) => report(checkAds(ads)));
 
   server.registerTool("save_image", {
     description: "Turn an HTML file you made into a PNG picture, for a social post, ad or poster. Sizes: square 1080×1080, portrait 1080×1350, story 1080×1920, link preview 1200×630.",
