@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+import { checkHonesty } from "./honesty";
 import type { Root } from "./root";
 
 /**
@@ -95,14 +96,14 @@ async function settle(page: Page) {
 
 const VIEWS = { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
 
-export interface PageReport { broken: string[]; improve: string[]; habits: string[]; facts: string[] }
+export interface PageReport { broken: string[]; claims: string[]; improve: string[]; habits: string[]; facts: string[] }
 
 export async function checkPage(root: Root, given: string, o: PageOptions): Promise<PageReport> {
   const file = root.existing(given);
   if (!/\.html?$/i.test(file)) throw new Error("Give the path of an .html file");
   const browser = await launch();
   try {
-    const r: PageReport = { broken: [], improve: [], habits: [], facts: [] };
+    const r: PageReport = { broken: [], claims: [], improve: [], habits: [], facts: [] };
     const d = await open(browser, root, file, o, { viewport: VIEWS.desktop });
     const t = d.traffic;
 
@@ -123,7 +124,10 @@ export async function checkPage(root: Root, given: string, o: PageOptions): Prom
     }
 
     // These work on a web server but not when the page is opened by double-clicking it.
-    const rooted = [...siteText(root, file).matchAll(/\b(?:href|src|poster|action)\s*=\s*["']?(\/(?!\/)[^"'\s>]*)|url\(\s*["']?(\/(?!\/)[^"')\s]*)/gi)].map((m) => m[1] ?? m[2]);
+    const source = siteText(root, file);
+    const honest = checkHonesty(source, await d.page.evaluate(() => document.body.innerText));
+    r.broken.push(...honest.broken); r.claims.push(...honest.claims);
+    const rooted = [...source.matchAll(/\b(?:href|src|poster|action)\s*=\s*["']?(\/(?!\/)[^"'\s>]*)|url\(\s*["']?(\/(?!\/)[^"')\s]*)/gi)].map((m) => m[1] ?? m[2]);
     if (rooted.length) r.broken.push(`Addresses starting with "/" break when the page is opened as a file: ${[...new Set(rooted)].slice(0, 6).join(", ")}. Make them relative, such as "about.html" or "images/a.svg"; for the top of this page use "#".`);
 
     const widths: number[] = [];
@@ -135,7 +139,7 @@ export async function checkPage(root: Root, given: string, o: PageOptions): Prom
     }
     await d.context.close();
 
-    const hasDark = /prefers-color-scheme:\s*dark/.test(siteText(root, file));
+    const hasDark = /prefers-color-scheme:\s*dark/.test(source);
     const seen = new Map<string, string[]>();
     const runs: [string, Parameters<Browser["newContext"]>[0]][] = [["desktop", { viewport: VIEWS.desktop, reducedMotion: "reduce" }], ["phone", { viewport: VIEWS.phone, isMobile: true, hasTouch: true, reducedMotion: "reduce" }]];
     if (hasDark) runs.push(["dark mode", { viewport: VIEWS.desktop, colorScheme: "dark", reducedMotion: "reduce" }]);
@@ -174,11 +178,11 @@ export async function checkPage(root: Root, given: string, o: PageOptions): Prom
   }
 }
 
-/** The page's HTML followed by its own stylesheets. */
+/** The page's HTML followed by its own stylesheets and scripts. */
 function siteText(root: Root, file: string): string {
   const html = fs.readFileSync(file, "utf8");
-  const css = [...html.matchAll(/<link[^>]+href=["']([^"':]+\.css)["']/gi)].map((m) => resolveLocal(root, path.dirname(file), `/${m[1].replace(/^\.?\//, "")}`)).filter((f) => f !== null).map((f) => fs.readFileSync(f, "utf8"));
-  return [html, ...css].join("\n");
+  const own = [...html.matchAll(/<(?:link[^>]+href|script[^>]+src)=["']([^"':]+\.(?:css|js))["']/gi)].map((m) => resolveLocal(root, path.dirname(file), `/${m[1].replace(/^\.?\//, "")}`)).filter((f) => f !== null).map((f) => fs.readFileSync(f, "utf8"));
+  return [html, ...own].join("\n");
 }
 
 export function formatPageReport(given: string, r: PageReport): string {
@@ -186,6 +190,10 @@ export function formatPageReport(given: string, r: PageReport): string {
   return [
     `Checked ${given} at 320, 390, 768 and 1280 pixels wide.`,
     block("MUST FIX", r.broken),
+    block("CLAIMS: compare with the user's own message. Delete each one they didn't give you", [
+      ...(r.claims.length ? [`Found: "${r.claims.slice(0, 12).join('", "')}"`] : []),
+      "Reread the page's text too: what each service includes, promises, badges, history. If the user didn't say it, it goes",
+    ]),
     block("SHOULD FIX", r.improve),
     block("COMMON HABITS OF GENERATED SITES (change each one, or have a reason from the brief)", r.habits),
     block("Facts", r.facts),
