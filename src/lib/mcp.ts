@@ -14,8 +14,56 @@ function sandboxContext() {
   const cwd = process.cwd();
   const hideFiles = fs.readdirSync(cwd).filter((f) => f.startsWith(".env") && f !== ".env.example").map((f) => path.join(cwd, f));
   const data = path.join(cwd, "data");
-  return { cwd, home: os.homedir(), execDir: path.dirname(process.execPath), hideFiles, hideDirs: fs.existsSync(data) ? [data] : [] };
+  const pkg = packageDir();
+  return { cwd, home: os.homedir(), execDir: path.dirname(process.execPath), packageDir: path.resolve(pkg) === path.resolve(cwd) ? undefined : packageReadRoot(pkg), hideFiles, hideDirs: fs.existsSync(data) ? [data] : [] };
 }
+
+/** Agent Builder's own folder (code and bundled scripts), which may differ from the data folder. */
+export const packageDir = () => process.env.AGENT_BUILDER_PACKAGE || process.cwd();
+
+/**
+ * Where an installed package is, found the way Node finds it (node_modules here, then in each
+ * parent folder). Under `npx` dependencies sit beside Agent Builder, not inside it.
+ */
+export function findModuleDir(name: string, from = packageDir()): string | null {
+  for (let dir = path.resolve(from); ; dir = path.dirname(dir)) {
+    const candidate = path.join(dir, "node_modules", ...name.split("/"));
+    if (fs.existsSync(path.join(candidate, "package.json"))) return candidate;
+    if (path.dirname(dir) === dir) return null;
+  }
+}
+
+/** The folder a sandbox must let a server read so Agent Builder's own files and dependencies load. */
+export function packageReadRoot(pkg = packageDir()): string {
+  const parts = path.resolve(pkg).split(path.sep);
+  const i = parts.indexOf("node_modules");
+  return i > 0 ? parts.slice(0, i).join(path.sep) || path.sep : path.resolve(pkg);
+}
+
+/**
+ * Arguments of a local server may use ${AGENT_BUILDER_PACKAGE} (Agent Builder's folder) and
+ * ${module:name} (an installed package's folder). Older connections wrote node_modules/…
+ * relative to the project folder; those still resolve after the data folder moved out.
+ */
+export function expandArgs(args: string[], pkg = packageDir(), cwd = process.cwd()): string[] {
+  return args.map((a) => {
+    let v = a.replaceAll("${AGENT_BUILDER_PACKAGE}", pkg).replace(/\$\{module:([@\w./-]+)\}/g, (whole, name: string) => {
+      const dir = findModuleDir(name, pkg);
+      if (!dir) throw new Error(`The package ${name} isn't installed. Reinstall Agent Builder (npm install).`);
+      return dir;
+    });
+    const legacy = /^(?:\.\/)?node_modules[\\/](.+)$/.exec(v);
+    if (legacy && !fs.existsSync(path.resolve(cwd, v))) {
+      const [scopeOrName, maybeName, ...rest] = legacy[1].split(/[\\/]/);
+      const name = scopeOrName.startsWith("@") ? `${scopeOrName}/${maybeName}` : scopeOrName;
+      const tail = scopeOrName.startsWith("@") ? rest : [maybeName, ...rest].filter(Boolean);
+      const dir = findModuleDir(name, pkg);
+      if (dir) v = path.join(dir, ...tail);
+    }
+    return v;
+  });
+}
+
 export { defaultRequiresApproval } from "./tool-policy";
 
 /** Replace ${VAR} with process.env.VAR. Unknown variables are an error so misconfigurations show up in Test. */
@@ -67,8 +115,8 @@ export async function connectMcp(conn: ConnectionConfig): Promise<{ client: Clie
   if (conn.transport === "stdio") {
     if (!conn.command.trim()) throw new Error("A stdio connection needs a command");
     const { command, args } = conn.sandbox?.enabled
-      ? sandboxCommand(process.platform, conn.command, conn.args, conn.sandbox, sandboxContext())
-      : { command: conn.command, args: conn.args };
+      ? sandboxCommand(process.platform, conn.command, expandArgs(conn.args), conn.sandbox, sandboxContext())
+      : { command: conn.command, args: expandArgs(conn.args) };
     const stdio = new StdioClientTransport({
       command,
       args,

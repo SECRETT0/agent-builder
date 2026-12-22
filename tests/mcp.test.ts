@@ -64,3 +64,22 @@ describe("proxy settings for local servers", () => {
     expect(proxyEnvironment({ HTTPS_PROXY: "http://p:3128", no_proxy: "localhost", ANTHROPIC_API_KEY: "sk-x", PATH: "/bin" })).toEqual({ HTTPS_PROXY: "http://p:3128", no_proxy: "localhost" });
   });
 });
+
+describe("paths to Agent Builder's own files in server arguments", () => {
+  it("finds_packages_beside_agent_builder_as_npx_installs_them", async () => {
+    const { expandArgs, packageReadRoot } = await import("@/lib/mcp");
+    const fsm = await import("node:fs"), osm = await import("node:os"), pm = await import("node:path");
+    const root = fsm.mkdtempSync(pm.join(osm.tmpdir(), "npx-"));
+    const pkg = pm.join(root, "node_modules", "agent-builder");
+    const dep = pm.join(root, "node_modules", "@modelcontextprotocol", "server-filesystem");
+    fsm.mkdirSync(pkg, { recursive: true });
+    fsm.mkdirSync(dep, { recursive: true });
+    fsm.writeFileSync(pm.join(dep, "package.json"), "{}");
+    const home = fsm.mkdtempSync(pm.join(osm.tmpdir(), "home-"));
+    expect(expandArgs(["${module:@modelcontextprotocol/server-filesystem}/dist/index.js", "${AGENT_BUILDER_PACKAGE}/scripts/x.ts", "./sandbox"], pkg, home))
+      .toEqual([`${dep}/dist/index.js`, `${pkg}/scripts/x.ts`, "./sandbox"]);
+    expect(expandArgs(["node_modules/@modelcontextprotocol/server-filesystem/dist/index.js"], pkg, home)).toEqual([pm.join(dep, "dist", "index.js")]);
+    expect(() => expandArgs(["${module:not-installed}/x"], pkg, home)).toThrow(/not-installed/);
+    expect(packageReadRoot(pkg)).toBe(root);
+  });
+});

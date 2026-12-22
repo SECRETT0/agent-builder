@@ -31,7 +31,7 @@ const { saveHistoryAsTest, replayTestCase } = await import("@/lib/replay-service
 beforeAll(() => {
   seed(db);
   const conn = repo.getConnection(db, "seed-filesystem")!;
-  repo.updateConnection(db, conn.id, { ...conn, args: [path.resolve(conn.args[0]), sandbox] });
+  repo.updateConnection(db, conn.id, { ...conn, args: [path.resolve("node_modules/@modelcontextprotocol/server-filesystem/dist/index.js"), sandbox] });
 });
 
 async function turn(text: string, answers: boolean[], history: ModelMessage[]) {

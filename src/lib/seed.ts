@@ -18,7 +18,7 @@ export function seed(db: Db) {
         transport: "stdio",
         // `node` + the locally installed package works offline and on Windows (where `npx` needs a shell).
         command: "node",
-        args: ["node_modules/@modelcontextprotocol/server-filesystem/dist/index.js", "./sandbox"],
+        args: ["${module:@modelcontextprotocol/server-filesystem}/dist/index.js", "./sandbox"],
         env: {},
         url: "",
         headers: {},

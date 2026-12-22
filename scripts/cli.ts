@@ -27,7 +27,7 @@ const { assertOfflineAllowed, isOffline, agentOfflineViolations } = await import
 const { installEgressGuard } = await import("../src/lib/egress-install");
 const { getApprovalSecret } = await import("../src/lib/approval-secret");
 const { appendApproval, verifyApprovalLog, listApprovals } = await import("../src/lib/approval-log");
-const { testConnection, closeAllPooledClients } = await import("../src/lib/mcp");
+const { testConnection, closeAllPooledClients, findModuleDir } = await import("../src/lib/mcp");
 const { trustTools } = await import("../src/lib/trust");
 const { comparePins } = await import("../src/lib/tool-pins");
 const { effectiveSetting } = await import("../src/lib/tool-policy");
@@ -45,7 +45,8 @@ const { browserCommand } = await import("../src/lib/cli/open-url");
 
 installEgressGuard();
 const db = getDb();
-const ROOT = process.cwd();
+const ROOT = process.cwd(); // your home folder (see scripts/bootstrap.ts)
+const PKG = process.env.AGENT_BUILDER_PACKAGE!;
 const BIN = "agent-builder";
 
 // Readline is opened only when a command needs to ask something, so `serve` can hand stdin
@@ -472,13 +473,13 @@ try {
       const a = findAgent(arg);
       if (flags.config) {
         say(JSON.stringify({ mcpServers: { [a.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")]: {
-          command: process.execPath, args: [path.join(ROOT, "bin", "agent-builder.mjs"), "serve", a.name],
+          command: process.execPath, args: [path.join(PKG, "bin", "agent-builder.mjs"), "serve", a.name],
         } } }, null, 2));
         say(style.dim("Paste into your MCP client's config. Tools that change things are refused unless they run without asking."));
         break;
       }
-      const tsx = path.join(ROOT, "node_modules", "tsx", "dist", "cli.mjs");
-      const child = spawn(process.execPath, [tsx, "--conditions=react-server", path.join(ROOT, "scripts", "mcp-serve.ts"), a.id], { stdio: "inherit" });
+      const tsx = path.join(findModuleDir("tsx", PKG) ?? fail("tsx isn't installed. Reinstall Agent Builder."), "dist", "cli.mjs");
+      const child = spawn(process.execPath, [tsx, "--conditions=react-server", path.join(PKG, "scripts", "mcp-serve.ts"), a.id], { stdio: "inherit" });
       process.exitCode = await new Promise<number>((res) => child.on("exit", (code) => res(code ?? 1)));
       break;
     }

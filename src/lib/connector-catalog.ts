@@ -356,7 +356,7 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
   {
     id: "files", name: "Files", category: "Local", maintainer: "vendor",
     description: "Read and write files in one folder.",
-    transport: "stdio", command: "node", args: ["node_modules/@modelcontextprotocol/server-filesystem/dist/index.js", "{path}"], auth: "none",
+    transport: "stdio", command: "node", args: ["${module:@modelcontextprotocol/server-filesystem}/dist/index.js", "{path}"], auth: "none",
     params: [{ key: "path", label: "Folder", default: "./sandbox" }],
     docs: "https://github.com/modelcontextprotocol/servers",
   },
