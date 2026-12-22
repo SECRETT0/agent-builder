@@ -72,3 +72,33 @@ describe("terminal chat turn", () => {
     expect(s.out.join("")).toMatch(/quota exceeded/);
   });
 });
+
+describe("model errors in plain words", () => {
+  const agent = { name: "A", model: { provider: "google", modelId: "gemini-3.1-pro-preview" } };
+  const apiError = (statusCode: number, message: string) => Object.assign(new Error(message), { statusCode, name: "AI_APICallError" });
+
+  it("explains_quota_and_rate_limits", async () => {
+    const { explainModelError } = await import("@/lib/cli/chat-session");
+    const m = explainModelError(apiError(429, "Resource has been exhausted (e.g. check quota)."), agent as never);
+    expect(m).toMatch(/limit/i);
+    expect(m).toMatch(/wait/i);
+  });
+
+  it("explains_a_model_your_key_cannot_use_and_suggests_another", async () => {
+    const { explainModelError } = await import("@/lib/cli/chat-session");
+    const m = explainModelError(apiError(404, "models/gemini-3.1-pro-preview is not found for API version v1beta, or is not supported for generateContent."), agent as never);
+    expect(m).toContain("gemini-3.1-pro-preview");
+    expect(m).toMatch(/edit "A" --model google:gemini-3\.8-flash/);
+  });
+
+  it("explains_a_refused_key", async () => {
+    const { explainModelError } = await import("@/lib/cli/chat-session");
+    expect(explainModelError(apiError(400, "API key not valid. Please pass a valid API key."), agent as never)).toMatch(/agent-builder setup/);
+    expect(explainModelError(apiError(401, "invalid x-api-key"), agent as never)).toMatch(/agent-builder setup/);
+  });
+
+  it("leaves_other_errors_as_they_are", async () => {
+    const { explainModelError } = await import("@/lib/cli/chat-session");
+    expect(explainModelError(new Error("socket hang up"), agent as never)).toBe("socket hang up");
+  });
+});

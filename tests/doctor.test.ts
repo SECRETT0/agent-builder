@@ -4,7 +4,7 @@ import * as repo from "@/lib/repo";
 import { runDoctor, type DoctorDeps } from "@/lib/doctor";
 
 const deps = (over: Partial<DoctorDeps> = {}): DoctorDeps => ({
-  nodeVersion: "22.1.0", platform: "linux", home: "/tmp/x", writable: () => true,
+  nodeVersion: "24.1.0", platform: "linux", home: "/tmp/x", writable: () => true,
   env: {}, skills: [{ name: "proofread" }], invalidSkills: [],
   checkKey: async () => ({ ok: true }), ollamaModels: async () => ({ models: [], error: "fetch failed" }),
   onPath: () => true, signedIn: () => true, approvalLogOk: () => true, ...over,
@@ -23,7 +23,7 @@ describe("doctor", () => {
     const db = openDb(":memory:");
     repo.createAgent(db, { name: "A", description: "", systemPrompt: "x", model: { provider: "openai", modelId: "m", temperature: 0 }, skills: ["proofread", "gone"], connectionIds: [] });
     const r = await runDoctor(db, deps({
-      nodeVersion: "20.9.0", env: { OPENAI_API_KEY: "bad" },
+      nodeVersion: "20.19.0", env: { OPENAI_API_KEY: "bad" },
       checkKey: async () => ({ ok: false, refused: true, message: "OpenAI refused this key (HTTP 401)." }),
     }));
     const by = (s: string) => r.filter((x) => x.title.includes(s) || x.area.includes(s));
@@ -42,5 +42,13 @@ describe("doctor", () => {
     expect(r.find((x) => x.title.includes("tool"))).toMatchObject({ status: "fail" });
     expect(r.find((x) => x.title.includes("tool"))!.fix).toMatch(/uv/);
     expect(r.find((x) => x.title.includes("notion"))!.fix).toMatch(/signin "notion"/);
+  });
+});
+
+describe("doctor on Node 22", () => {
+  it("warns_but_does_not_fail", async () => {
+    const { openDb } = await import("@/lib/db");
+    const r = await runDoctor(openDb(":memory:"), deps({ nodeVersion: "22.24.0", env: { GROQ_API_KEY: "k" } }));
+    expect(r.find((x) => x.title.startsWith("Node"))!.status).toBe("warn");
   });
 });

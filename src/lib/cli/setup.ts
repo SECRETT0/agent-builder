@@ -55,6 +55,7 @@ export async function setupWizard(io: PromptIO, ctx: SetupContext): Promise<{ pr
 async function setupKey(io: PromptIO, ctx: SetupContext, p: ProviderInfo) {
   io.write(`\nGet a key from ${p.label} here (opening it in your browser):\n  ${p.keyUrl}\n`);
   if (p.keyUrl) ctx.openUrl(p.keyUrl);
+  if (p.hint) io.write(dim(`${p.hint}\n`));
   io.write(dim("Create a key, copy it, and paste it below. It's saved only in .env.local on this computer.\n"));
   for (;;) {
     const key = (await io.ask(`${p.label} key: `)).trim();

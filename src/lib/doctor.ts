@@ -43,9 +43,10 @@ export async function runDoctor(db: Db, d: DoctorDeps): Promise<Finding[]> {
   const add = (f: Finding) => out.push(f);
 
   // Basics
-  const [maj, min] = d.nodeVersion.split(".").map(Number);
-  const nodeOk = maj > 20 || (maj === 20 && min >= 12);
-  add({ area: "Setup", title: `Node.js ${d.nodeVersion}`, status: nodeOk ? "ok" : "fail", fix: nodeOk ? undefined : "Install the current LTS from https://nodejs.org (20.12 or newer)." });
+  const maj = Number(d.nodeVersion.split(".")[0]);
+  if (maj < 22) add({ area: "Setup", title: `Node.js ${d.nodeVersion}`, status: "fail", detail: "Agent Builder needs 22 or newer.", fix: "Install the current LTS from https://nodejs.org (24 or newer)." });
+  else if (maj < 24) add({ area: "Setup", title: `Node.js ${d.nodeVersion}`, status: "warn", detail: "Works, but the bundled file server officially needs 24, so npm may print an engine warning.", fix: "Optional: install Node.js 24 or newer from https://nodejs.org." });
+  else add({ area: "Setup", title: `Node.js ${d.nodeVersion}`, status: "ok" });
   const w = d.writable(d.home);
   add({ area: "Setup", title: `Your folder ${d.home}`, status: w ? "ok" : "fail", fix: w ? undefined : "Make it writable, or point AGENT_BUILDER_HOME at a folder you own." });
 

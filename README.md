@@ -10,7 +10,7 @@ There is no website or app. You clone this repository, and everything (creating 
 
 ## Start
 
-You need [Node.js](https://nodejs.org) 20.12 or newer, and [Git](https://git-scm.com/downloads). Then, in any terminal:
+You need [Node.js](https://nodejs.org) 24 or newer (22 works, with an npm warning about the bundled file server), and [Git](https://git-scm.com/downloads). Then, in any terminal:
 
 ```bash
 npx github:SECRETT0/agent-builder
@@ -29,6 +29,8 @@ You still need either an API key from a model provider (Google Gemini and Groq h
 **Working on Agent Builder itself:** `git clone`, `npm install`, then `npm run cli -- <command>` in the folder. A clone that already has a `data/` folder keeps using it.
 
 **Windows notes.** The OS sandbox for local servers isn't available on Windows, so `sandbox … on` makes a server refuse to start, and offline mode only accepts HTTP connections to this computer (stdio servers need the sandbox). Everything else works the same. If installing fails while building better-sqlite3, install the current Node.js LTS.
+
+**Free tiers.** Free keys (Gemini, Groq) have per-minute and daily limits and leave out some models. When you hit one, the chat says which and what to do, usually wait a minute or `agent-builder edit <agent> --model …` to another model.
 
 ## Quick start
 

@@ -5,9 +5,9 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const [major, minor] = process.versions.node.split(".").map(Number);
-if (major < 20 || (major === 20 && minor < 12)) {
-  console.error(`Agent Builder needs Node.js 20.12 or newer; this is ${process.versions.node}. Get the LTS from https://nodejs.org`);
+const [major] = process.versions.node.split(".").map(Number);
+if (major < 22) {
+  console.error(`Agent Builder needs Node.js 22 or newer (24 recommended); this is ${process.versions.node}. Get the LTS from https://nodejs.org`);
   process.exit(1);
 }
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");

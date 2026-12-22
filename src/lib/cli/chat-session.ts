@@ -1,3 +1,4 @@
+import { PROVIDERS } from "../providers";
 import type { LanguageModel, ModelMessage, ToolSet } from "ai";
 import { runAgent, type RunAgentOptions, type RunLogger } from "../agent-runtime";
 
@@ -41,6 +42,32 @@ export const style = {
 };
 
 /** Runs one user turn. `history` is extended in place with everything the turn produced. */
+/**
+ * Turn the errors beginners hit most into what to do next: a used-up free quota or rate
+ * limit, a model the key can't use, a refused key. Anything else is shown as the provider said it.
+ */
+export function explainModelError(e: unknown, agent: { name?: string; model: { provider?: string; modelId?: string } }): string {
+  const err = e as { message?: string; statusCode?: number; lastError?: unknown };
+  if (err?.lastError && !err.statusCode) return explainModelError(err.lastError, agent); // retries exhausted
+  const msg = err?.message ?? String(e);
+  const status = err?.statusCode;
+  const { provider = "", modelId = "" } = agent.model;
+  const label = PROVIDERS.find((p) => p.id === provider)?.label ?? provider;
+  const others = PROVIDERS.find((p) => p.id === provider)?.models.filter((m) => m !== modelId) ?? [];
+  if (status === 429 || /quota|rate.?limit|resource has been exhausted|too many requests/i.test(msg)) {
+    return `${label} says you've reached a usage limit (${msg.split("\n")[0]}). Free tiers allow only a few requests a minute and a daily total: wait a minute and try again, or use another model with ${BIN_EDIT(agent.name)} --model <provider:model>.`;
+  }
+  if (status === 401 || status === 403 || /api key not valid|invalid.{0,10}api.?key|incorrect api key|unauthori[sz]ed/i.test(msg)) {
+    return `${label} refused your key (${msg.split("\n")[0]}). Save a new one with: agent-builder setup`;
+  }
+  if (status === 404 || /model.*(not found|does not exist|not supported|no access)|not found for api version|unknown model/i.test(msg)) {
+    const alt = others[0] ? ` Try: ${BIN_EDIT(agent.name)} --model ${provider}:${others[0]}` : "";
+    return `Your ${label} key can't use the model "${modelId}" (${msg.split("\n")[0]}). It may be misspelled, retired, or not included in your plan; free tiers often leave out "pro" and preview models.${alt}`;
+  }
+  return msg;
+}
+const BIN_EDIT = (name?: string) => `agent-builder edit "${name ?? "<agent>"}"`;
+
 export interface TurnResult { text: string; error: string | null; usage: { input: number; output: number } }
 
 export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: string, io: TerminalIO): Promise<TurnResult> {
@@ -78,7 +105,7 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
             if (!part.isAutomatic) requests.push({ approvalId: part.approvalId, toolName: part.toolCall.toolName, input: part.toolCall.input });
             break;
           case "error":
-            error = part.error instanceof Error ? part.error.message : String(part.error);
+            error = explainModelError(part.error, d.agent as never);
             break;
         }
       }
@@ -89,7 +116,7 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
       usage.input += u.inputTokens ?? 0;
       usage.output += u.outputTokens ?? 0;
     } catch (e) {
-      error ??= (e as Error).message; // keep the provider's own error over the SDK's follow-up one
+      error ??= explainModelError(e, d.agent as never); // keep the provider's own error over the SDK's follow-up one
     }
     if (error) {
       newline();
