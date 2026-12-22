@@ -41,6 +41,7 @@ const { DEFAULT_SANDBOX } = await import("../src/lib/sandbox");
 const { findConnector } = await import("../src/lib/connector-catalog");
 const { catalogWizard, saveCatalogConnection, searchCatalog, catalogNeeds } = await import("../src/lib/cli/wizard");
 const { authorizeConnection, SignInRequiredError } = await import("../src/lib/oauth");
+const { browserCommand } = await import("../src/lib/cli/open-url");
 
 installEgressGuard();
 const db = getDb();
@@ -261,8 +262,10 @@ async function testAndTrust(c: ReturnType<typeof findConnection>) {
 }
 
 function openInBrowser(url: string) {
-  const [cmd, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
-  try { spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref(); } catch { /* the printed link is enough */ }
+  try {
+    const { command, args } = browserCommand(process.platform, url);
+    spawn(command, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref();
+  } catch { /* the printed link is enough */ }
 }
 
 async function signIn(c: ReturnType<typeof findConnection>) {
@@ -501,7 +504,12 @@ try {
       let c;
       if (arg) {
         const entry = findConnector(arg) ?? fail(`No connector "${arg}". See: ${BIN} connectors ${arg}`);
-        const { connection, moved } = saveCatalogConnection(db, await catalogWizard(io, db, entry));
+        const input = await catalogWizard(io, db, entry);
+        if (process.platform === "win32" && input.sandbox?.enabled) {
+          input.sandbox = { ...input.sandbox, enabled: false };
+          say(style.yellow("This connector suggests a sandbox, which isn't available on Windows. It will run as you."));
+        }
+        const { connection, moved } = saveCatalogConnection(db, input);
         c = connection;
         if (moved.length) say(style.dim(`Moved ${moved.join(", ")} to .env.local.`));
         if (c.sandbox.enabled) say(style.dim("Runs in the sandbox, as this connector suggests."));

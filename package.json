@@ -38,7 +38,7 @@
   "description": "Build and run AI agents from your terminal: a model, skills and MCP connections, with approvals for anything that writes.",
   "license": "MIT",
   "engines": {
-    "node": ">=20.9"
+    "node": ">=20.12"
   },
   "bin": {
     "agent-builder": "bin/agent-builder.mjs"

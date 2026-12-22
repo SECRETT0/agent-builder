@@ -10,7 +10,7 @@ There is no website or app. You clone this repository, and everything (creating 
 
 ## Install
 
-Requires Node.js 20.9 or newer and git.
+Requires Node.js 20.12 or newer and git. Works on Linux, macOS and Windows (PowerShell or Windows Terminal); see Windows notes below.
 
 ```bash
 git clone https://github.com/SECRETT0/agent-builder.git
@@ -21,6 +21,10 @@ npm link                     # optional: makes the `agent-builder` command avail
 ```
 
 Without `npm link`, run every command below as `npm run cli -- <command>` from the folder.
+
+On Windows, use `copy .env.example .env.local` instead of `cp`. If `npm install` fails building better-sqlite3, you're on a Node version without a ready-made build: install the current LTS from nodejs.org.
+
+**Windows notes.** The OS sandbox for local servers isn't available on Windows, so `sandbox … on` makes a server refuse to start, and offline mode only accepts HTTP connections to this computer (stdio servers need the sandbox). Everything else works the same.
 
 The first run creates `data/agent-builder.db` with an example: the **summarize-webpage** skill, a **filesystem** connection (the official MCP filesystem server, limited to `./sandbox`) and a **Page Summarizer** agent using both.
 
