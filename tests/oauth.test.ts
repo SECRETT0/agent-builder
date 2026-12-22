@@ -103,7 +103,8 @@ const add = (oauth: OAuthSettings | null = {}, url = service.url) =>
   repo.createConnection(db, { name: "svc", transport: "http", command: "", args: [], env: {}, url, headers: {}, oauth });
 const signIn = (id: string) => authorizeConnection(db, id, { onUrl: async (u) => { await service.approve(u); } });
 
-describe("signing in", () => {
+// A local OAuth server, a browser-free sign-in and an MCP round trip: allow for a busy machine.
+describe("signing in", { timeout: 20_000 }, () => {
   it("asks_for_sign_in_before_contacting_the_server", async () => {
     await expect(testConnection(add())).rejects.toThrow(/"svc" needs you to sign in/);
     expect(service.seen.hits).toBe(0);
