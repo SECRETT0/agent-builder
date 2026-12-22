@@ -28,6 +28,14 @@ You have these skills. Each line is only a summary. When a request matches a ski
 ${list}`.trim();
 }
 
+/** Models guess the year otherwise (copyright lines, "this year", deadlines). Local date, no time, so prompts stay cacheable within a day. */
+export function todayLine(d: Date): string {
+  const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const day = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d.getDay()];
+  const month = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][d.getMonth()];
+  return `Today's date is ${iso} (${day} ${d.getDate()} ${month} ${d.getFullYear()}).`; // fixed wording: ICU differs between machines
+}
+
 /** Tools that give the model progressive access to attached skills. */
 export function buildSkillTools(skillsDir: string, attached: string[]): ToolSet {
   if (attached.length === 0) return {};
@@ -72,6 +80,8 @@ export interface RunAgentOptions {
   isActionTool?: (toolName: string) => boolean;
   /** Passed to streamText. The terminal chat sets 0 and retries itself, so it can say so. */
   maxRetries?: number;
+  /** The date the model is told it is (default: now). */
+  now?: Date;
   /** Called after each finished step with the messages produced so far in this run. */
   onStepMessages?: (messages: ModelMessage[]) => void;
 }
@@ -174,7 +184,7 @@ export function runAgent(o: RunAgentOptions) {
   let loopLogged = false;
   const outcomes: ToolOutcome[] = deniedInInput(o.messages);
   const isAction = o.isActionTool ?? ((n: string) => !SKILL_TOOLS.has(n));
-  const baseInstructions = buildSystemPrompt(o.agent.systemPrompt, o.skills, o.preload);
+  const baseInstructions = `${buildSystemPrompt(o.agent.systemPrompt, o.skills, o.preload)}\n\n${todayLine(o.now ?? new Date())}`;
 
   // Recover tool calls written as text (common with small local models); see text-tool-calls.ts.
   const model = wrapLanguageModel({

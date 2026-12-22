@@ -78,3 +78,18 @@ describe("catalogConnection", () => {
     expect(catalogConnection(findConnector("github")!, { headers: { Authorization: "x" } }).oauth).toBeNull();
   });
 });
+
+describe("this package's own servers", () => {
+  it("skip_tool_review_only_when_started_exactly_as_the_catalogue_does", async () => {
+    const { isOwnBundledServer, findConnector, catalogConnection } = await import("@/lib/connector-catalog");
+    const site = catalogConnection(findConnector("site-check")!) as never as { transport: string; command: string; args: string[]; env: Record<string, string> };
+    expect(isOwnBundledServer(site)).toBe(true);
+    expect(isOwnBundledServer({ ...site, args: site.args.map((a) => (a === "./sandbox" ? "./my-sites" : a)) })).toBe(true); // another folder
+    expect(isOwnBundledServer({ ...site, args: [...site.args, "--extra"] })).toBe(false);
+    expect(isOwnBundledServer({ ...site, args: site.args.map((a) => (a === "./sandbox" ? "--import=x.js" : a)) })).toBe(false);
+    expect(isOwnBundledServer({ ...site, env: { NODE_OPTIONS: "--require x" } })).toBe(false);
+    expect(isOwnBundledServer({ ...site, command: "bash" })).toBe(false);
+    const files = catalogConnection(findConnector("files")!) as never as typeof site;
+    expect(isOwnBundledServer(files)).toBe(false); // third-party, even though it ships with the package
+  });
+});

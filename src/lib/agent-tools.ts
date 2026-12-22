@@ -7,6 +7,7 @@ import { buildMcpTools, exposedToolName, IMAGE_RESULT_PROVIDERS } from "./mcp-to
 import { getPooledClient, dropPooledClient, listMcpTools } from "./mcp";
 import { defaultSkillsDir, listSkills, type ParsedSkill } from "./skills";
 import { trustTools } from "./trust";
+import { isOwnBundledServer } from "./connector-catalog";
 import type { Agent } from "./types";
 
 export interface AgentToolkit {
@@ -41,6 +42,8 @@ export async function assembleAgentTools(db: Database.Database, agent: Agent, lo
       // Use the server's live tool list (and refresh the cache) so new or removed tools show up.
       const tools = await listMcpTools(client);
       repo.recordConnectionTest(db, connection.id, { tools });
+      // This package's own servers change with the package; re-accept their tools (see isOwnBundledServer).
+      if (isOwnBundledServer(connection)) repo.setToolPins(db, connection.id, tools);
       const trust = trustTools(db, connection.id, tools);
       if (trust.changed.length || trust.added.length) {
         logger.event("tool-definition-changed", {

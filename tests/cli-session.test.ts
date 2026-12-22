@@ -265,7 +265,7 @@ describe("plain words for tools", () => {
     const { describeToolCall, resultHighlight } = await import("@/lib/cli/chat-session");
     expect(describeToolCall("load_skill", { name: "build-website" })).toBe("Reading the build-website skill");
     expect(describeToolCall("site-check__save_site", { files: [{ path: "index.html" }, { path: "styles.css" }] })).toBe("Saving and checking the site (index.html, styles.css)");
-    expect(describeToolCall("files__write_file", { path: "a.txt" })).toBe("Write file: a.txt");
+    expect(describeToolCall("files__write_file", { path: "a.txt" })).toBe("Write file a.txt");
     expect(resultHighlight({ content: [{ type: "text", text: "Saved index.html.\nTo see it, open this file in a browser: C:\\Users\\l\\site\\index.html\n\nChecks" }] }))
       .toBe("Open it: C:\\Users\\l\\site\\index.html");
   });
@@ -319,5 +319,22 @@ describe("allowing a folder for the chat", () => {
     await chatTurn({ ...deps, model: scriptedModel([{ toolCall: { name: "files__write", input: { path: "site/b.css" } } }, { text: "ok" }]) }, history, "two", io);
     expect(writes).toEqual(["site/a.html", "site/b.css"]);
     expect(asked).toEqual(["site"]);
+  });
+});
+
+describe("after a no", () => {
+  it("doesnt_ask_again_in_the_same_answer_and_tells_the_model_why", async () => {
+    const s = setup([false, true]);
+    const seen: string[] = [];
+    let call = 0;
+    const steps = [{ toolCall: { name: "write", input: { p: "site/index.html" } } }, { toolCall: { name: "write", input: { p: "site/other.html" } } }, { text: "I couldn't save it." }];
+    const base = scriptedModel(steps);
+    const model = new MockLanguageModelV4({ doStream: async (o) => { seen.push(JSON.stringify(o.prompt)); call++; return (base as never as { doStream: (x: unknown) => Promise<never> }).doStream(o); } });
+    await chatTurn({ ...s.deps, model }, [], "build", s.io);
+    expect(s.questions).toHaveLength(1);
+    expect(s.writes).toEqual([]);
+    expect(s.out.join("")).toMatch(/Not asked: Write/);
+    expect(seen.join("")).toMatch(/declined/);
+    void call;
   });
 });
