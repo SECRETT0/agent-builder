@@ -360,13 +360,15 @@ function editUsage(name = "<agent>") {
 
 // ── Chat ──────────────────────────────────────────────────────────────────────
 
-async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boolean } = {}) {
+async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boolean; wait?: boolean } = {}) {
   const secret = getApprovalSecret();
   assertOfflineAllowed(db, { provider: agent.model.provider, connectionIds: agent.connectionIds });
   let model = getModel(agent.model);
   let current = { ...agent.model };
   const modelKey = `${agent.model.provider}:${agent.model.modelId}`;
   let details = Boolean(opts.details);
+  // Stay on the agent's own model when it's busy, waiting longer, instead of moving to a lighter one.
+  let waitForModel = Boolean(opts.wait);
   say(`\n${style.bold(agent.name)} ${style.dim(`${modelKey} · ${plural(agent.skills.length, "skill")} · ${plural(agent.connectionIds.length, "connection")}${isOffline(db) ? " · offline mode" : ""}`)}`);
   io.write(style.dim("Connecting… "));
   let runId: string | null = null;
@@ -419,6 +421,23 @@ async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boole
   const sandboxPrefixes = agent.connectionIds.map((id) => repo.getConnection(db, id)).filter((c) => c && c.transport === "stdio"
     && (c.args ?? []).some((a) => path.resolve(ROOT, a) === sandboxDir)).map((c) => exposedToolName(c!.name, "x").slice(0, -3));
   const grants = folderGrants({ sandbox: sandboxDir, prefixes: sandboxPrefixes, existedBefore: (a) => fs.existsSync(a) });
+  const findByName = (dir: string, name: string, depth: number): boolean => {
+    try {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (e.name === name) return true;
+        if (e.isDirectory() && depth > 0 && !e.name.startsWith(".") && e.name !== "node_modules" && findByName(path.join(dir, e.name), name, depth - 1)) return true;
+      }
+    } catch { /* unreadable: treat as not found */ }
+    return false;
+  };
+  // Where a "saved" answer's files should be: only knowable for agents working in ./sandbox.
+  const fileExists = (f: string): boolean | null => {
+    if (!sandboxPrefixes.length) return null;
+    const cands = path.isAbsolute(f) ? [f] : [path.resolve(sandboxDir, f), path.resolve(ROOT, f)];
+    if (cands.some((c) => fs.existsSync(c))) return true;
+    if (!/[\\/]/.test(f)) return findByName(sandboxDir, f, 4);
+    return false;
+  };
   const preloadNames = skillsToPreload(agent.skills);
   const preload = kit.skills.filter((sk) => preloadNames.includes(sk.name));
   const history: ModelMessage[] = [];
@@ -438,7 +457,8 @@ async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boole
         model, agent: { ...agent, model: current }, skills: kit.skills, preload, tools: kit.tools, approvalRequired: kit.approvalRequired,
         approvalSecret: secret, isActionTool: (n) => kit.actionTools.has(n), newLogger,
         onDecision: (d) => appendApproval(db, secret, { runId, toolName: d.toolName, input: d.input, approved: d.approved }),
-        abortSignal: turnAbort.signal, fallback: lighter(), details, resume, grants,
+        abortSignal: turnAbort.signal, fallback: waitForModel ? [] : lighter(), details, resume, grants, fileExists,
+        ...(waitForModel ? { maxRetries: 8 } : {}),
         label: `${style.bold(agent.name)} › `,
       }, history, line, io);
     } finally { turnAbort = null; holdInput(false); }
@@ -476,6 +496,11 @@ async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boole
     const line = (await io.ask(`\n${style.bold("you ›")} `)).trim();
     if (!line && resumable) { await turn("", true); continue; }
     if (!line) continue;
+    if (line === "/wait") {
+      waitForModel = !waitForModel;
+      say(style.dim(waitForModel ? `When ${current.modelId} is busy, the chat now waits for it (up to about 4 minutes) instead of moving to a lighter model.` : "When the model is busy, the chat moves to a lighter one again."));
+      continue;
+    }
     if (line === "/details") { details = !details; say(style.dim(details ? "Showing tool inputs and results." : "Showing tools in plain words.")); continue; }
     if (line === "/exit" || line === "/quit") return;
     if (line === "/new") { history.length = 0; usage.input = usage.output = 0; say(style.dim("Started a new conversation.")); continue; }
@@ -487,7 +512,7 @@ async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boole
       } catch (e) { say(style.red((e as Error).message)); }
       continue;
     }
-    if (line.startsWith("/")) { say(style.dim("Commands: /details, /save-test [name], /new, /exit")); continue; }
+    if (line.startsWith("/")) { say(style.dim("Commands: /details, /wait, /save-test [name], /new, /exit")); continue; }
     // A message typed after a failed try replaces the unanswered one, so it isn't asked twice.
     if (resumable) { resumable = false; if (history.at(-1)?.role === "user") history.pop(); }
     await turn(line, false);
@@ -621,7 +646,7 @@ ${style.bold("Agents")}
   new ${MAIN_SKILLS.map((m) => m.id).join(",")} [--name X]   the same without questions
   new --custom                       choose model, microskills and connections yourself
   (no command)                       chat with your agent; asks which if you have several
-  chat [agent] [--details]           chat (/details, /save-test, /new, /exit inside)
+  chat [agent] [--details] [--wait]  chat (/details, /wait, /save-test, /new, /exit inside)
   agents                             list agents
   show <agent>                       model, skills, connections and each tool's permission
   edit <agent> --model p:m ...       change it (edit <agent> --help for all options)
@@ -682,7 +707,7 @@ try {
       if (needsSetup()) await setup();
       else {
         say(style.dim(`(${BIN} help lists everything else)`));
-        await chat(await pickAgent(), { details: Boolean(flags.details) });
+        await chat(await pickAgent(), { details: Boolean(flags.details), wait: Boolean(flags.wait) });
       }
       break;
     case "setup":
@@ -725,7 +750,7 @@ try {
       break;
     }
     case "chat":
-      await chat(arg ? findAgent(arg) : await pickAgent(), { details: Boolean(flags.details) });
+      await chat(arg ? findAgent(arg) : await pickAgent(), { details: Boolean(flags.details), wait: Boolean(flags.wait) });
       break;
     case "agents":
     case "list": {

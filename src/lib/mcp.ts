@@ -187,10 +187,10 @@ export async function testConnection(conn: ConnectionConfig): Promise<McpToolInf
 
 
 // ---------- process-wide pool, so chat turns don't respawn servers ----------
-type Pooled = { key: string; client: Client; lastUsed: number };
+type Pooled = { key: string; client: Client; lastUsed: number; inUse: number };
 const g = globalThis as unknown as { __mcpPool?: Map<string, Pooled> };
 const pool = (g.__mcpPool ??= new Map());
-const IDLE_MS = 5 * 60_000;
+const IDLE_MS = Number(process.env.AGENT_BUILDER_MCP_IDLE_MS) || 5 * 60_000; // the variable is for tests
 
 const configKey = (c: Connection) => JSON.stringify([c.transport, c.command, c.args, c.env, c.url, c.headers, c.sandbox, c.oauth]);
 
@@ -203,7 +203,7 @@ export async function getPooledClient(conn: Connection): Promise<Client> {
   }
   if (existing) await existing.client.close().catch(() => {});
   const { client } = await connectMcp(conn);
-  const entry: Pooled = { key, client, lastUsed: Date.now() };
+  const entry: Pooled = { key, client, lastUsed: Date.now(), inUse: 0 };
   client.onclose = () => {
     if (pool.get(conn.id) === entry) pool.delete(conn.id);
   };
@@ -218,9 +218,43 @@ export async function dropPooledClient(connectionId: string) {
 }
 
 const sweeper = setInterval(() => {
-  for (const [id, e] of pool) if (Date.now() - e.lastUsed > IDLE_MS) void dropPooledClient(id);
-}, 60_000);
+  for (const [id, e] of pool) if (e.inUse === 0 && Date.now() - e.lastUsed > IDLE_MS) void dropPooledClient(id);
+}, Math.min(60_000, IDLE_MS));
 sweeper.unref?.();
+
+/** Run the idle check now (tests). */
+export function sweepIdleClients(now = Date.now()) {
+  for (const [id, e] of pool) if (e.inUse === 0 && now - e.lastUsed > IDLE_MS) void dropPooledClient(id);
+}
+
+const closedConnection = (e: unknown) => /not connected|connection closed|closed|EPIPE|ECONNRESET|socket hang up/i.test((e as Error)?.message ?? "");
+
+/**
+ * A tool caller for a connection that goes through the pool on every call, so a chat that
+ * lasts longer than the idle timeout, or a server that was closed or crashed in between, gets
+ * a live client. A call in progress keeps its client from being closed. Only a call that never
+ * reached the server ("Not connected") is retried, once, so nothing can run twice.
+ */
+export function pooledToolCaller(conn: Connection, o: { timeoutMs?: number } = {}) {
+  return {
+    async callTool(req: { name: string; arguments?: Record<string, unknown> }): Promise<unknown> {
+      for (let attempt = 0; ; attempt++) {
+        const client = await getPooledClient(conn);
+        const entry = pool.get(conn.id);
+        if (entry) entry.inUse++;
+        try {
+          return await client.callTool(req, undefined, { timeout: o.timeoutMs ?? 10 * 60_000, resetTimeoutOnProgress: true });
+        } catch (e) {
+          if (attempt === 0 && /not connected/i.test((e as Error)?.message ?? "")) { await dropPooledClient(conn.id); continue; }
+          if (closedConnection(e)) await dropPooledClient(conn.id); // start afresh next time
+          throw e;
+        } finally {
+          if (entry) { entry.inUse = Math.max(0, entry.inUse - 1); entry.lastUsed = Date.now(); }
+        }
+      }
+    },
+  };
+}
 
 /** Close every pooled client (used by the terminal app on exit so stdio servers stop). */
 export async function closeAllPooledClients() {

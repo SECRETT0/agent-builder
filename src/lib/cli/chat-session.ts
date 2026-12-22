@@ -2,6 +2,7 @@ import { PROVIDERS, lighterModel } from "../providers";
 import { sep } from "node:path";
 import { wrapLanguageModel, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
 import { pathsIn, type FolderGrants } from "./folder-grant";
+import { claimsAction, mentionedFiles } from "../claims";
 import { runAgent, type RunAgentOptions, type RunLogger } from "../agent-runtime";
 
 /**
@@ -42,6 +43,8 @@ export interface ChatDeps {
   resume?: boolean;
   /** Tried in order for the rest of the turn when the agent's model stays busy or rate-limited. */
   fallback?: Fallback | Fallback[];
+  /** Whether a file the answer mentions exists (null: can't tell). Used to catch a false "saved". */
+  fileExists?: (p: string) => boolean | null;
   /** Folders the person allowed changes in for this chat (see folder-grant.ts). */
   grants?: FolderGrants;
   /** Show tool inputs and results in full instead of plain words. */
@@ -167,7 +170,7 @@ function retryingModel(
             // With a lighter model to fall back on, don't keep someone waiting on a busy one.
             const limit = state.level < chain.length ? Math.min(tries, 2) : tries;
             if (attempt < limit) {
-              const wait = Math.min(base * 2 ** attempt, 30_000);
+              const wait = Math.min(base * 2 ** attempt, d.maxRetries !== undefined && d.maxRetries > 5 ? 60_000 : 30_000);
               for (let left = wait; left > 0; left -= 1_000) {
                 notify.retry(e, attempt + 1, tries, left, left === wait);
                 await sleep(Math.min(1_000, left), params.abortSignal);
@@ -227,6 +230,20 @@ export function resultHighlight(output: unknown): string | null {
   return null;
 }
 
+/**
+ * The runtime's claim check looks at one request; this looks at the whole turn and at the disk:
+ * a "saved" answer whose files aren't there, or whose last change failed or was declined.
+ */
+function falseSaveWarning(text: string, outcomes: { toolName: string; ok: boolean }[], d: ChatDeps): string | null {
+  if (!text || !claimsAction(text)) return null;
+  const missing = d.fileExists ? mentionedFiles(text).filter((f) => d.fileExists!(f) === false) : [];
+  if (missing.length) return `The agent says it saved ${missing.slice(0, 3).join(", ")}, but ${missing.length === 1 ? "that file isn't" : "those files aren't"} there.`;
+  const actions = outcomes.filter((o) => !o.toolName.startsWith("load_skill") && o.toolName !== "read_skill_file" && (d.isActionTool?.(o.toolName) ?? true));
+  const last = actions.at(-1);
+  if (last && !last.ok) return `The agent says it saved something, but the last change (${last.toolName}) failed.`;
+  return null;
+}
+
 const DECLINED = "The user declined this. Don't try to make the change another way (another tool, folder or file). Say what you would have done and ask the user what they want.";
 const announcedByGrants = new WeakMap<object, Set<string>>();
 const announcedFor = (g: object) => { let s = announcedByGrants.get(g); if (!s) announcedByGrants.set(g, (s = new Set())); return s; };
@@ -244,6 +261,7 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
   const shown = new Set<string>();
   if (label) io.write(label);
   let declined = false;
+  const turnOutcomes: { toolName: string; ok: boolean }[] = [];
   const announced = d.grants ? announcedFor(d.grants) : new Set<string>();
   let atLabel = !!label; // only the label is on the current line
   for (let round = 0; round < MAX_APPROVAL_ROUNDS; round++) {
@@ -256,6 +274,7 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
     const logger: RunLogger = {
       event: (type, payload) => {
         if (type === "unverified-claim") warnings.push((payload as { message?: string })?.message ?? "The agent claims something it didn't do.");
+        if (type === "tool-result" || type === "tool-error") turnOutcomes.push({ toolName: (payload as { toolName: string }).toolName, ok: type === "tool-result" });
         base.event(type, payload);
       },
       finish: (p) => base.finish(p),
@@ -293,7 +312,7 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
       },
       switched: (from, to) => {
         logger.event("model-retry", { model: to.modelId, switchedFrom: from });
-        say(style.yellow(`  ${from} is still busy, so this answer continues on ${to.modelId}.\n`));
+        say(style.yellow(`  ${from} is still busy, so this answer continues on ${to.modelId}.`) + style.dim(" (Type /wait to stay on the stronger model next time.)\n"));
         to.onSwitch?.();
       },
     });
@@ -409,7 +428,12 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
       if (resumable) history.push(...done);
       return { text, error, errorKind, usage, resumable };
     }
-    for (const w of warnings) { newline(); io.write(style.yellow(`  Check this: ${w} Nothing may have been saved.\n`)); }
+    if (requests.length === 0) {
+      const w = falseSaveWarning(text, turnOutcomes, d);
+      // Missing files are the most useful thing to say, so they replace the runtime's general warning.
+      if (w && (!warnings.length || w.includes("isn't there") || w.includes("aren't there"))) { warnings.length = 0; warnings.push(w); base.event("unverified-claim", { message: w }); }
+    }
+    for (const w of warnings) { newline(); io.write(style.yellow(`  Check this: ${w}${/isn't there|aren't there/.test(w) ? "" : " Nothing may have been saved."}\n`)); }
     if (requests.length === 0) return { text, error: null, usage };
 
     const responses = [];

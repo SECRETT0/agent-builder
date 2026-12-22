@@ -112,3 +112,26 @@ describe("a connection that can't start", () => {
     expect(kit.unavailable).toMatchObject([{ name: "broken" }]);
   }, 60_000);
 });
+
+describe("a long chat", () => {
+  it("keeps_working_after_the_pool_closed_an_idle_server", async () => {
+    const { sweepIdleClients } = await import("@/lib/mcp");
+    const agent = repo.getAgent(db, SEED_AGENT_ID)!;
+    const kit = await assembleAgentTools(db, agent, memoryLogger()); // assembled once, as the chat does
+    const run = async (file: string) => {
+      model = scriptedModel([{ toolCall: { name: "filesystem__write_file", input: { path: path.join(sandbox, file), content: file } } }, { text: "ok" }]);
+      const out: string[] = [];
+      const logger = memoryLogger();
+      const r = await chatTurn({
+        model, agent, skills: kit.skills, tools: kit.tools, approvalRequired: kit.approvalRequired, approvalSecret: "s", newLogger: () => logger,
+      }, [], "write", { write: (s) => { out.push(s); }, confirm: async () => true });
+      return { r, out: out.join(""), logger };
+    };
+    expect((await run("first.txt")).r.error).toBeNull();
+    sweepIdleClients(Date.now() + 6 * 60_000); // as if the person waited 6 minutes
+    await new Promise((r) => setTimeout(r, 200));
+    const second = await run("second.txt");
+    expect(second.out).not.toMatch(/not connected/i);
+    expect(fs.readFileSync(path.join(sandbox, "second.txt"), "utf8")).toBe("second.txt");
+  }, 30_000);
+});
