@@ -3,7 +3,7 @@ import type Database from "better-sqlite3";
 import type { ToolSet } from "ai";
 import * as repo from "./repo";
 import { buildSkillTools, type RunLogger } from "./agent-runtime";
-import { buildMcpTools, exposedToolName } from "./mcp-tools";
+import { buildMcpTools, exposedToolName, IMAGE_RESULT_PROVIDERS } from "./mcp-tools";
 import { getPooledClient, dropPooledClient, listMcpTools } from "./mcp";
 import { defaultSkillsDir, listSkills, type ParsedSkill } from "./skills";
 import { trustTools } from "./trust";
@@ -52,7 +52,7 @@ export async function assembleAgentTools(db: Database.Database, agent: Agent, lo
       throw new Error(`Could not connect to MCP server "${connection.name}": ${(e as Error).message}`);
     }
   }
-  const mcp = buildMcpTools(attached, agent.toolSettings);
+  const mcp = buildMcpTools(attached, agent.toolSettings, { images: IMAGE_RESULT_PROVIDERS.has(agent.model.provider) });
   const actionTools = new Set(
     attached.flatMap(({ connection }) =>
       connection.tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => exposedToolName(connection.name, t.name)),

@@ -1,0 +1,204 @@
+/**
+ * Mechanical checks on a draft. They find what a careful reader would circle; they don't
+ * decide whether the writing is good. English only for the readability parts.
+ */
+export interface Finding { line: number; text: string }
+
+const FILLER: [RegExp, string][] = [
+  [/\bin today's (?:fast-paced |digital |modern |ever-changing )*(?:world|age|landscape|era)\b/gi, "stock opening"],
+  [/\b(?:it(?:'|’)s|it is) (?:important|worth|crucial) (?:to note|noting|to remember)\b/gi, "says a point is coming instead of making it"],
+  [/\b(?:in conclusion|to sum up|in summary|at the end of the day|when it comes to|needless to say)\b/gi, "filler"],
+  [/\b(?:in order to)\b/gi, "use \"to\""],
+  [/\b(?:due to the fact that)\b/gi, "use \"because\""],
+  [/\b(?:delve|delving|tapestry|testament to|ever-evolving|game-?changer|game-changing|unlock(?:ing)? (?:the|your)|unleash|elevate your|seamless(?:ly)?|robust|cutting-edge|state-of-the-art|revolutioni[sz]e|supercharge|empower(?:ing|s)?|leverag(?:e|es|ing)|utili[sz]e|best-in-class|world-class|next-level|take .{1,20} to the next level)\b/gi, "worn-out wording; say what it actually does"],
+  [/\b(?:not (?:just|only|merely)|isn(?:'|’)t (?:just|only)|more than just)\b[^.!?\n]{1,80}?(?:\bbut\b|[—–;,] ?(?:it|they|this|we)(?:'|’)?(?:s|re)?\b)/gi, "\"not just X, but Y\" pattern; state Y"],
+  [/\b(?:very|really|quite|basically|actually|simply|truly) (?=\w)/gi, "usually cuttable"],
+  [/\bwhether you(?:'|’)re an? [^.\n]{3,60} or an? /gi, "\"whether you're X or Y\" pattern; pick the reader"],
+  [/\bplay(?:s|ing)? an? (?:key|vital|crucial|pivotal|important) role\b/gi, "say what it does"],
+];
+
+const ABBREV = /\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|e\.g|i\.e|No|Inc|Ltd|approx|Fig)\.$/;
+
+/** Blank out what isn't prose (code, URLs, tables, front matter), keeping line numbers. */
+export function proseLines(source: string): string[] {
+  let fence = false;
+  const lines = source.replace(/^---\n[\s\S]*?\n---(?=\n|$)/, (m) => m.replace(/[^\n]/g, "")).split("\n");
+  return lines.map((l) => {
+    if (/^\s*(```|~~~)/.test(l)) { fence = !fence; return ""; }
+    if (fence || /^\s*\|.*\|\s*$/.test(l) || /^\s*<!--.*-->\s*$/.test(l)) return "";
+    return l
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/https?:\/\/\S+/g, "")
+      .replace(/`[^`]*`/g, "code")
+      .replace(/(\*\*|__)/g, "");
+  });
+}
+
+export interface Sentence { line: number; text: string; words: number }
+
+export function sentences(source: string): Sentence[] {
+  const out: Sentence[] = [];
+  let buf = "", start = 0;
+  const flush = () => {
+    const parts = buf.split(/(?<=[.!?]["'”’)]?)\s+(?=["'“‘(]?[A-Z0-9])/);
+    let acc = "";
+    for (const p of parts) {
+      acc = acc ? `${acc} ${p}` : p;
+      if (ABBREV.test(acc)) continue;
+      push(acc); acc = "";
+    }
+    if (acc) push(acc);
+    buf = "";
+  };
+  const push = (t: string) => {
+    const text = t.trim();
+    const words = countWords(text);
+    if (words) out.push({ line: start, text, words });
+  };
+  proseLines(source).forEach((raw, i) => {
+    const heading = /^\s*#{1,6}\s/.test(raw);
+    const item = /^\s*(?:[-*+]|\d+[.)])\s+/.test(raw);
+    if (!raw.trim() || heading || item) flush();
+    if (!raw.trim() || heading) return;
+    if (!buf) start = i + 1;
+    buf += (buf ? " " : "") + raw.replace(/^\s*(?:[-*+]|\d+[.)]|>)\s+/, "").trim();
+  });
+  flush();
+  return out;
+}
+
+export const countWords = (s: string) => (s.match(/[\p{L}\p{N}]+(?:['’.,-][\p{L}\p{N}]+)*/gu) ?? []).length;
+
+function syllables(word: string): number {
+  const w = word.toLowerCase().replace(/[^a-z]/g, "");
+  if (w.length <= 3) return w ? 1 : 0;
+  const groups = w.replace(/(?:[^laeiouy]es|ed|[^laeiouy]e)$/, "").replace(/^y/, "").match(/[aeiouy]{1,2}/g);
+  return Math.max(1, groups?.length ?? 1);
+}
+
+/** Numbers as written, normalised so "1,200", "$1,200" and "1200" match. List markers and [1] citations are ignored. */
+export function numbersIn(text: string): { raw: string; value: string }[] {
+  const cleaned = text
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/\[\d+(?:\s*[,–-]\s*\d+)*\]/g, (m) => " ".repeat(m.length))
+    .replace(/^\s*\d+[.)]\s/gm, " ");
+  return [...cleaned.matchAll(/(?<![\w.])(?:[$€£¥]\s?)?\d+(?:,\d{3})*(?:\.\d+)?\s?%?/g)].map((m) => ({
+    raw: m[0].trim(),
+    value: normaliseNumber(m[0]),
+  }));
+}
+
+export function normaliseNumber(raw: string): string {
+  const n = Number(raw.replace(/[^\d.]/g, ""));
+  return Number.isFinite(n) ? String(n) : raw.trim();
+}
+
+/** Numbers and quotations in `draft` that appear nowhere in `source`: the usual shape of an invented fact. */
+export function unsupported(draft: string, source: string): { numbers: Finding[]; quotes: Finding[] } {
+  const known = new Set(numbersIn(source).map((n) => n.value));
+  // "4 in 10" style small counts are too noisy to report below 10 unless they carry a unit.
+  const numbers: Finding[] = [];
+  const quotes: Finding[] = [];
+  const flat = squash(source);
+  proseWithTables(draft).forEach((l, i) => {
+    for (const n of numbersIn(l)) {
+      const bare = /^\d$/.test(n.raw);
+      if (!bare && !known.has(n.value)) numbers.push({ line: i + 1, text: n.raw });
+    }
+    for (const [, q] of l.matchAll(/["“]([^"”]{12,})["”]/g)) {
+      if (!flat.includes(squash(q))) quotes.push({ line: i + 1, text: q });
+    }
+  });
+  return { numbers, quotes };
+}
+
+const proseWithTables = (s: string) => {
+  let fence = false;
+  return s.split("\n").map((l) => {
+    if (/^\s*(```|~~~)/.test(l)) { fence = !fence; return ""; }
+    return fence ? "" : l;
+  });
+};
+
+/** Lowercase, straight quotes, single spaces, no edge punctuation: for "is this quote in that text". */
+export const squash = (s: string) =>
+  s.toLowerCase().replace(/[“”«»]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, "-").replace(/[\s\u00a0]+/g, " ").replace(/^[\s."',;:]+|[\s."',;:]+$/g, "");
+
+export interface TextReport {
+  words: number; sentences: number; averageSentence: number; readingEase: number;
+  findings: string[];
+}
+
+const some = <T,>(items: T[], show: (t: T) => string, max = 8) =>
+  items.slice(0, max).map(show).join("; ") + (items.length > max ? `; and ${items.length - max} more` : "");
+const clip = (s: string, n = 70) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+export function checkText(source: string, opts: { maxWords?: number; minWords?: number; evidence?: string } = {}): TextReport {
+  const lines = proseLines(source);
+  const sents = sentences(source);
+  const words = countWords(lines.join("\n"));
+  const inSentences = sents.reduce((n, s) => n + s.words, 0);
+  const avg = sents.length ? inSentences / sents.length : 0;
+  const allWords = sents.flatMap((s) => s.text.match(/[A-Za-z'’]+/g) ?? []);
+  const syl = allWords.reduce((n, w) => n + syllables(w), 0);
+  const ease = allWords.length ? 206.835 - 1.015 * avg - 84.6 * (syl / allWords.length) : 0;
+  const findings: string[] = [];
+
+  if (opts.maxWords && words > opts.maxWords) findings.push(`Too long: ${words} words, limit ${opts.maxWords}. Cut ${words - opts.maxWords}.`);
+  if (opts.minWords && words < opts.minWords) findings.push(`Too short: ${words} words, minimum ${opts.minWords}.`);
+
+  const long = sents.filter((s) => s.words > 30);
+  if (long.length) findings.push(`Sentences over 30 words (${long.length}): ${some(long, (s) => `line ${s.line} (${s.words}) "${clip(s.text)}"`, 5)}`);
+
+  if (sents.length >= 8) {
+    const variance = sents.reduce((n, s) => n + (s.words - avg) ** 2, 0) / sents.length;
+    if (Math.sqrt(variance) < 4) findings.push(`Every sentence is about the same length (average ${avg.toFixed(0)} words). Vary the rhythm.`);
+  }
+
+  const filler: string[] = [];
+  lines.forEach((l, i) => {
+    for (const [re, why] of FILLER) for (const m of l.matchAll(re)) filler.push(`line ${i + 1} "${clip(m[0].trim(), 50)}" (${why})`);
+  });
+  if (filler.length) findings.push(`Stock phrases (${filler.length}): ${some(filler, String, 12)}`);
+
+  const dashes = (lines.join("\n").match(/—| – /g) ?? []).length;
+  if (dashes >= 3 && dashes / Math.max(words, 1) > 1 / 150) findings.push(`${dashes} dashes used as punctuation in ${words} words. Use full stops or commas for most.`);
+
+  const runs: string[] = [];
+  for (let i = 2; i < sents.length; i++) {
+    const first = (s: Sentence) => s.text.match(/[A-Za-z'’]+/)?.[0].toLowerCase();
+    if (first(sents[i]) && first(sents[i]) === first(sents[i - 1]) && first(sents[i]) === first(sents[i - 2])) runs.push(`line ${sents[i - 2].line} ("${first(sents[i])}…")`);
+  }
+  if (runs.length) findings.push(`Three sentences in a row start with the same word: ${some(runs, String, 5)}`);
+
+  const seen = new Map<string, number>();
+  for (const s of sents) {
+    const w = s.text.toLowerCase().match(/[a-z'’]+/g) ?? [];
+    for (let i = 0; i + 5 <= w.length; i++) { const k = w.slice(i, i + 5).join(" "); seen.set(k, (seen.get(k) ?? 0) + 1); }
+  }
+  const repeats = [...seen].filter(([, n]) => n >= 3);
+  if (repeats.length) findings.push(`Repeated wording: ${some(repeats, ([k, n]) => `"${k}" ×${n}`, 4)}`);
+
+  const levels = source.split("\n").map((l, i) => ({ n: /^(#{1,6})\s/.exec(l)?.[1].length ?? 0, line: i + 1 })).filter((h) => h.n);
+  const skipped = levels.filter((h, i) => i > 0 && h.n > levels[i - 1].n + 1);
+  if (skipped.length) findings.push(`Heading levels skipped at line ${skipped.map((h) => h.line).join(", ")}`);
+
+  const left = source.split("\n").flatMap((l, i) => [...l.matchAll(/lorem ipsum|\bTODO\b|\bTBD\b|\bXX+\b|\[(?!\d|x\]| \])[^\]\n]{3,80}\](?!\()/gi)].map((m) => `line ${i + 1} "${clip(m[0], 50)}"`));
+  if (left.length) findings.push(`Unfinished or placeholder text (tell the user about any you leave in): ${some(left, String, 8)}`);
+
+  if (opts.evidence !== undefined) {
+    const u = unsupported(source, opts.evidence);
+    if (u.numbers.length) findings.push(`Numbers that are not in the source material (invented, miscopied, or calculated: check each): ${some(u.numbers, (f) => `line ${f.line} ${f.text}`, 15)}`);
+    if (u.quotes.length) findings.push(`Quotations that are not in the source material word for word: ${some(u.quotes, (f) => `line ${f.line} "${clip(f.text)}"`, 6)}`);
+  }
+  return { words, sentences: sents.length, averageSentence: avg, readingEase: ease, findings };
+}
+
+export function formatTextReport(r: TextReport): string {
+  const ease = r.readingEase >= 60 ? "plain" : r.readingEase >= 40 ? "fairly demanding" : "hard going";
+  return [
+    `${r.words} words, ${r.sentences} sentences, average ${r.averageSentence.toFixed(1)} words per sentence. Reading ease ${r.readingEase.toFixed(0)}/100 (${ease}; estimate, English only).`,
+    r.findings.length ? `\nTo look at:\n${r.findings.map((f) => `- ${f}`).join("\n")}` : "\nNothing flagged. This doesn't mean the draft is good, only that it has none of the common mechanical faults.",
+  ].join("\n");
+}

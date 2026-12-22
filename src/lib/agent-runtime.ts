@@ -6,6 +6,7 @@ import { z } from "zod";
 import { getSkill, readSkillFile, type ParsedSkill } from "./skills";
 import type { RunEventType, RunStatus } from "./types";
 import { textToolCallRepair } from "./text-tool-calls";
+import { withoutImages } from "./mcp-tools";
 import { findUnbackedClaim, type ToolOutcome } from "./claims";
 
 export function buildSystemPrompt(systemPrompt: string, skills: Pick<ParsedSkill, "name" | "description">[]): string {
@@ -111,7 +112,7 @@ function logStep(logger: RunLogger, step: StepResult<ToolSet>) {
         logger.event("tool-call", { toolCallId: part.toolCallId, toolName: part.toolName, input: part.input });
         break;
       case "tool-result":
-        logger.event("tool-result", { toolCallId: part.toolCallId, toolName: part.toolName, output: part.output });
+        logger.event("tool-result", { toolCallId: part.toolCallId, toolName: part.toolName, output: withoutImages(part.output) });
         break;
       case "tool-error":
         logger.event("tool-error", { toolCallId: part.toolCallId, toolName: part.toolName, error: String(part.error) });

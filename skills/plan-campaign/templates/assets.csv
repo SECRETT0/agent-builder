@@ -1,0 +1,5 @@
+id,channel,field,text,url,audience,message
+gs-h1,google-search,headline,Boiler Repair in Leeds,https://example.com/repair?utm_source=google&utm_medium=cpc&utm_campaign=winter-repair,no heating today,problem
+gs-d1,google-search,description,"No heating? Tell us the model and get a fixed price before anyone comes out.",https://example.com/repair?utm_source=google&utm_medium=cpc&utm_campaign=winter-repair,no heating today,problem
+meta-1,meta,primary,"Your boiler makes that noise for a reason. Send us a recording.",https://example.com/noise?utm_source=meta&utm_medium=paid-social&utm_campaign=winter-repair,homeowners,curiosity
+em1-subject,email,subject,Your boiler before the cold,,past customers,prevention

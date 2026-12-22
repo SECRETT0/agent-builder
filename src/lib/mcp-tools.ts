@@ -1,6 +1,6 @@
 import { dynamicTool, jsonSchema, type ToolSet } from "ai";
 import { effectiveSetting, toolKey } from "./tool-policy";
-import type { Connection, ToolSetting } from "./types";
+import type { Connection, ProviderId, ToolSetting } from "./types";
 
 export { toolKey };
 
@@ -15,11 +15,29 @@ export function exposedToolName(connectionName: string, toolName: string) {
   return `${prefix}__${toolName}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
 }
 
+/**
+ * Providers whose AI SDK adapter passes images in tool results to the model as images. The
+ * others turn them into base64 text, which would flood the context, so they get a note instead.
+ * Whether the chosen model can see is up to the model.
+ */
+export const IMAGE_RESULT_PROVIDERS = new Set<ProviderId>(["anthropic", "openai", "google", "xai"]);
+
+type Part = { type?: string; text?: string; data?: string; mimeType?: string };
+const isImage = (p: unknown): p is Part & { data: string } => (p as Part)?.type === "image" && typeof (p as Part).data === "string";
+const hasImage = (content: unknown): content is Part[] => Array.isArray(content) && content.some(isImage);
+
+/** Image results without the image data, for logs and for models that can't take them. */
+export function withoutImages(content: unknown, note = "image not stored"): unknown {
+  if (!hasImage(content)) return content;
+  return content.map((p) => (isImage(p) ? { type: "text", text: `[${note}: ${p.mimeType ?? "image"}, ${Math.round((p.data.length * 3) / 4 / 1000)} KB]` } : p));
+}
+
 type McpResult = { isError?: boolean; content?: unknown[]; structuredContent?: unknown; toolResult?: unknown };
 
 export function buildMcpTools(
   attached: { connection: Connection; client: ToolCaller }[],
   settings: Record<string, ToolSetting>,
+  opts: { images?: boolean } = {},
 ): { tools: ToolSet; approvalRequired: string[] } {
   const tools: ToolSet = {};
   const approvalRequired: string[] = [];
@@ -41,8 +59,21 @@ export function buildMcpTools(
               : JSON.stringify(content);
             throw new Error(text || `MCP tool ${info.name} returned an error`);
           }
-          return content;
+          return opts.images ? content : withoutImages(content, "image left out: this model provider can't receive images from tools");
         },
+        toModelOutput: ({ output }) =>
+          hasImage(output)
+            ? {
+                type: "content",
+                value: output.map((p) =>
+                  isImage(p)
+                    ? { type: "file" as const, mediaType: p.mimeType ?? "image/png", data: { type: "data" as const, data: p.data } }
+                    : { type: "text" as const, text: p.text ?? JSON.stringify(p) },
+                ),
+              }
+            : typeof output === "string"
+              ? { type: "text", value: output }
+              : { type: "json", value: (output ?? null) as never },
       });
       if (setting.requireApproval) approvalRequired.push(name);
     }

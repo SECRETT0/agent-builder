@@ -1,0 +1,338 @@
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+import type { Root } from "./root";
+
+/**
+ * Opens a page the agent built in the user's own Chrome or Edge (headless) and measures it.
+ * The browser itself never touches the network: every request is answered here, from the
+ * site's folder or, if allowed, from Google Fonts. Everything else is blocked and reported.
+ */
+export interface PageOptions { allowNetwork: boolean }
+
+const ORIGIN = "http://site.invalid";
+const FONT_HOSTS = new Set(["fonts.googleapis.com", "fonts.gstatic.com"]);
+const TYPES: Record<string, string> = { ".html": "text/html", ".htm": "text/html", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".avif": "image/avif", ".gif": "image/gif", ".ico": "image/x-icon", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".txt": "text/plain", ".mp4": "video/mp4", ".webmanifest": "application/manifest+json" };
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+
+let axeSource: string | undefined;
+const axe = () => (axeSource ??= fs.readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8"));
+
+async function launch(): Promise<Browser> {
+  // Chrome's own sandbox can't run as root (containers); everywhere else keep it on.
+  const common = { headless: true, chromiumSandbox: process.getuid?.() !== 0, args: ["--host-resolver-rules=MAP * ~NOTFOUND", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] };
+  const custom = process.env.WORKBENCH_BROWSER;
+  const tries = custom ? [{ executablePath: custom }] : [{ channel: "chrome" }, { channel: "msedge" }, { channel: "chromium" }, ...["/usr/bin/chromium", "/usr/bin/chromium-browser", "/snap/bin/chromium", "/usr/bin/google-chrome"].filter((p) => fs.existsSync(p)).map((executablePath) => ({ executablePath }))];
+  let last = "";
+  for (const t of tries) {
+    try { return await chromium.launch({ ...common, ...t }); } catch (e) { last = (e as Error).message.split("\n")[0]; }
+  }
+  throw new Error(`Couldn't start a browser. Install Google Chrome, Edge or Chromium, or set WORKBENCH_BROWSER to its full path. (${last})`);
+}
+
+interface Traffic { missing: Set<string>; blocked: Set<string>; errors: Set<string>; heavy: string[]; bytes: number }
+
+async function open(browser: Browser, root: Root, file: string, o: PageOptions, ctx: Parameters<Browser["newContext"]>[0]): Promise<{ context: BrowserContext; page: Page; traffic: Traffic }> {
+  const siteDir = path.dirname(file);
+  const traffic: Traffic = { missing: new Set(), blocked: new Set(), errors: new Set(), heavy: [], bytes: 0 };
+  const context = await browser.newContext({ userAgent: UA, serviceWorkers: "block", acceptDownloads: false, ...ctx });
+  await context.routeWebSocket(/.*/, (ws) => { traffic.blocked.add(ws.url()); void ws.close(); });
+  await context.route("**/*", async (route) => {
+    const u = new URL(route.request().url());
+    if (u.origin === ORIGIN) {
+      const f = resolveLocal(root, siteDir, u.pathname);
+      if (!f) { if (u.pathname !== "/favicon.ico") traffic.missing.add(decodeURIComponent(u.pathname.slice(1))); return route.fulfill({ status: 404, body: "" }); }
+      const body = fs.readFileSync(f);
+      traffic.bytes += body.length;
+      if (body.length > 500_000) traffic.heavy.push(`${path.basename(f)} (${Math.round(body.length / 1000)} KB)`);
+      return route.fulfill({ status: 200, body, contentType: TYPES[path.extname(f).toLowerCase()] ?? "application/octet-stream", headers: { "access-control-allow-origin": "*" } });
+    }
+    if (o.allowNetwork && u.protocol === "https:" && FONT_HOSTS.has(u.hostname) && route.request().method() === "GET") {
+      try {
+        const r = await fetch(u, { headers: { "user-agent": UA }, redirect: "error", signal: AbortSignal.timeout(10_000) });
+        if (!r.ok) throw new Error(String(r.status));
+        return await route.fulfill({ status: 200, body: Buffer.from(await r.arrayBuffer()), contentType: r.headers.get("content-type") ?? "text/css", headers: { "access-control-allow-origin": "*" } });
+      } catch { /* fall through: treated as blocked */ }
+    }
+    traffic.blocked.add(`${u.origin}${u.pathname}`.slice(0, 120));
+    return route.abort();
+  });
+  // tsx/esbuild wraps named functions in a __name() helper that doesn't exist inside the page.
+  await context.addInitScript("globalThis.__name = (f) => f");
+  const page = await context.newPage();
+  page.on("pageerror", (e) => traffic.errors.add(e.message.split("\n")[0]));
+  page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) traffic.errors.add(m.text().split("\n")[0].slice(0, 200)); });
+  page.on("dialog", (d) => void d.dismiss().catch(() => {}));
+  await page.goto(`${ORIGIN}/${encodeURIComponent(path.basename(file))}`, { waitUntil: "load", timeout: 20_000 });
+  await settle(page);
+  return { context, page, traffic };
+}
+
+function resolveLocal(root: Root, siteDir: string, pathname: string): string | null {
+  try {
+    let p = path.join(siteDir, decodeURIComponent(pathname));
+    if (fs.existsSync(p) && fs.statSync(p).isDirectory()) p = path.join(p, "index.html");
+    if (/(^|[\\/])\./.test(path.relative(siteDir, p))) return null;
+    return root.existing(p);
+  } catch { return null; }
+}
+
+/** Scroll through once so scroll-triggered content shows, wait for fonts and motion, go back to the top. */
+async function settle(page: Page) {
+  await page.evaluate(async () => {
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    await Promise.race([document.fonts.ready, wait(5000)]);
+    const h = document.documentElement.scrollHeight;
+    for (let y = 0, n = 0; y < h && n < 40; y += innerHeight * 0.8, n++) { scrollTo({ top: y, behavior: "instant" }); await wait(40); }
+    await wait(500);
+    scrollTo({ top: 0, behavior: "instant" });
+    await wait(150);
+  });
+}
+
+const VIEWS = { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
+
+export interface PageReport { broken: string[]; improve: string[]; habits: string[]; facts: string[] }
+
+export async function checkPage(root: Root, given: string, o: PageOptions): Promise<PageReport> {
+  const file = root.existing(given);
+  if (!/\.html?$/i.test(file)) throw new Error("Give the path of an .html file");
+  const browser = await launch();
+  try {
+    const r: PageReport = { broken: [], improve: [], habits: [], facts: [] };
+    const d = await open(browser, root, file, o, { viewport: VIEWS.desktop });
+    const t = d.traffic;
+
+    if (t.missing.size) r.broken.push(`Files the page asks for that don't exist: ${[...t.missing].slice(0, 8).join(", ")}`);
+    if (t.errors.size) r.broken.push(`JavaScript errors: ${[...t.errors].slice(0, 4).join(" | ")}`);
+    if (t.blocked.size) {
+      const fonts = [...t.blocked].filter((b) => /fonts\.(googleapis|gstatic)/.test(b)), rest = [...t.blocked].filter((b) => !fonts.includes(b));
+      if (fonts.length) r.improve.push("Google Fonts couldn't load here, so this check used the fallback fonts. The page must look right with those too.");
+      if (rest.length) r.improve.push(`Loads things from other sites, which were blocked in this check: ${rest.slice(0, 5).join(", ")}. Put files in the site's folder instead.`);
+    }
+    if (t.heavy.length) r.improve.push(`Heavy files: ${t.heavy.join(", ")}. Aim under 500 KB each.`);
+
+    const doc = await d.page.evaluate(inspectDocument);
+    r.broken.push(...doc.broken); r.improve.push(...doc.improve); r.habits.push(...doc.habits); r.facts.push(...doc.facts);
+    for (const l of doc.links) {
+      const u = new URL(l, `${ORIGIN}/`);
+      if (u.origin === ORIGIN && u.pathname !== `/${encodeURIComponent(path.basename(file))}` && !resolveLocal(root, path.dirname(file), u.pathname)) r.broken.push(`Link to a page that doesn't exist: ${l}`);
+    }
+
+    const widths: number[] = [];
+    for (const width of [1280, 768, 390, 320]) {
+      await d.page.setViewportSize({ width, height: 800 });
+      await d.page.waitForTimeout(120);
+      const bad = await d.page.evaluate(findOverflow);
+      if (bad) { widths.push(width); if (widths.length === 1 || width === 320) r.broken.push(`At ${width}px wide the page scrolls sideways by ${bad.by}px. Caused by: ${bad.who.join(", ") || "unknown"}`); }
+    }
+    await d.context.close();
+
+    const hasDark = await usesDark(root, file);
+    const seen = new Map<string, string[]>();
+    const runs: [string, Parameters<Browser["newContext"]>[0]][] = [["desktop", { viewport: VIEWS.desktop, reducedMotion: "reduce" }], ["phone", { viewport: VIEWS.phone, isMobile: true, hasTouch: true, reducedMotion: "reduce" }]];
+    if (hasDark) runs.push(["dark mode", { viewport: VIEWS.desktop, colorScheme: "dark", reducedMotion: "reduce" }]);
+    for (const [label, ctx] of runs) {
+      const { page, context } = await open(browser, root, file, o, ctx);
+      if (label === "phone") {
+        const p = await page.evaluate(inspectPhone);
+        r.broken.push(...p.broken); r.improve.push(...p.improve); r.facts.push(...p.facts);
+      }
+      if (label === "desktop") {
+        const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && (a.effect?.getComputedTiming().activeDuration ?? 0) as number > 300).length);
+        if (moving) r.improve.push(`${moving} animation${moving > 1 ? "s keep" : " keeps"} running when the visitor asked for reduced motion`);
+      }
+      await page.evaluate(axe());
+      const found = await page.evaluate(async () => {
+        const a = (window as unknown as { axe: { run(c: Document, o: object): Promise<{ violations: { id: string; help: string; impact: string; nodes: { target: unknown[]; any: { data?: { contrastRatio?: number; expectedContrastRatio?: string; fgColor?: string; bgColor?: string } }[] }[] }[]; incomplete: { id: string; nodes: unknown[] }[] }> } }).axe;
+        const res = await a.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"], rules: { region: { enabled: false } } });
+        return {
+          v: res.violations.map((v) => ({ id: v.id, help: v.help, impact: v.impact, n: v.nodes.length, where: v.nodes.slice(0, 3).map((x) => { const c = x.any?.[0]?.data; return `${x.target.join(" ")}${v.id === "color-contrast" && c?.contrastRatio ? ` (${c.fgColor} on ${c.bgColor} is ${c.contrastRatio}:1, needs ${c.expectedContrastRatio})` : ""}`; }) })),
+          unsure: res.incomplete.filter((i) => i.id === "color-contrast").reduce((s, i) => s + i.nodes.length, 0),
+        };
+      });
+      for (const v of found.v) {
+        const line = `${v.help} (${v.n}×): ${v.where.join("; ")}`;
+        seen.set(line, [...(seen.get(line) ?? []), label]);
+      }
+      if (found.unsure && label === "desktop") r.facts.push(`${found.unsure} text elements sit on an image or gradient, so contrast couldn't be measured. Judge those from the screenshots.`);
+      await context.close();
+    }
+    const minor = /landmark|Page should contain a level-one|unique/i;
+    for (const [line, where] of seen) (minor.test(line) ? r.improve : r.broken).push(`${line}${where.length < runs.length ? ` [${where.join(", ")} only]` : ""}`);
+    r.facts.push(`${Math.round(t.bytes / 1000)} KB of files${hasDark ? ", has a dark mode" : ""}`);
+    return r;
+  } finally {
+    await browser.close();
+  }
+}
+
+async function usesDark(root: Root, file: string): Promise<boolean> {
+  const html = fs.readFileSync(file, "utf8");
+  const css = [...html.matchAll(/<link[^>]+href=["']([^"':]+\.css)["']/gi)].map((m) => resolveLocal(root, path.dirname(file), `/${m[1].replace(/^\.?\//, "")}`)).filter((f) => f !== null).map((f) => fs.readFileSync(f, "utf8"));
+  return [html, ...css].some((s) => /prefers-color-scheme:\s*dark/.test(s));
+}
+
+export function formatPageReport(given: string, r: PageReport): string {
+  const block = (title: string, items: string[]) => (items.length ? `\n${title}\n${items.map((i) => `- ${i}`).join("\n")}\n` : "");
+  return [
+    `Checked ${given} at 320, 390, 768 and 1280 pixels wide.`,
+    block("MUST FIX", r.broken),
+    block("SHOULD FIX", r.improve),
+    block("COMMON HABITS OF GENERATED SITES (change each one, or have a reason from the brief)", r.habits),
+    block("Facts", r.facts),
+    r.broken.length + r.improve.length === 0 ? "\nNo mechanical faults. That doesn't make it good: look at the screenshots and judge it." : "",
+  ].join("");
+}
+
+export interface Shot { label: string; jpeg: Buffer }
+
+/** Up to three consecutive slices of the page, so text stays legible to the model. */
+export async function viewPage(root: Root, given: string, size: "phone" | "desktop", from: number, o: PageOptions): Promise<{ note: string; shots: Shot[] }> {
+  const file = root.existing(given);
+  const browser = await launch();
+  try {
+    const { page } = await open(browser, root, file, o, size === "phone" ? { viewport: VIEWS.phone, isMobile: true, hasTouch: true } : { viewport: VIEWS.desktop });
+    const total = await page.evaluate(() => document.documentElement.scrollHeight);
+    const { width, height } = VIEWS[size];
+    const slice = size === "phone" ? 1500 : 1400;
+    const start = Math.min(Math.max(0, from), Math.max(0, total - 1));
+    const shots: Shot[] = [];
+    let y = start;
+    if (y === 0) { shots.push({ label: `first screen, 0 to ${height}px`, jpeg: await page.screenshot({ type: "jpeg", quality: 72 }) }); y = height; }
+    while (y < total && shots.length < 3) {
+      const h = Math.min(slice, total - y);
+      shots.push({ label: `${y} to ${y + h}px`, jpeg: await page.screenshot({ type: "jpeg", quality: 72, fullPage: true, clip: { x: 0, y, width, height: h } }) });
+      y += h;
+    }
+    return { note: `${size} view (${width}px wide). The page is ${total}px tall. ${y < total ? `Call again with from=${y} to see the rest.` : "This is the end of the page."}`, shots };
+  } finally {
+    await browser.close();
+  }
+}
+
+// ---------- runs inside the page; must not refer to anything outside its own body ----------
+
+function findOverflow() {
+  const by = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+  if (by <= 1) return null;
+  const limit = document.documentElement.clientWidth + 1;
+  const name = (e: Element) => `${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ""}${typeof e.className === "string" && e.className ? `.${e.className.trim().split(/\s+/)[0]}` : ""}`;
+  const clipped = (e: Element) => { for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflowX !== "visible") return true; return false; };
+  const wide = [...document.body.querySelectorAll("*")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > limit && !clipped(e); });
+  // The outermost wide element is the one whose rule needs changing.
+  const outer = wide.filter((e) => !e.parentElement || !wide.includes(e.parentElement));
+  return { by, who: [...new Set(outer.map(name))].slice(0, 4) };
+}
+
+function inspectPhone() {
+  const broken: string[] = [], improve: string[] = [], facts: string[] = [];
+  const text = [...document.querySelectorAll("p, li, dd, td")].filter((e) => (e.textContent ?? "").trim().length > 80 && e.getClientRects().length);
+  const small = text.filter((e) => parseFloat(getComputedStyle(e).fontSize) < 15.5);
+  if (small.length) improve.push(`${small.length} running-text block${small.length > 1 ? "s are" : " is"} under 16px on a phone (smallest ${Math.min(...small.map((e) => parseFloat(getComputedStyle(e).fontSize)))}px)`);
+  const h1 = document.querySelector("h1");
+  if (h1) { const r = h1.getBoundingClientRect(); if (r.height > innerHeight * 0.55) improve.push(`The main heading fills ${Math.round((r.height / innerHeight) * 100)}% of a phone screen. Make it smaller there`); }
+  const act = [...document.querySelectorAll("main a, main button, header a, header button, body a, body button")].find((e) => { const s = getComputedStyle(e); const r = e.getBoundingClientRect(); return r.width > 60 && r.height >= 32 && (s.backgroundColor !== "rgba(0, 0, 0, 0)" || parseFloat(s.borderTopWidth) > 0) && r.bottom <= innerHeight; });
+  facts.push(act ? `First button on a phone's first screen: "${(act.textContent ?? "").trim().slice(0, 40)}"` : "No button-like link on a phone's first screen");
+  const fixed = [...document.querySelectorAll("body *")].filter((e) => { const p = getComputedStyle(e).position; return (p === "fixed" || p === "sticky") && e.getBoundingClientRect().height > innerHeight * 0.25 && e.getBoundingClientRect().width > innerWidth * 0.5 && getComputedStyle(e).visibility !== "hidden" && getComputedStyle(e).pointerEvents !== "none"; });
+  if (fixed.length) improve.push("Something fixed or sticky covers over a quarter of a phone screen");
+  return { broken, improve, facts };
+}
+
+function inspectDocument() {
+  const broken: string[] = [], improve: string[] = [], habits: string[] = [], facts: string[] = [];
+  const all = [...document.body.querySelectorAll<HTMLElement>("*")].filter((e) => !["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"].includes(e.tagName) && !e.closest("svg"));
+  const shown = all.filter((e) => e.getClientRects().length > 0);
+  const own = (e: Element) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent ?? "").join("").trim();
+  const textual = shown.filter((e) => own(e));
+  const cs = (e: Element) => getComputedStyle(e);
+  const clip = (s: string) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > 50 ? `${t.slice(0, 49)}…` : t; };
+  const list = (a: string[], n = 5) => a.slice(0, n).map((s) => `"${clip(s)}"`).join(", ") + (a.length > n ? ` and ${a.length - n} more` : "");
+
+  // Head
+  if (!document.title.trim()) broken.push("No <title>");
+  if (!document.querySelector('meta[name="viewport"]')) broken.push('No viewport meta tag, so phones show a shrunken desktop page');
+  if (!document.querySelector('meta[name="description"]')?.getAttribute("content")?.trim()) improve.push("No meta description (the text search results show)");
+  if (!document.querySelector('link[rel~="icon"]')) improve.push('No favicon. An inline SVG works: <link rel="icon" href="data:image/svg+xml,...">');
+
+  // Things that never appeared
+  const hidden = textual.filter((e) => { for (let p: Element | null = e; p; p = p.parentElement) if (parseFloat(cs(p).opacity) < 0.05) return true; return false; });
+  if (hidden.length) broken.push(`Text still invisible (opacity 0) after scrolling the whole page: ${list(hidden.map(own))}`);
+  const cut = textual.filter((e) => { const s = cs(e); return (s.overflowX === "hidden" || s.overflowX === "clip") && s.textOverflow !== "ellipsis" && e.scrollWidth > e.clientWidth + 2 && e.clientWidth > 20; });
+  if (cut.length) broken.push(`Text cut off by its box: ${list(cut.map(own))}`);
+
+  // Links and buttons
+  const links = [...document.querySelectorAll<HTMLAnchorElement>("a")];
+  const dead = links.filter((a) => { const h = a.getAttribute("href"); return h === null || h === "" || h === "#" || /^javascript:/i.test(h); });
+  if (dead.length) broken.push(`Links that go nowhere: ${list(dead.map((a) => a.textContent || a.getAttribute("aria-label") || "(no text)"))}`);
+  const lost = links.filter((a) => { const h = a.getAttribute("href") ?? ""; if (!/^#./.test(h)) return false; try { return !document.getElementById(decodeURIComponent(h.slice(1))) && h !== "#top"; } catch { return true; } });
+  if (lost.length) broken.push(`Links to a section that isn't on the page: ${[...new Set(lost.map((a) => a.getAttribute("href")))].slice(0, 6).join(", ")}`);
+  const rooted = links.filter((a) => /^\/(?!\/)/.test(a.getAttribute("href") ?? ""));
+  if (rooted.length) improve.push(`Links that start with "/" break when the file is opened from disk: ${[...new Set(rooted.map((a) => a.getAttribute("href")))].slice(0, 4).join(", ")}`);
+  const vague = [...document.querySelectorAll("a, button")].filter((e) => /^(?:learn more|read more|click here|get started|explore|discover more|submit|find out more|here|more)\W*$/i.test((e.textContent ?? "").trim()));
+  if (vague.length) improve.push(`Labels that don't say what happens: ${list(vague.map((e) => e.textContent ?? ""))}`);
+
+  // Images
+  const imgs = [...document.images];
+  const gone = imgs.filter((i) => i.complete && !i.naturalWidth && i.getAttribute("src"));
+  if (gone.length) broken.push(`Images that don't load: ${gone.slice(0, 5).map((i) => i.getAttribute("src")?.slice(0, 60)).join(", ")}`);
+  const shifty = imgs.filter((i) => i.naturalWidth && !(i.getAttribute("width") && i.getAttribute("height")) && cs(i).aspectRatio === "auto");
+  if (shifty.length) improve.push(`${shifty.length} image${shifty.length > 1 ? "s have" : " has"} no width and height attributes, so the page jumps while loading`);
+  const blurry = imgs.filter((i) => i.naturalWidth && !/\.svg|svg\+xml/.test(i.currentSrc) && i.getBoundingClientRect().width > i.naturalWidth * 1.3);
+  if (blurry.length) improve.push(`Stretched, blurry images: ${blurry.slice(0, 4).map((i) => i.getAttribute("src")?.slice(0, 60)).join(", ")}`);
+
+  // Leftovers
+  const body = document.body.innerText;
+  const left = [...body.matchAll(/lorem ipsum|\bTODO\b|\[[A-Za-z][^\]\n]{2,60}\]|\b(?:your (?:company|tagline|name) here)\b|\(?555\)?[ -]\d{3}[ -]?\d{4}|\bexample\.com\b/gi)].map((m) => m[0]);
+  if (left.length) facts.push(`Placeholders the user must replace (list them when you hand over): ${list([...new Set(left)], 10)}`);
+
+  // Type
+  const paras = shown.filter((e) => e.tagName === "P" && (e.textContent ?? "").trim().length > 160);
+  const wide = paras.filter((e) => { const s = cs(e), lh = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2, lines = Math.round(e.getBoundingClientRect().height / lh); return lines >= 2 && (e.textContent ?? "").trim().length / lines > 85; });
+  if (wide.length) improve.push(`Lines of text over 85 characters long: ${list(wide.map((e) => e.textContent ?? ""), 3)}. Set max-width around 65ch`);
+  const tight = paras.filter((e) => { const s = cs(e); return parseFloat(s.lineHeight) / parseFloat(s.fontSize) < 1.35; });
+  if (tight.length) improve.push(`Running text with line height under 1.35: ${list(tight.map((e) => e.textContent ?? ""), 2)}`);
+  const sizes = new Map<number, number>(), fams = new Map<string, number>();
+  for (const e of textual) { const s = cs(e); const z = Math.round(parseFloat(s.fontSize) * 2) / 2; sizes.set(z, (sizes.get(z) ?? 0) + 1); const f = s.fontFamily.split(",")[0].replace(/["']/g, "").trim(); fams.set(f, (fams.get(f) ?? 0) + own(e).length); }
+  const zs = [...sizes.keys()].sort((a, b) => a - b);
+  facts.push(`Fonts: ${[...fams].sort((a, b) => b[1] - a[1]).map(([f]) => `${f}${/^(system-ui|sans-serif|serif|monospace|ui-|-apple)/.test(f) ? "" : document.fonts.check(`16px "${f}"`) && [...document.fonts].some((x) => x.family.replace(/["']/g, "") === f && x.status === "loaded") ? " (loaded)" : " (not a loaded web font; shows only if installed)"}`).join(", ")}. Text sizes: ${zs.join(", ")}px`);
+  if (zs.length > 9) improve.push(`${zs.length} different text sizes. Cut to 6 to 8 from one scale`);
+  if (fams.size > 3) improve.push(`${fams.size} font families. Two is usually enough`);
+  const h1s = shown.filter((e) => e.tagName === "H1"), h2s = shown.filter((e) => e.tagName === "H2");
+  if (h1s.length > 1) improve.push(`${h1s.length} h1 headings. Use one`);
+  if (h1s[0] && h2s.length) { const a = parseFloat(cs(h1s[0]).fontSize), b = Math.max(...h2s.map((e) => parseFloat(cs(e).fontSize))); if (a < b * 1.2) improve.push(`The main heading (${a}px) is hardly bigger than section headings (${b}px)`); }
+
+  // Habits that make sites look generated
+  const main = [...fams].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+  if (fams.size === 1 && /^(inter|roboto|system-ui|-apple-system|arial|helvetica|open sans|poppins|segoe ui|sans-serif)$/i.test(main)) habits.push(`Everything is set in ${main}, the default choice`);
+  if (textual.some((e) => { const s = cs(e); return s.backgroundClip === "text" || (s as unknown as Record<string, string>).webkitBackgroundClip === "text"; })) habits.push("Gradient-filled heading text");
+  const hue = (c: string) => { const m = c.match(/[\d.]+/g)?.map(Number); if (!m || m.length < 3) return null; const [r, g, b] = m.map((v) => v / 255), hi = Math.max(r, g, b), lo = Math.min(r, g, b), d = hi - lo; if (d < 0.15) return null; const h = hi === r ? ((g - b) / d) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4; return (h * 60 + 360) % 360; };
+  const purple = shown.filter((e) => { const g = cs(e).backgroundImage; if (!g.includes("gradient")) return false; const hs = (g.match(/rgba?\([^)]+\)/g) ?? []).map(hue).filter((h) => h !== null); return hs.length >= 2 && hs.some((h) => h > 225 && h < 320) && hs.every((h) => h > 190 && h < 345); });
+  if (purple.length) habits.push("Blue-to-purple gradient");
+  const bg = cs(document.body).backgroundColor.match(/[\d.]+/g)?.map(Number) ?? [];
+  const bgv = bg.length >= 3 && (bg[3] ?? 1) > 0 ? bg : [255, 255, 255];
+  const cream = bgv[0] > 235 && bgv[0] - bgv[2] >= 6 && bgv[0] - bgv[2] < 45 && bgv[1] >= bgv[2] && bgv[0] >= bgv[1];
+  const h1f = h1s[0] ? cs(h1s[0]).fontFamily : "";
+  const serif = /serif/i.test(h1f.replace(/sans-serif/gi, "")) || /playfair|fraunces|cormorant|instrument serif|dm serif|lora|georgia/i.test(h1f);
+  const warm = shown.some((e) => { const h = hue(cs(e).backgroundColor); return h !== null && h > 8 && h < 32 && e.getBoundingClientRect().width > 60; });
+  if (cream && serif) habits.push(`Cream background with a serif headline${warm ? " and a terracotta or orange accent" : ""}, currently the most common generated look`);
+  if (Math.max(...bgv.slice(0, 3)) < 30) habits.push("Near-black background. Does the setting call for dark?");
+  const emoji = textual.filter((e) => /^\p{Extended_Pictographic}/u.test(own(e)) && !/^[©®™\d]/.test(own(e)));
+  if (emoji.length) habits.push(`Emoji used as icons or bullets (${emoji.length}×)`);
+  const eyebrow = textual.filter((e) => { const s = cs(e), n = own(e); return n.length < 45 && parseFloat(s.fontSize) <= 15 && parseFloat(s.letterSpacing) > 0.4 && (s.textTransform === "uppercase" || (n === n.toUpperCase() && /[A-Z]{3}/.test(n))) && !e.closest("nav, footer, table, button, a, dl, form"); });
+  if (eyebrow.length >= 3) habits.push(`${eyebrow.length} small spaced-out capital labels: ${list(eyebrow.map(own), 4)}. Most say nothing the heading doesn't`);
+  const numbered = textual.filter((e) => /^0\d\W*$/.test(own(e)));
+  if (numbered.length >= 3) habits.push("Sections or cards numbered 01, 02, 03 without being a real sequence?");
+  const cards = shown.filter((p) => { const k = [...p.children].filter((c) => c.getClientRects().length); if (k.length < 3 || k.length > 6) return false; const r = k.map((c) => c.getBoundingClientRect()); return k.every((c) => c.tagName === k[0].tagName && c.querySelector("h2,h3,h4") && c.querySelector("p")) && r.filter((x) => Math.abs(x.top - r[0].top) < 4 && Math.abs(x.width - r[0].width) < 3).length >= 3; });
+  if (cards.length) habits.push(`${cards.length} row${cards.length > 1 ? "s" : ""} of identical cards (heading plus sentence, same width). Are those points really equal, and is a card the best shape for them?`);
+  const secs = [...document.querySelectorAll("main > section, body > section, main > div")].filter((e) => e.getClientRects().length);
+  const mid = secs.filter((s) => { const h = s.querySelector("h1,h2"); return h && cs(h).textAlign === "center"; });
+  if (secs.length >= 4 && mid.length / secs.length > 0.6) habits.push(`${mid.length} of ${secs.length} sections have centred headings`);
+  const accent = shown.filter((e) => { const s = cs(e); return parseFloat(s.borderLeftWidth) >= 3 && parseFloat(s.borderRightWidth) === 0 && parseFloat(s.borderTopLeftRadius) > 3 && e.tagName !== "BLOCKQUOTE"; });
+  if (accent.length >= 2) habits.push("Rounded boxes with a coloured left edge");
+
+  const local = [...new Set(links.map((a) => a.getAttribute("href") ?? "").filter((h) => h && !/^(#|[a-z][a-z0-9+.-]*:|\/\/)/i.test(h)))];
+  facts.push(`${body.split(/\s+/).filter(Boolean).length} words, ${secs.length || "no"} sections, ${imgs.length} images`);
+  return { broken, improve, habits, facts, links: local };
+}
