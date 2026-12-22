@@ -468,3 +468,21 @@ export function catalogConnection(entry: CatalogEntry, answers: CatalogAnswers =
     },
   };
 }
+
+/**
+ * A connection that runs one of this package's own servers (the site, text, data and campaign
+ * checks) exactly as the catalogue starts it: same command and arguments, apart from the folder
+ * it works in, and no extra environment. Its tool descriptions come from the code the person is
+ * already running, so a change after an update needs no review. Anything edited, and every
+ * server from elsewhere (bundled third-party ones included), is still reviewed.
+ */
+export function isOwnBundledServer(c: { transport: string; command?: string | null; args?: string[] | null; env?: Record<string, string> | null; url?: string | null }): boolean {
+  if (c.transport !== "stdio" || Object.keys(c.env ?? {}).length) return false;
+  return CONNECTOR_CATALOG.some((e) => {
+    const t = e.args ?? [];
+    if (e.transport !== "stdio" || e.command !== c.command || !t.some((a) => a.startsWith("${AGENT_BUILDER_PACKAGE}/"))) return false;
+    const a = c.args ?? [];
+    return a.length === t.length && t.every((tmpl, i) =>
+      tmpl.includes("{") ? !a[i].startsWith("-") && a[i].length > 0 && !/[\r\n]/.test(a[i]) : tmpl === a[i]);
+  });
+}

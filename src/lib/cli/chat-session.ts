@@ -1,6 +1,7 @@
 import { PROVIDERS, lighterModel } from "../providers";
+import { sep } from "node:path";
 import { wrapLanguageModel, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
-import type { FolderGrants } from "./folder-grant";
+import { pathsIn, type FolderGrants } from "./folder-grant";
 import { runAgent, type RunAgentOptions, type RunLogger } from "../agent-runtime";
 
 /**
@@ -192,19 +193,21 @@ function retryingModel(
 /** Plain words for a tool call, so people see what's happening rather than JSON. */
 export function describeToolCall(toolName: string, input: unknown): string {
   const i = (input ?? {}) as Record<string, unknown>;
+  const here = process.cwd();
+  const shown = (p: string) => (p.startsWith(here + sep) ? p.slice(here.length + 1) : p);
   const bare = toolName.includes("__") ? toolName.slice(toolName.indexOf("__") + 2) : toolName;
   if (toolName === "load_skill") return `Reading the ${String(i.name ?? "")} skill`;
   if (toolName === "read_skill_file") return `Reading ${String(i.path ?? "a skill file")}`;
   if (bare === "save_site") {
     const list = Array.isArray(i.files) ? i.files : Array.isArray((i.site as { files?: unknown })?.files) ? (i.site as { files: unknown[] }).files : null;
-    const files = list ? list.map((f) => (f as { path?: string }).path).filter(Boolean) : [];
+    const files = list ? list.map((f) => (f as { path?: string }).path).filter((p): p is string => Boolean(p)).map(shown) : [];
     return `Saving and checking the site${files.length ? ` (${files.join(", ")})` : ""}`;
   }
   if (bare === "check_page") return "Checking the page";
   if (bare === "view_page") return "Looking at the page";
   const words = bare.replace(/[_-]+/g, " ").trim();
   const target = ["path", "url", "query", "name", "title"].map((k) => i[k]).find((v) => typeof v === "string") as string | undefined;
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}${target ? `: ${brief(target, 60)}` : ""}`;
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}${target ? ` ${brief(shown(target), 100)}` : ""}`;
 }
 
 /** A line from a tool result worth showing right away, such as where to open a saved page. */
@@ -224,6 +227,10 @@ export function resultHighlight(output: unknown): string | null {
   return null;
 }
 
+const DECLINED = "The user declined this. Don't try to make the change another way (another tool, folder or file). Say what you would have done and ask the user what they want.";
+const announcedByGrants = new WeakMap<object, Set<string>>();
+const announcedFor = (g: object) => { let s = announcedByGrants.get(g); if (!s) announcedByGrants.set(g, (s = new Set())); return s; };
+
 export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: string, io: TerminalIO): Promise<TurnResult> {
   if (!d.resume) history.push({ role: "user", content: userText });
   let text = "";
@@ -236,6 +243,8 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
   const label = d.label ?? "";
   const shown = new Set<string>();
   if (label) io.write(label);
+  let declined = false;
+  const announced = d.grants ? announcedFor(d.grants) : new Set<string>();
   let atLabel = !!label; // only the label is on the current line
   for (let round = 0; round < MAX_APPROVAL_ROUNDS; round++) {
     let error: string | null = null;
@@ -405,22 +414,31 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
 
     const responses = [];
     for (const q of requests) {
-      const question = `${style.bold("Allow")} ${describeToolCall(q.toolName, q.input)} ${style.dim(`[${q.toolName}]`)} ${d.details ? brief(q.input, 4000) : approvalSummary(q.input)}?`;
+      const what = describeToolCall(q.toolName, q.input);
+      const extra = d.details ? ` ${brief(q.input, 4000)}` : pathsIn(q.input) ? "" : ` ${approvalSummary(q.input)}`;
+      const question = `${style.bold("Allow")} ${what}?${extra} ${style.dim(`[${q.toolName}]`)}`;
       let approved: boolean;
-      const already = d.grants?.allowed(q.toolName, q.input);
-      const folder = already ? null : d.grants?.offer(q.toolName, q.input);
-      if (already) {
+      let reason: string | undefined;
+      const already = declined ? null : d.grants?.allowed(q.toolName, q.input);
+      const folder = already || declined ? null : d.grants?.offer(q.toolName, q.input);
+      if (declined) {
+        // One "no" covers the rest of this answer: the agent shouldn't go on asking in other ways.
+        approved = false;
+        reason = DECLINED;
+        io.write(style.dim(`  · Not asked: ${what} (you said no in this answer)\n`));
+      } else if (already) {
         approved = true;
-        io.write(style.dim(`  · Allowed: ${describeToolCall(q.toolName, q.input)} (you allowed changes in ${already}/ for this chat)\n`));
+        if (!announced.has(already)) { announced.add(already); io.write(style.dim(`  · Allowed without asking from now on in ${already}/ (this chat only)\n`)); }
       } else if (folder && io.approve) {
         const a = await io.approve(question, folder);
         approved = a !== "no";
-        if (a === "folder") d.grants!.grant(q.toolName, q.input);
+        if (a === "folder") { d.grants!.grant(q.toolName, q.input); announced.add(folder); }
       } else {
         approved = await io.confirm(question);
       }
+      if (!approved && !declined) { declined = true; reason = DECLINED; }
       d.onDecision?.({ toolName: q.toolName, input: q.input, approved });
-      responses.push({ type: "tool-approval-response" as const, approvalId: q.approvalId, approved });
+      responses.push({ type: "tool-approval-response" as const, approvalId: q.approvalId, approved, ...(reason ? { reason } : {}) });
     }
     history.push({ role: "tool", content: responses });
     atLabel = false;
