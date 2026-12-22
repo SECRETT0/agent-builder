@@ -42,6 +42,11 @@ const { findConnector } = await import("../src/lib/connector-catalog");
 const { catalogWizard, saveCatalogConnection, searchCatalog, catalogNeeds } = await import("../src/lib/cli/wizard");
 const { authorizeConnection, SignInRequiredError } = await import("../src/lib/oauth");
 const { browserCommand } = await import("../src/lib/cli/open-url");
+const { setupWizard, checkKey } = await import("../src/lib/cli/setup");
+const { AGENT_TEMPLATES, findTemplate, templateStatus, createFromTemplate } = await import("../src/lib/agent-templates");
+const { runDoctor } = await import("../src/lib/doctor");
+const { SEED_AGENT_ID } = await import("../src/lib/seed");
+const { isSignedIn } = await import("../src/lib/oauth");
 
 installEgressGuard();
 const db = getDb();
@@ -129,12 +134,68 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 // ── Agents ────────────────────────────────────────────────────────────────────
 
-async function newAgent() {
-  const agent = await createAgentWizard(io, { db, providers: providerStatus(), localModels: localModels as never, skills: skillList() });
+/** A model that should work now: a configured cloud provider first, then an installed local model. */
+async function defaultModel() {
+  const status = providerStatus();
+  const cloud = status.find((p) => !p.local && p.configured);
+  if (cloud) return { provider: cloud.id, modelId: cloud.models[0], temperature: 0.3 };
+  const installed = await localModels("ollama");
+  if (installed.length) return { provider: "ollama" as const, modelId: installed[0], temperature: 0.3 };
+  return null;
+}
+
+async function makeFromTemplate(id: string) {
+  const t = findTemplate(id) ?? fail(`No ready-made agent "${id}". Choose from: ${AGENT_TEMPLATES.map((x) => x.id).join(", ")}`);
+  const model = (await defaultModel()) ?? fail(`Set up a model first: ${BIN} setup`);
+  const { agent, created } = createFromTemplate(db, t, model, skillList());
+  say(`\n${style.green("Created")} ${style.bold(agent.name)} ${style.dim(`(${agent.model.provider}:${agent.model.modelId}, skills: ${agent.skills.join(", ")})`)}`);
+  for (const c of created) await testAndTrust(c, true);
+  say(style.dim(`Try: "${t.tryIt}"`));
+  say(style.dim(`Change the model: ${BIN} edit "${agent.name}" --model provider:model`));
+  return agent;
+}
+
+async function newAgent(template?: string) {
+  if (template) return makeFromTemplate(template);
+  const skills = skillList();
+  const ready = AGENT_TEMPLATES.filter((t) => templateStatus(t, skills).available);
+  if (ready.length) {
+    say(`\n${style.bold("Start from a ready-made agent?")}`);
+    ready.forEach((t, i) => say(`  ${style.dim(`${i + 1}.`)} ${t.name} ${style.dim(`- ${t.description}`)}`));
+    say(`  ${style.dim(`${ready.length + 1}.`)} Build my own`);
+    for (;;) {
+      const a = (await io.ask(`Choose [${ready.length + 1}]: `)).trim();
+      const n = a === "" ? ready.length + 1 : Number(a);
+      if (Number.isInteger(n) && n >= 1 && n <= ready.length) return makeFromTemplate(ready[n - 1].id);
+      if (n === ready.length + 1) break;
+    }
+  }
+  const agent = await createAgentWizard(io, { db, providers: providerStatus(), localModels: localModels as never, skills });
   say(`\n${style.green("Created")} ${style.bold(agent.name)}.`);
   say(style.dim(`Chat: ${BIN} chat "${agent.name}"   Change it: ${BIN} edit "${agent.name}" --help`));
   return agent;
 }
+
+async function setup() {
+  say(`${style.bold("Welcome to Agent Builder.")} ${style.dim(`Your agents and keys are kept in ${ROOT}`)}`);
+  const picked = await setupWizard(io, {
+    fetch: (u, i) => fetch(u, i),
+    openUrl: openInBrowser,
+    ollamaModels: listOllamaModels,
+    saveKey: (k, v) => { upsertEnvFile(envFilePath(), { [k]: v }); process.env[k] = v; },
+  });
+  if (!picked) return null;
+  // The example agent defaults to Claude; move it to the model you just set up if it can't run.
+  const seedAgent = repo.getAgent(db, SEED_AGENT_ID);
+  const seedProvider = seedAgent && providerStatus().find((p) => p.id === seedAgent.model.provider);
+  if (seedAgent && seedProvider && !seedProvider.configured) repo.updateAgent(db, seedAgent.id, { ...seedAgent, model: { ...seedAgent.model, ...picked } });
+  say(`${style.green("Ready:")} ${picked.provider}:${picked.modelId}`);
+  const agent = await newAgent();
+  if (await io.confirm("Chat with it now?")) await chat(agent);
+  return agent;
+}
+
+const needsSetup = () => !providerStatus().some((p) => !p.local && p.configured) && !repo.listAgents(db).some((a) => a.model.provider === "ollama" || a.model.provider === "openai-compatible");
 
 function showAgent(a: ReturnType<typeof findAgent>) {
   say(`${style.bold(a.name)} ${style.dim(short(a.id))}`);
@@ -238,7 +299,7 @@ async function chat(agent: ReturnType<typeof findAgent>) {
 
 // ── Connections ───────────────────────────────────────────────────────────────
 
-async function testAndTrust(c: ReturnType<typeof findConnection>) {
+async function testAndTrust(c: ReturnType<typeof findConnection>, quiet = false) {
   if (isOffline(db)) {
     const v = agentOfflineViolations(db, { provider: "ollama", connectionIds: [c.id] }).filter((x) => x.includes(`"${c.name}"`));
     if (v.length) { say(style.yellow(`Offline mode won't run it: ${v.join(" ")}`)); return; }
@@ -249,6 +310,7 @@ async function testAndTrust(c: ReturnType<typeof findConnection>) {
     repo.recordConnectionTest(db, c.id, { tools });
     const t = trustTools(db, c.id, tools);
     say(`${style.green("works")}: ${plural(tools.length, "tool")}`);
+    if (quiet) return;
     for (const tool of tools) say(style.dim(`  ${tool.annotations?.readOnlyHint ? "  " : "! "}${tool.name}`));
     say(style.dim("  (! = asks before running unless you change it)"));
     if (t.changed.length || t.added.length) {
@@ -260,6 +322,13 @@ async function testAndTrust(c: ReturnType<typeof findConnection>) {
     if (e instanceof SignInRequiredError) { say(style.dim(`Sign in: ${BIN} signin "${c.name}"`)); return; }
     say(style.dim(`The connection is saved. Fix the server and run ${BIN} test "${c.name}", or remove it: ${BIN} disconnect "${c.name}"`));
   }
+}
+
+/** Is a program available, the way a server would be started (PATH, and PATHEXT on Windows)? */
+function onPath(command: string) {
+  if (path.isAbsolute(command)) return fs.existsSync(command);
+  const exts = process.platform === "win32" ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";") : [""];
+  return (process.env.PATH ?? "").split(path.delimiter).some((dir) => exts.some((e) => dir && fs.existsSync(path.join(dir, command + e))));
 }
 
 function openInBrowser(url: string) {
@@ -349,7 +418,8 @@ function help() {
 ${agents.length ? style.dim(`Your agents: ${agents.map((a) => a.name).join(", ")}`) : style.dim(`No agents yet. Start with: ${BIN} new`)}
 
 ${style.bold("Agents")}
-  new                                create an agent: model, skills, connections
+  setup                              pick a model and save its key (runs by itself the first time)
+  new [template]                     create an agent, or a ready-made one: ${AGENT_TEMPLATES.map((t) => t.id).join(", ")}
   chat <agent>                       chat (/save-test, /new, /exit inside)
   agents                             list agents
   show <agent>                       model, skills, connections and each tool's permission
@@ -392,7 +462,10 @@ ${style.bold("Privacy and logs")}
   offline [on|off]                   only local models and servers
   network [clear]                    every host contacted, and what offline mode blocked
 
-Keys go in .env.local (never the database). Data is in data/.`);
+${style.bold("Problems?")}
+  doctor                             check everything and say how to fix it
+
+Your agents, keys (.env.local) and files are in ${ROOT}`);
 }
 
 // ── Commands ──────────────────────────────────────────────────────────────────
@@ -405,6 +478,36 @@ const arg = positional.join(" ").trim() || undefined;
 try {
   switch (cmd) {
     case "":
+      if (needsSetup()) await setup();
+      else help();
+      break;
+    case "setup":
+      await setup();
+      break;
+    case "doctor": {
+      const { skills, invalid } = listSkills(defaultSkillsDir());
+      say(style.dim("Checking your setup…"));
+      const findings = await runDoctor(db, {
+        nodeVersion: process.versions.node, platform: process.platform, home: ROOT,
+        writable: (d) => { try { fs.accessSync(d, fs.constants.W_OK); return true; } catch { return false; } },
+        env: process.env, skills, invalidSkills: invalid,
+        checkKey: (p, k) => checkKey(p, k),
+        ollamaModels: listOllamaModels,
+        onPath, signedIn: isSignedIn,
+        approvalLogOk: () => verifyApprovalLog(db, getApprovalSecret()).ok,
+      });
+      let area = "";
+      for (const f of findings) {
+        if (f.area !== area) { area = f.area; say(`\n${style.bold(area)}`); }
+        const mark = f.status === "ok" ? style.green("✓") : f.status === "warn" ? style.yellow("!") : style.red("✗");
+        say(`  ${mark} ${f.title}${f.detail ? style.dim(` · ${f.detail}`) : ""}`);
+        if (f.fix && f.status !== "ok") say(`      ${f.fix}`);
+      }
+      const bad = findings.filter((f) => f.status === "fail").length;
+      say(bad ? `\n${style.red(`${bad} problem${bad === 1 ? "" : "s"} to fix.`)}` : `\n${style.green("Everything looks good.")}`);
+      if (bad) process.exitCode = 1;
+      break;
+    }
     case "help":
     case "--help":
     case "-h":
@@ -412,7 +515,8 @@ try {
       break;
 
     case "new": {
-      const a = await newAgent();
+      if (needsSetup()) { await setup(); break; }
+      const a = await newAgent(arg);
       if (await io.confirm("Chat with it now?")) await chat(a);
       break;
     }

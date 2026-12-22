@@ -8,32 +8,45 @@ Build AI agents in your terminal from three parts:
 
 There is no website or app. You clone this repository, and everything (creating agents, chatting, approving actions, checking logs) happens through plain commands. Data stays on your computer.
 
-## Install
+## Start
 
-Requires Node.js 20.12 or newer and git. Works on Linux, macOS and Windows (PowerShell or Windows Terminal); see Windows notes below.
+You need [Node.js](https://nodejs.org) 20.12 or newer, and [Git](https://git-scm.com/downloads). Then, in any terminal:
 
 ```bash
-git clone https://github.com/SECRETT0/agent-builder.git
-cd agent-builder
-npm install
-cp .env.example .env.local   # add keys for the providers you use (none needed for Ollama)
-npm link                     # optional: makes the `agent-builder` command available everywhere
+npx github:SECRETT0/agent-builder
 ```
 
-Without `npm link`, run every command below as `npm run cli -- <command>` from the folder.
+The first time, it asks which AI model you want, opens the page where you get a key, checks the key and saves it, then offers a ready-made agent and starts a chat. That's the whole setup. Each later `npx github:SECRETT0/agent-builder <command>` runs the latest version.
 
-On Windows, use `copy .env.example .env.local` instead of `cp`. If `npm install` fails building better-sqlite3, you're on a Node version without a ready-made build: install the current LTS from nodejs.org.
+To type just `agent-builder`, install it once: `npm install -g github:SECRETT0/agent-builder`. The rest of this page writes commands that way.
 
-**Windows notes.** The OS sandbox for local servers isn't available on Windows, so `sandbox … on` makes a server refuse to start, and offline mode only accepts HTTP connections to this computer (stdio servers need the sandbox). Everything else works the same.
+Your agents, keys and files live in `~/.agent-builder` (`C:\Users\<you>\.agent-builder` on Windows), so updates never touch them. Set `AGENT_BUILDER_HOME` to keep them somewhere else. Keys are in `.env.local` in that folder, never in the database.
 
-The first run creates `data/agent-builder.db` with an example: the **summarize-webpage** skill, a **filesystem** connection (the official MCP filesystem server, limited to `./sandbox`) and a **Page Summarizer** agent using both.
+You still need either an API key from a model provider (Google Gemini and Groq have free tiers) or a computer that can run a local model with [Ollama](https://ollama.com).
+
+**Something wrong?** `agent-builder doctor` checks Node, your keys, each agent and each connection, and says what to type or install to fix it.
+
+**Working on Agent Builder itself:** `git clone`, `npm install`, then `npm run cli -- <command>` in the folder. A clone that already has a `data/` folder keeps using it.
+
+**Windows notes.** The OS sandbox for local servers isn't available on Windows, so `sandbox … on` makes a server refuse to start, and offline mode only accepts HTTP connections to this computer (stdio servers need the sandbox). Everything else works the same. If installing fails while building better-sqlite3, install the current Node.js LTS.
 
 ## Quick start
 
 ```bash
-agent-builder new                 # name, model, skills, connections: a few short questions
-agent-builder chat "My agent"     # talk to it
+agent-builder new researcher      # a ready-made agent, or `new` to pick or build your own
+agent-builder chat researcher     # talk to it
 ```
+
+Ready-made agents come with their skills and connectors attached:
+
+| Template | What it does |
+|---|---|
+| `researcher` | Searches the web (Exa, no account needed), reads pages and writes a sourced brief |
+| `writing-assistant` | Drafts emails from bullet points and proofreads files |
+| `organizer` | Meeting notes to action items, a to-do list, tidying a folder |
+| `website-builder` | Builds a small site in `./sandbox`, checks it in a browser and fixes it (needs the build-website skill, coming in a separate change) |
+
+They use the model you set up; change it with `edit --model`.
 
 In a chat, anything that changes files or data stops and asks `Allow filesystem__write_file {...}? [y/N]`. Type `/save-test` to keep the conversation as a test, `/new` to start over, `/exit` to quit.
 
@@ -50,6 +63,7 @@ agent-builder show "My agent"                               # model, skills and 
 
 | Area | Commands |
 |---|---|
+| Start | `setup`, `doctor` |
 | Agents | `new`, `chat`, `agents`, `show`, `edit`, `tool`, `delete`, `export`, `import`, `serve` |
 | Skills | `skills`, `skills new <name>` |
 | Connections | `connect`, `connections`, `test`, `review`, `sandbox`, `disconnect` |
@@ -100,7 +114,7 @@ Attach any of these with `agent-builder edit <agent> --add-skill <name>`, or pic
 
 They are written for small local models: short numbered steps, exact tool names, and explicit rules against inventing facts. They have been checked for valid format, not run against real models.
 
-Make your own with `agent-builder skills new weekly-report`, which writes `skills/weekly-report/SKILL.md` for you to fill in. A skill folder looks like:
+Make your own with `agent-builder skills new weekly-report`, which writes `skills/weekly-report/SKILL.md` in your Agent Builder folder for you to fill in. A skill folder looks like:
 
 ```
 skills/
@@ -199,11 +213,16 @@ Tested: export, import and the zip with unit tests and from the terminal; the MC
 
 ```
 bin/agent-builder.mjs   The `agent-builder` command: runs scripts/cli.ts with tsx
+scripts/bootstrap.ts    Finds your folder (~/.agent-builder), copies in bundled skills, loads .env.local
 scripts/cli.ts          Every command
 scripts/mcp-serve.ts    Serves one agent over MCP (stdio)
 src/lib/
   cli/chat-session.ts   One chat turn in the terminal: streaming, y/n approvals
   cli/wizard.ts         `new` and `connect` questions, `edit` options, tool permissions
+  cli/setup.ts          First-run setup: pick a provider, check and save its key
+  agent-templates.ts    Ready-made agents
+  doctor.ts             Setup checks and fixes
+  home.ts               Where your data lives; bundled skills copied in and updated if you haven't edited them
   types.ts              Agent, Connection, Run shapes
   db.ts, repo.ts        SQLite schema (better-sqlite3) and plain query functions
   skills.ts             SKILL.md parsing, validation, list/read/write on disk
