@@ -67,6 +67,8 @@ export function saveSiteFiles(root: Root, files: SiteFile[], edits: SiteEdit[], 
       if (other) { target = other; now = current(other, root.relative(other)); notes.push(`The edit to ${path.basename(e.path)} was made in ${path.basename(other)}, which holds that part for every page.`); }
     }
     const count = e.find ? now.split(e.find).length - 1 : 0;
+    // After an interruption the same call can arrive twice; what it asks for is already there.
+    if (count === 0 && e.replace.length > 12 && now.split(e.replace).length === 2) { notes.push(`An edit to ${path.basename(e.path)} was already made.`); continue; }
     if (count !== 1) throw new Error(`Nothing was saved. In ${e.path}, the text to find ${count ? `appears ${count} times; include more of the surrounding text` : "isn't there; it must match exactly"}: ${JSON.stringify(e.find.slice(0, 80))}`);
     pending.set(target, now.replace(e.find, () => e.replace));
   }
@@ -142,7 +144,7 @@ async function inspect(root: Root, page: string, o: PageOptions, shotsEach: numb
       views += `\n${v.note.replace("Call again with", "Use view_page with")}`;
       shots.push(...v.shots.slice(0, size === "phone" && shotsEach < 3 ? 1 : shotsEach).map((s) => ({ ...s, label: `${shotsEach < 3 ? `${path.basename(page)} ` : ""}${size}, ${s.label}` })));
     }
-    return { text: `${formatPageReport(page, checked)}\n${shotsEach < 3 ? "" : views}`, shots };
+    return { text: `${formatPageReport(page, { ...checked, quiet: o.unwritten !== undefined && !/index\.html?$/i.test(page) })}\n${shotsEach < 3 ? "" : views}`, shots };
   } catch (e) {
     return { text: `The files are saved, but the page could NOT be checked: ${(e as Error).message}\nTell the user it hasn't been checked in a browser. Trying again won't help.\n`, shots: [] };
   }
@@ -173,6 +175,10 @@ async function saveLargerSite(root: Root, o: PageOptions & { page: string; files
   if (!/data-scene|<img\b/.test(html)) text += /\b(?:cabins?|cottages?|lodge|farm|beach|coast|harbour|canal|river|lake|woods?|woodland|forest|hills?|allotment|hotel|campsite|orchard|village|boats?)\b/i.test(html.replace(/<[^>]+>/g, " "))
     ? `\nSHOULD FIX: no page has a picture, and the place is part of what is offered. Open the home page with a scene: <section class="hero over"><div class="scene" data-scene="fields day barn" aria-label="…"></div><div class="wrap">…, with words that fit this place, and use other scenes on one or two more pages.\n`
     : `\nSHOULD FIX: no page has a picture. Put <div class="scene" data-scene="pattern"></div> beside the home page's headline or, as "scene band", between two sections; it draws bold tiles in the site's colours.\n`;
+  // A drawn shop or lighthouse says there is one.
+  const said = html.replace(/<[^>]+>/g, " ") + facts.join(" "), real: Record<string, RegExp> = { shop: /\b(?:shops?|stores?|caf|bakery|salon|barber|boutique|counter)/i, lighthouse: /lighthouse/i, boat: /\b(?:boats?|sail|yacht|ferry|harbour|fishing|marina)/i, tent: /\b(?:tents?|camp|glamping|yurt|festival)/i, sheep: /\b(?:sheep|lambs?|farm|wool)/i, barn: /\b(?:barns?|farm|stables?)/i };
+  const wrong = [...new Set([...html.matchAll(/data-scene="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)))].filter((w) => real[w] && !real[w].test(said));
+  if (wrong.length) text += `\nSHOULD FIX: the pictures show a ${wrong.join(" and a ")}, which the pages never mention. Draw something they really have.\n`;
   for (const f of check.slice(0, 4)) {
     const r = await inspect(root, root.relative(f), { ...o, facts: undefined, known: facts, unwritten: left }, check.length > 2 ? 1 : 2);
     text += `\n===== ${path.basename(f)}\n${r.text}`; shots.push(...r.shots);

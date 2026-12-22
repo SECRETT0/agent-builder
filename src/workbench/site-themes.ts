@@ -31,7 +31,7 @@ export const THEMES: Record<string, Theme> = {
     vars: look("#f7f6f1", "#e6e4da", "#1b2226", "#f2b705", "#1b2226", "#a8320c", "#ffffff", `--weight: 700; --caps: uppercase; --radius: 2px; ${EDGE.stripes}`) },
   bakery: { words: /\b(baker\w*|bread|sourdough|loa(?:f|ves)|pastr\w*|cakes?|buns?|patisserie|dough)\b/gi, head: "Bricolage Grotesque", text: "Figtree",
     vars: look("#fffaf0", "#f6e7cb", "#3a2014", "#7a3417", "#fff6e6", "#f0ad2e", "#2a160c", `--weight: 800; --caps: none; --radius: 8px; ${EDGE.scallops}`) },
-  cafe: { words: /\b(caf[eé]s?|coffee|restaurants?|bistro|pizz\w*|kitchen|menus?|brunch|lunch\w*|diner|espresso|takeaway|food)\b/gi, head: "Zilla Slab", text: "Work Sans", like: 'Rockwell, Georgia',
+  cafe: { words: /\b(caf[eé]s?|coffee|restaurants?|bistro|pizz\w*|kitchen|menus?|brunch|lunch\w*|diner|espresso|takeaway|food|pasta|cook\w*)\b/gi, head: "Zilla Slab", text: "Work Sans", like: 'Rockwell, Georgia',
     vars: look("#fbf7f0", "#e9e0d0", "#1d2a26", "#1f5547", "#fdf8ee", "#f4a259", "#1d2a26", `--weight: 700; --caps: none; --radius: 3px; ${EDGE.checks}`) },
   music: { words: /\b(pianos?|music\w*|lessons?|violins?|guitars?|singing|choir|tuning|tuner|orchestra|pianist)\b/gi, head: "Newsreader", text: "Libre Franklin", like: 'Georgia',
     vars: look("#fbf8f2", "#ece5d8", "#1c1715", "#5b1a2b", "#fdf6ec", "#d9a441", "#1c1715", `--weight: 600; --caps: none; --radius: 2px; --rule: 1.5px; ${EDGE.keys}`) },

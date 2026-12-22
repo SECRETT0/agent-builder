@@ -104,7 +104,7 @@ declare function kids(e: Element): HTMLCollection;
 
 const VIEWS = { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
 
-export interface PageReport { broken: string[]; claims: string[]; improve: string[]; habits: string[]; facts: string[] }
+export interface PageReport { broken: string[]; claims: string[]; improve: string[]; habits: string[]; facts: string[]; /** Leave out the general reminder, when it was already given. */ quiet?: boolean }
 
 export async function checkPage(root: Root, given: string, o: PageOptions): Promise<PageReport> {
   const file = root.existing(given);
@@ -266,6 +266,24 @@ function inspectDesign(): string[] {
   if (brand && name.length > brand.length && name.toLowerCase().startsWith(brand.toLowerCase()) && !document.body.innerText.toLowerCase().includes(name.toLowerCase())) out.push(`The full name "${name}" is only in the tab title; the page itself says "${brand}". Write the full name in the header`);
   const toggle = [...document.querySelectorAll("header button")].find((b) => !b.hasAttribute("aria-expanded") && /menu|nav|toggle|☰/i.test(`${b.textContent} ${b.className} ${b.id} ${b.getAttribute("aria-label")}`));
   if (toggle) out.push("Your menu button has no aria-expanded, so screen readers can't tell if it is open. Delete the button and its script: the kit adds a Menu button on phones that also closes with Escape");
+  // Sentences that only repeat their heading, brochure words, and talk about the website itself.
+  const FILLER = new Set("about above add adds added after also and any are available away can come comes during each enjoy every experience first for from fully have here into its join make made more offer offers one our out over per person place please spend stay stays take that the their them then there these they this three time two under use visit want when where which while will with you your".split(" "));
+  const stems = (t: string) => (t.toLowerCase().match(/[a-z\u00c0-\u024f]{3,}/g) ?? []).filter((w) => !FILLER.has(w)).map((w) => w.slice(0, 5));
+  const flat: string[] = [], siteName = stems(`${document.querySelector(".brand")?.textContent ?? ""} ${document.title.split(/[|–—]/).at(-1) ?? ""}`);
+  for (const h of document.querySelectorAll("main h2, main h3")) {
+    const p = h.nextElementSibling;
+    if (p?.tagName !== "P" || !(p.textContent ?? "").trim() || /[£$€\d@]/.test(p.textContent ?? "")) continue;
+    const said = new Set([...stems(h.textContent ?? ""), ...siteName]), left = stems(p.textContent ?? "").filter((w) => !said.has(w));
+    if (left.length < 2) flat.push(p.textContent!.trim());
+  }
+  if (flat.length) out.push(`These lines only repeat their heading: "${flat.slice(0, 5).join('", "')}". Rewrite each: what does the visitor do, notice or get to stop doing because of it, and what is the small honest catch? Use only the user's facts and what is true of any such thing`);
+  const read = [...document.querySelectorAll("main h1, main h2, main h3, main p")].filter((e) => !e.closest("form")).map((e) => e.textContent ?? "").join("\n");
+  const worn = [...new Set((read.match(/\b(?:nestled|unwind|unplug|recharge|rejuvenate|getaway|hidden gem|breathtaking|stunning|immerse|tranquil(?:ity)?|picturesque|embrace|discover|indulge|escape the|perfect (?:for|place|spot)|something for everyone|memories|step (?:into|outside|away)|look no further|passionate about|high[- ]quality|a warm welcome|welcome to)\b/gi) ?? []).map((w) => w.toLowerCase()))];
+  if (worn.length) out.push(`Brochure words any competitor could use: ${worn.slice(0, 8).join(", ")}. Say the plain, particular thing instead`);
+  const meta = read.match(/[^.!?\n]*\b(?:filter by|use the (?:filter|form)|the (?:list|page|total|form) (?:below |above )?(?:shows|updates?|will update|adds)|prices (?:below|above)|listed below|tick the|this (?:page|site|website))\b[^.!?\n]*/gi);
+  if (meta && meta.length > 1) out.push(`These sentences describe the website instead of the business: "${meta.slice(0, 3).map((m) => m.trim()).join('", "')}". Cut them; the controls explain themselves`);
+  const tick = [...document.querySelectorAll("form[data-filter] label")].find((l) => l.querySelector("input[type=checkbox]") && /\b(?:welcome|allowed|friendly|permitted)\b/i.test(l.textContent ?? ""));
+  if (tick) out.push(`The tick box "${tick.textContent!.trim()}" speaks for the business. Word it as the visitor's own situation, such as "Bringing a dog"`);
   const bare = [...document.querySelectorAll("main h2")].map((h) => (h.textContent ?? "").trim()).filter((t) => /^(?:our |the )?(?:(?:services?|prices?|pricing|rates|lessons?|menu|about|contact|book(?:ings?)?|visit|find|hours|opening hours|location|details|information|get in touch|faqs?|products?|workshop)(?: us| me| now| a \w+)?(?: ?(?:&|and|,) ?)?)+$/i.test(t));
   if (bare.length > 2) out.push(`These headings are only labels: "${bare.slice(0, 5).join('", "')}". Rewrite two of them to say something about this business, with its own facts, such as "Same day for £25, three days for the works"`);
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -307,7 +325,7 @@ export function formatPageReport(given: string, r: PageReport): string {
   return [
     `Checked ${given} at 320, 390, 500, 768 and 1280 pixels wide.`,
     block("MUST FIX", r.broken),
-    block("CLAIMS: compare with the user's own message. Delete each one they didn't give you", [
+    r.quiet && !r.claims.length ? "" : block("CLAIMS: compare with the user's own message. Delete each one they didn't give you", [
       ...(r.claims.length ? [`Found: "${r.claims.slice(0, 16).join('", "')}"`] : []),
       "Reread the page's text too: what each service includes, promises, badges, history. If the user didn't say it, it goes",
     ]),

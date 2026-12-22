@@ -29,6 +29,12 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
   // Filters: <form data-filter="#list"> compares each field with data-<field name> on the items.
   all("form[data-filter]").forEach(function (form) {
     var box = document.querySelector(form.dataset.filter); if (!box) return;
+    // A list of numbers with gaps ("2, 4") gets the ones between, and 1.
+    all("select[name]", form).forEach(function (s) {
+      var had = all("option", s).filter(function (o) { return /^\d+$/.test(o.value.trim()); }), most = Math.max.apply(null, had.map(function (o) { return +o.value; }));
+      if (had.length < 1 || most > 12) return;
+      for (var i = 1; i <= most; i++) { var there = had.filter(function (o) { return +o.value >= i; })[0]; if (+there.value !== i) { var o = make("option", "", String(i)); o.value = String(i); s.insertBefore(o, there); } }
+    });
     var fields = all("input[name], select[name]", form), items = all("*", box).filter(function (e) { return fields.some(function (f) { return e.hasAttribute("data-" + f.name); }); });
     var found = make("p", "found"); found.setAttribute("role", "status"); form.append(found);
     var apply = function () {
@@ -61,6 +67,8 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
       shutMonths[k] = true; last = k; range = false;
     }
   }
+  // "No classes in August"
+  document.body.innerText.replace(new RegExp("\\bno (?:\\w+ ){1,2}(?:in|during|throughout) (" + monthList + ")\\b(?!\\s*\\d)", "gi"), function (_, m) { markMonths(m); });
   all("[data-closed]").forEach(function (e) { markMonths(e.dataset.closed); });
   document.body.innerText.split("\n").forEach(function (line) {
     var m = line.match(new RegExp("\\bclosed\\s+(?:(?:throughout|through|during|in|for|all|every|the|whole|month|of|each|from)\\s+){0,4}(" + monthList + ")\\b(?!\\s*\\d)", "i")) || line.match(new RegExp("(?:^|[.,]\\s*)(" + monthList + ")\\s*[:\u2013-]\\s*closed\\b", "i"));
@@ -129,6 +137,14 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
     var name = function (o) { return o.dataset.name || o.textContent.split(/[,:(\u2013\u2014]|\s-\s/)[0].trim(); };
     stay.from.min = today; stay.to.min = plus(today, least);
     var rules = "Minimum " + least + " night" + (least > 1 ? "s" : "") + (shutText ? ". Closed in " + shutText : "") + ".";
+    // Not everyone has to join in: a number beside each extra that is priced per person.
+    var perOf = function (f, text) { return f.dataset.per || (/(?:per|a|each) night/i.test(text) ? "night" : /(?:per|a|each) (?:person|guest)|\bpp\b|\beach\b/i.test(text) ? "person" : "stay"); };
+    all('input[type="checkbox"]', form).forEach(function (f) {
+      var text = labelOf(f), box = f.closest("label"); if (!box || !people.length || !(f.dataset.price || money(text)) || !/person|guest/.test(perOf(f, text))) return;
+      var row = make("label", "also full", "How many for the " + text.split(/[,:(\u00a3$\u20ac]/)[0].trim().toLowerCase() + "?"), s = make("select"); s.name = f.name + "-places"; row.append(s); row.hidden = true; s.disabled = true;
+      box.insertAdjacentElement("afterend", row); f.places = s;
+      ["input", "change"].forEach(function (e) { s.addEventListener(e, function () { f.chosen = parseInt(s.value, 10); }); });
+    });
     form.planTotal = "";
     function update() {
       var a = stay.from.value, b = stay.to.value, o = place && place.value ? place.selectedOptions[0] : null, wrong = null, field = null;
@@ -155,10 +171,16 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
         var text = labelOf(f), only = f.dataset.only || (/\bonly\b/i.test(text) && place ? all("option", place).filter(function (x) { return x.value && text.toLowerCase().indexOf(name(x).toLowerCase()) >= 0; }).map(name).join(", ") : "");
         if (only && o && only.toLowerCase().indexOf(name(o).toLowerCase()) < 0) fail(f, text.split(/[,:(]/)[0].trim() + ": only in " + only + ". Please untick it or change your choice.");
         var p = f.dataset.price ? { n: parseFloat(f.dataset.price) } : money(text); if (!p || !each) return;
-        var per = f.dataset.per || (/(?:per|a|each) night/i.test(text) ? "night" : /(?:per|a|each) (?:person|guest)|\bpp\b|\beach\b/i.test(text) ? "person" : "stay");
+        var per = perOf(f, text), going = f.places && f.chosen ? Math.min(f.chosen, guests) : guests;
         if (per === "person" && !guests) return lines.push([text.split(/[,:(]/)[0].trim() + ": add the number of guests", null]);
-        var cost = p.n * (per === "night" ? Math.max(nights, 1) : /person|guest/.test(per) ? guests : 1);
-        total += cost; lines.push([text.split(/[,:(]/)[0].trim() + (/person|guest/.test(per) ? ", " + guests + " at " + cash(p.n) : ""), cost]);
+        var cost = p.n * (per === "night" ? Math.max(nights, 1) : /person|guest/.test(per) ? going : 1);
+        total += cost; lines.push([text.split(/[,:(]/)[0].trim() + (/person|guest/.test(per) ? ", " + going + " at " + cash(p.n) : ""), cost]);
+      });
+      all('input[type="checkbox"]', form).forEach(function (f) {
+        if (!f.places) return;
+        var on = f.checked && guests > 1; f.places.parentNode.hidden = !on; f.places.disabled = !on;
+        if (f.places.length !== guests) { f.places.textContent = ""; for (var i = 1; i <= Math.min(guests, 30); i++) f.places.append(make("option", "", String(i))); }
+        f.places.value = String(f.chosen ? Math.min(f.chosen, guests) : guests);
       });
       sum.textContent = ""; form.planTotal = "";
       if (wrong) { (field || stay.from).setCustomValidity(wrong); sum.append(make("p", "wrong", wrong)); return; }
@@ -242,7 +264,7 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
       e.preventDefault(); e.stopImmediatePropagation();
       var lines = [], details = make("dl");
       all("input, select, textarea", form).forEach(function (f) {
-        if (((f.type === "radio" || f.type === "checkbox") && !f.checked) || f.type === "hidden" || f.type === "submit" || !f.value.trim()) return;
+        if (f.disabled || ((f.type === "radio" || f.type === "checkbox") && !f.checked) || f.type === "hidden" || f.type === "submit" || !f.value.trim()) return;
         var value = f.type === "date" ? new Date(f.value + "T12:00").toLocaleDateString(/-/.test(document.documentElement.lang) ? document.documentElement.lang : undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : f.tagName === "SELECT" ? f.selectedOptions[0].textContent.trim() : f.type === "checkbox" && f.value === "on" ? "Yes" : f.value.trim();
         lines.push(labelOf(f) + ": " + value);
         var row = make("div"); row.append(make("dt", "", labelOf(f)), make("dd", "", value)); details.append(row);

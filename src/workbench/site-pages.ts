@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { connectForms, expandKit, isKit, KIT_JS } from "./site-kit";
+import { connectForms, expandKit, isKit, KIT_JS, words } from "./site-kit";
+import { addMark } from "./site-marks";
 import { expandScenes } from "./site-scenes";
 
 /**
@@ -27,15 +28,14 @@ export function prepareLayout(raw: string, facts: string[]): { layout: string; c
     if (!SLOT.test(emptied)) throw new Error(`${LAYOUT} needs <!-- page --> inside <main>, where each page's content goes.`);
     raw = emptied;
   }
-  const own = raw.match(FACTS), done = expandKit(/<style\b/i.test(raw) || /rel=["']stylesheet["'][^>]*site\.css|site\.css["'][^>]*rel=/i.test(raw) ? raw : raw.replace(/<\/head>/i, "<style>/* site-kit */</style>\n</head>"));
+  const own = raw.match(FACTS), kept = facts.length ? JSON.stringify(facts) : own?.[1], done = expandKit(/<style\b/i.test(raw) || /rel=["']stylesheet["'][^>]*site\.css|site\.css["'][^>]*rel=/i.test(raw) ? raw : raw.replace(/<\/head>/i, "<style>/* site-kit */</style>\n</head>"));
   const styles: string[] = [], scripts: string[] = [];
-  let layout = done.replace(FACTS, "").replace(/<style\b[^>]*>([\s\S]*?)<\/style>\s*/gi, (_, css: string) => { styles.push(css.trim()); return ""; })
+  let layout = addMark(done, `${words(done)} ${kept ?? ""}`).replace(FACTS, "").replace(/<style\b[^>]*>([\s\S]*?)<\/style>\s*/gi, (_, css: string) => { styles.push(css.trim()); return ""; })
     .replace(/<script\b(?![^>]*\bsrc=)(?![^>]*ld\+json)[^>]*>([\s\S]*?)<\/script>\s*/gi, (_, js: string) => { if (js.trim()) scripts.push(js.trim()); return ""; });
   if (styles.some(isKit) && !scripts.some((s) => s.includes(KIT_JS))) scripts.unshift(KIT_JS);
   const link = (tag: string, has: RegExp, before: RegExp) => { if (!has.test(layout)) layout = layout.replace(before, (m) => `${tag}\n${m}`); };
   if (styles.length) link('<link rel="stylesheet" href="site.css">', /href=["']site\.css["']/, /<\/head>/i);
   if (scripts.length) link('<script src="site.js" defer></script>', /src=["']site\.js["']/, /<\/head>/i);
-  const kept = facts.length ? JSON.stringify(facts) : own?.[1];
   if (kept) layout = layout.replace(/<\/body>/i, (m) => `<!-- facts: ${kept.replace(/--+/g, "-")} -->\n${m}`);
   return { layout, css: styles.join("\n\n"), js: scripts.join("\n\n") };
 }
@@ -91,15 +91,15 @@ export function builtPages(dir: string): string[] {
 /** Told to the model once it has saved a layout, so a one-page site never pays for reading it. */
 export const PAGE_GUIDE = `HOW TO WRITE THE REST
 Send one or two pages per call, content only: {"page": "site/rooms.html", "files": [{"path": "site/rooms.html", "content": "<!-- title: Rooms | description: … -->\\n<section class=\\"hero wide\\">…"}]}. No <html>, header or footer. Shared styles are in site.css; a page's own few rules go in a <style> at its top. To change the header, footer or styles, send edits to layout.html or site.css; every page follows.
-Give every page a different first screen and a different main part, chosen for what it holds:
+Give every page a different first screen, a different background behind its main part and a different main part, chosen for what it holds:
 - Things to compare (rooms, cabins, services): a filter, then the things side by side, with the same lines in the same order in each:
-  <form data-filter="#rooms"><label>Guests <select name="sleeps"><option value="">Any</option><option>2</option><option>4</option></select></label><label><input type="checkbox" name="dogs"> Bringing a dog</label></form>
+  <form data-filter="#rooms"><label>Guests <select name="sleeps"><option value="">Any</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label><label><input type="checkbox" name="dogs"> Bringing a dog</label></form>
   <div class="tiles" id="rooms"><article data-sleeps="4" data-dogs="yes"><div class="scene" data-scene="woods dusk longhouse" aria-label="…"></div><h2>Name</h2><p>…</p><dl class="spec"><div><dt>Sleeps</dt><dd>4</dd></div></dl><a class="btn" href="book.html?room=Name">Book Name</a></article></div>
   Number fields find items with at least that number.
-- Things to do or go on: large rows that swap sides, each with its own scene at its own time of day: <div class="rows"><article><div class="scene" data-scene="hills night bench" aria-label="…"></div><div><h2>Stargazing</h2><p>One sentence on why you would want to.</p><p class="lead">£… per person</p></div></article></div>
+- Things to do or go on: large rows that swap sides, each with its own scene at its own time of day: <div class="rows"><article><div class="scene" data-scene="hills night bench" aria-label="…"></div><div><h2>Stargazing</h2><p>Two sentences: what it is like, and the small catch.</p><p class="lead">£… per person</p></div></article></div>
 - A story: a full-width <div class="scene band" data-scene="…"></div>, then <div class="wrap"><div class="letter"><p>…</p></div></div>, first person, only what the user told you. Three true sentences set large are enough.
 - Booking a stay: "split", rules on the left in <div class="stick">, the form on the right:
   <form data-email="…" data-subject="Stay request" data-min-nights="2"><label>Where <select name="room" required><option value="">Choose</option><option data-sleeps="4" data-price="190">Name, £190 a night</option></select></label><label>Arrive <input type="date" name="arrive" required></label><label>Leave <input type="date" name="leave" required></label><label>Guests <input type="number" name="guests" min="1" required></label><label class="full"><input type="checkbox" name="dog" data-price="20" data-per="stay" data-only="Name"> Bring a dog, £20 per stay, Name only</label> … name, phone …<button class="btn">…</button></form>
   Give every extra the user sells its own tick box with its price in the label, so that the total is right.
   The script then adds up the price (data-per is stay, night or person), and refuses past dates, short stays, too many guests, data-only mismatches, and months the page says it is closed ("Closed throughout January"). Write those rules on the page; don't script them.
-Scenes are drawn for you in the site's colours. Words: place (woods trees hills fields sea lake town), time (day dawn dusk night), up to two things (cabin longhouse stilts house barn shop tent tub bath fire boat lighthouse pots bench logs sheep). Use a different one each time, only things the user's business really has, and one that shows the activity itself: pots for clay or craft, bench for a stop with a view, a night sky for stargazing. "pattern" draws bold geometric tiles instead, for a business where no place fits.`;
+Scenes are drawn for you in the site's colours. Words: place (woods trees hills fields sea lake town), time (day dawn dusk night), weather if wanted (mist rain snow), up to two things (cabin longhouse stilts house barn shop tent tub bath fire boat lighthouse pots bench logs sheep). Use a different one each time, only things the user's business really has, and one that shows the activity itself: pots for clay or craft, bench for a stop with a view, a night sky for stargazing. "pattern" draws bold geometric tiles instead, for a business where no place fits.`;

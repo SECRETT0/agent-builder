@@ -40,12 +40,27 @@ describe("a site with several pages", () => {
     expect(read("huts.html")).toContain("<title>Huts | Gull Point</title>");
   });
 
+  it("adds_a_mark_that_suits_the_trade_and_survives_an_edit", () => {
+    saveSiteFiles(root, [{ path: "gull/layout.html", content: LAYOUT }, { path: "gull/index.html", content: "<h1>Hi</h1>" }], [], ["boat trips from the harbour"]);
+    expect(read("index.html")).toMatch(/class="brand" href="index.html"><svg class="mark"[\s\S]*rel="icon"|rel="icon"[\s\S]*class="brand" href="index.html"><svg class="mark"/);
+    saveSiteFiles(root, [], [{ path: "gull/layout.html", find: '<a class="brand" href="index.html">Gull Point</a>', replace: '<a class="brand" href="index.html">Gull Point Trips</a>' }]);
+    expect(read("index.html").match(/class="mark"/g)).toHaveLength(1);
+    expect(read("index.html").match(/rel="icon"/g)).toHaveLength(1);
+  });
+
+  it("takes_the_same_edit_twice_after_an_interruption", () => {
+    first();
+    const edit = [{ path: "gull/index.html", find: "<h1>Hello</h1>", replace: "<h1>Hello again</h1>" }];
+    saveSiteFiles(root, [], edit);
+    expect(saveSiteFiles(root, [], edit).notes.join()).toMatch(/already made/);
+  });
+
   it("changes_every_page_when_the_layout_changes", () => {
     first();
     saveSiteFiles(root, [{ path: "gull/huts.html", content: '<style>.a { color: red; }</style><h1>Huts</h1><div data-scene="sea day"></div>' }], []);
     saveSiteFiles(root, [], [{ path: "gull/layout.html", find: ">Story<", replace: ">Our story<" }]);
     for (const f of ["index.html", "huts.html"]) expect(read(f)).toContain(">Our story<");
-    expect(read("huts.html").match(/<svg/g)).toHaveLength(1);
+    expect(read("huts.html").match(/<svg viewBox="0 0 1600/g)).toHaveLength(1);
     expect(read("huts.html").match(/\.a \{ color: red; \}/g)).toHaveLength(1);
     expect(read("site.css")).toContain("--main: #1d4e6b");
     expect(layoutFacts(read("layout.html"))).toHaveLength(2);
@@ -129,6 +144,8 @@ describe.skipIf(!executablePath)("the kit's script on larger sites", () => {
       return page.evaluate(() => `${document.querySelector("form")!.checkValidity() ? "ok" : "no"}: ${(document.querySelector(".sum .total, .sum .wrong") as HTMLElement).innerText.replace(/\s+/g, " ")}`);
     };
     expect(await stay("Burrow", 4, "2040-03-05", "2040-03-08", ["dog", "walk"])).toBe("ok: Total £662"); // 3×190 + 20 + 4×18
+    await page.locator('select[name=walk-places]').selectOption("2");
+    expect(await page.locator(".sum .total").innerText()).toMatch(/£626/); // only two of the four walk
     expect(await stay("Lantern", 2, "2040-03-24", "2040-03-31")).toBe("ok: Total £1,015"); // over the clock change
     expect(await stay("Lantern", 2, "2020-03-05", "2020-03-08")).toMatch(/^no: .*passed/);
     expect(await stay("Lantern", 2, "2040-12-28", "2041-02-03")).toMatch(/^no: .*runs into January/);
@@ -140,8 +157,15 @@ describe.skipIf(!executablePath)("the kit's script on larger sites", () => {
     await page.close();
   }, 60_000);
 
+  it("reads_no_classes_in_august_as_closed", async () => {
+    const page = await open('<p>No classes in August, I go home.</p><form data-email="hi@x.example"><label>Date <input type="date" name="date"></label><button class="btn">Send</button></form>');
+    const ok = (d: string) => page.evaluate((v) => { const f = document.querySelector<HTMLInputElement>("input[type=date]")!; f.value = v; f.dispatchEvent(new Event("change")); return f.checkValidity(); }, d);
+    expect([await ok("2040-08-09"), await ok("2040-09-06"), await ok("2040-01-10")]).toEqual([false, true, false]);
+    await page.close();
+  }, 60_000);
+
   it("filters_a_list_by_number_and_by_yes_or_no", async () => {
-    const page = await open('<form data-filter="#l"><label>Guests <select name="sleeps"><option value="">Any</option><option>2</option><option>3</option></select></label><label><input type="checkbox" name="dogs"> Dog</label></form><div id="l"><article data-sleeps="2" data-dogs="no">A</article><article data-sleeps="4" data-dogs="yes">B</article></div>');
+    const page = await open('<form data-filter="#l"><label>Guests <select name="sleeps"><option value="">Any</option><option>2</option><option>4</option></select></label><label><input type="checkbox" name="dogs"> Dog</label></form><div id="l"><article data-sleeps="2" data-dogs="no">A</article><article data-sleeps="4" data-dogs="yes">B</article></div>');
     const shown = () => page.evaluate(() => `${[...document.querySelectorAll<HTMLElement>("article")].filter((a) => a.getClientRects().length).map((a) => a.textContent).join("")} ${document.querySelector(".found")!.textContent}`);
     expect(await shown()).toBe("AB Showing 2 of 2");
     await page.selectOption("select", "3");

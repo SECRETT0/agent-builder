@@ -23,9 +23,11 @@ const LIGHTS: Record<string, Light> = {
 };
 const PLACES = ["woods", "trees", "hills", "fields", "sea", "lake", "town"] as const;
 const THINGS = ["cabin", "longhouse", "stilts", "house", "tent", "tub", "bath", "fire", "boat", "lighthouse", "pots", "bench", "logs", "shop", "barn", "sheep"] as const;
+/** In the air, in front of the land. */
+const WEATHER = ["mist", "rain", "snow"] as const;
 type Place = typeof PLACES[number];
 type Thing = typeof THINGS[number];
-export const SCENE_WORDS = { place: PLACES, time: Object.keys(LIGHTS), thing: THINGS };
+export const SCENE_WORDS = { place: PLACES, time: Object.keys(LIGHTS), thing: THINGS, weather: WEATHER };
 
 /** A rolling skyline as points, made of a few waves. */
 function ridge(rand: Rand, base: number, rise: number): (x: number) => number {
@@ -110,14 +112,17 @@ function pattern(rand: Rand): string {
 }
 
 let count = 0;
-export function drawScene(words: string, seed = words): { svg: string; pale: boolean; unknown: string[] } {
+export function drawScene(words: string, seed = words, hero = true): { svg: string; pale: boolean; unknown: string[] } {
   const given = words.toLowerCase().split(/[^a-z]+/).filter(Boolean);
   const places = PLACES.filter((p) => given.includes(p)), things = THINGS.filter((t) => given.includes(t)).slice(0, 2);
   if (given.includes("pattern") || given.includes("tiles")) return { svg: pattern(random(seed)), pale: true, unknown: [] };
   const time = Object.keys(LIGHTS).find((t) => given.includes(t)) ?? "day";
-  const unknown = given.filter((g) => !(PLACES as readonly string[]).includes(g) && !(THINGS as readonly string[]).includes(g) && !(g in LIGHTS));
+  const unknown = given.filter((g) => !(PLACES as readonly string[]).includes(g) && !(THINGS as readonly string[]).includes(g) && !(g in LIGHTS) && !(WEATHER as readonly string[]).includes(g));
   const has = (p: Place) => places.includes(p) || (p === "hills" && !places.length);
   const L = LIGHTS[time], rand = random(seed + time), id = `sc${(count = (count + 1) % 1e6).toString(36)}${Math.floor(rand() * 1e5).toString(36)}`;
+  // Beside a headline the thing stands right of the middle. Elsewhere its place, its size and
+  // the sun's height differ from one picture to the next, so that a page of them doesn't repeat.
+  const vary = random(`${seed}#`), shift = hero ? 0 : Math.round((vary() - 0.35) * 700), drop = hero ? 0 : Math.round(vary() * 60), grow = hero ? 1 : 1 + vary() * 0.45, lone = !hero && things.length === 1 && (SMALL.includes(things[0]) || things[0] === "pots") ? 1.5 : 1;
   const far = (n: number) => mix(L.near, n, L.haze);
   const ink: Ink = { wood: L.pale ? "#a8744a" : "#8a5a38", dark: mix("var(--deep)", 85, "#000"), roof: mix("var(--deep)", L.pale ? 70 : 92, "#4a4038"), lit: L.glow === "#ffffff" || L.pale ? "#fbe6b0" : L.glow, pale: L.pale ? "#fbf8f0" : "#d9d6cc", metal: "#9a8f80", smoke: L.pale ? "#ffffff" : "#c9d3d6" };
   let s = `<defs><linearGradient id="${id}s" x2="0" y2="1"><stop style="stop-color:${L.top}"/><stop offset=".8" style="stop-color:${L.low}"/></linearGradient><linearGradient id="${id}m" x2="0" y2="1"><stop style="stop-color:${L.haze}" stop-opacity="0"/><stop offset="1" style="stop-color:${L.haze}" stop-opacity=".75"/></linearGradient>`;
@@ -130,7 +135,7 @@ export function drawScene(words: string, seed = words): { svg: string; pale: boo
     for (let i = 0; i < 90; i++) { const y = rand() * rand() * 520; s += `<circle cx="${r1(rand() * 1600)}" cy="${r1(y)}" r="${r1(0.8 + rand() * rand() * 2.4)}" fill="#fff" opacity="${r1(0.35 + rand() * 0.6)}"/>`; }
     s += `<circle cx="1290" cy="150" r="130" fill="${L.glow}" opacity=".07"/><path d="M1312 96a58 58 0 1 0 34 92a50 50 0 1 1 -34 -92Z" fill="#fff3d6"/>`;
   } else {
-    const [x, y, r] = time === "day" ? [1300, 170, 62] : [1240, 470, 92];
+    const [x, y, r] = time === "day" ? [1300 - shift * 0.8, 170 + drop, 62] : [1240 + shift * 0.5, 470 - drop, hero ? 92 : 70 + drop];
     s += `<circle cx="${x}" cy="${y}" r="${r * 2.6}" fill="${L.glow}" opacity=".25"/><circle cx="${x}" cy="${y}" r="${r * 1.6}" fill="${L.glow}" opacity=".35"/><circle cx="${x}" cy="${y}" r="${r}" fill="${time === "dusk" ? "#ffe2b0" : time === "dawn" ? mix("var(--accent)", 45, "#fff0c8") : "#fffdf2"}"/>`;
     for (let i = 0; i < 5; i++) { const w = 130 + rand() * 260, cx = rand() * 1500, cy = 90 + rand() * 280; s += `<path d="M${r1(cx)} ${r1(cy)}h${r1(w)}m${r1(-w * 0.8)} 16h${r1(w * 1.1)}" stroke="${L.pale ? "#fff" : L.low}" stroke-width="13" stroke-linecap="round" opacity="${L.pale ? 0.6 : 0.3}"/>`; }
   }
@@ -164,7 +169,7 @@ export function drawScene(words: string, seed = words): { svg: string; pale: boo
   // A bath beside a cabin on stilts belongs up on its deck.
   const deck = things.includes("stilts") ? things.find((t) => t === "bath" || t === "tub") : undefined;
   if (deck) things.splice(things.indexOf(deck), 1);
-  const cx = 1000, boat = things.includes("boat") && wet;
+  const cx = hero ? 1000 : Math.min(1040, Math.max(620, 800 + shift * 0.6)), boat = things.includes("boat") && wet;
   if (has("fields") && !wet) {
     let rows = "";
     for (let i = -14; i <= 14; i++) rows += `M${800 + i * 26} ${r1(close(800 + i * 26) + 4)}Q${800 + i * 70} 790 ${800 + i * 190} 900`;
@@ -179,13 +184,16 @@ export function drawScene(words: string, seed = words): { svg: string; pale: boo
   if (wooded && !wet) s += stand(ground, 15, 1.5, far(L.pale ? 82 : 88), things.length ? [cx - 330, cx + 330] : [560, 1180]);
   things.forEach((t, i) => {
     const beside = things.length > 1 && (SMALL.includes(t) && SMALL.includes(things[0]) ? i === 1 : SMALL.includes(t) || (i === 1 && !SMALL.includes(things[0])));
-    const x = t === "boat" && wet ? cx + (things.length > 1 ? -260 : 0) : beside ? cx + 275 : things.length > 1 ? cx - 50 : cx, y = t === "boat" && wet ? 742 : ground(x) + (beside ? 34 : 14);
+    const x = t === "boat" && wet ? cx + (things.length > 1 ? -260 : 0) : beside ? cx + 275 * grow : things.length > 1 ? cx - 50 : cx, y = t === "boat" && wet ? 742 : ground(x) + (beside ? 34 : 14);
     if (!L.pale && ["cabin", "longhouse", "house", "tent", "shop"].includes(t)) s += `<ellipse cx="${x}" cy="${r1(y + 8)}" rx="250" ry="26" fill="${L.glow}" opacity=".16"/>`;
-    s += `<g transform="translate(${r1(x)} ${r1(y)}) scale(${(SIZE[t] ?? 1.2) * (things.length > 1 && !beside ? 0.94 : 1)})">${DRAW[t](ink)}${deck && t === "stilts" ? `<g transform="translate(134 -132) scale(.46)">${DRAW[deck](ink)}</g>` : ""}</g>`;
+    s += `<g transform="translate(${r1(x)} ${r1(y)}) scale(${r1((SIZE[t] ?? 1.2) * (things.length > 1 && !beside ? 0.94 : 1) * grow * lone * 10) / 10})">${DRAW[t](ink)}${deck && t === "stilts" ? `<g transform="translate(134 -132) scale(.46)">${DRAW[deck](ink)}</g>` : ""}</g>`;
   });
   const front = ridge(rand, wet ? 885 : 846, 14);
   s += land(front, L.near);
   if (!has("town")) { let g = ""; for (let i = 0; i < 120; i++) { const x = rand() * 1600, h = 16 + rand() * 40, lean = (rand() - 0.5) * 30, y = front(x) + 6; g += `M${r1(x - 3)} ${r1(y)}q${r1(lean * 0.2)} ${r1(-h * 0.6)} ${r1(lean)} ${r1(-h)}q${r1(-lean * 0.4 + 3)} ${r1(h * 0.5)} ${r1(6 - lean)} ${r1(h)}`; } s += `<path d="${g}" fill="${L.near}"/>`; }
+  if (given.includes("mist")) s += mist(420, 330) + mist(560, 340);
+  if (given.includes("rain")) { let d = ""; for (let i = 0; i < 150; i++) d += `M${r1(rand() * 1650)} ${r1(rand() * 880)}l${r1(-8 - rand() * 6)} ${r1(34 + rand() * 26)}`; s += `<path d="${d}" stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity=".32"/>`; }
+  if (given.includes("snow")) for (let i = 0; i < 130; i++) s += `<circle cx="${r1(rand() * 1600)}" cy="${r1(rand() * 890)}" r="${r1(2 + rand() * 5)}" fill="#fff" opacity="${r1(0.5 + rand() * 0.5)}"/>`;
   return { svg: `<svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true" data-art>${s}</svg>`, pale: L.pale, unknown };
 }
 
@@ -194,9 +202,9 @@ export const bareScenes = (html: string): string => html.replace(/<svg\b[^>]*\bd
 
 /** Draw every <div data-scene="…"> on a page, replacing what was drawn there before. */
 export function expandScenes(html: string): string {
-  return bareScenes(html).replace(/<(\w+)\b([^>]*\bdata-scene\s*=\s*(["'])(.*?)\3[^>]*)>/g, (_, tag: string, attrs: string, __, words: string) => {
+  return bareScenes(html).replace(/<(\w+)\b([^>]*\bdata-scene\s*=\s*(["'])(.*?)\3[^>]*)>/g, (_, tag: string, attrs: string, __, words: string, at: number, page: string) => {
     const label = attrs.match(/\baria-label\s*=\s*(["'])(.*?)\1/)?.[2] ?? "";
-    const { svg, pale } = drawScene(words, words + label);
+    const { svg, pale } = drawScene(words, words + label, /<section\b[^>]*\bover\b[^>]*>\s*$/i.test(page.slice(Math.max(0, at - 200), at)));
     let a = attrs;
     a = /\bclass\s*=/.test(a) ? (/\bclass\s*=\s*["'][^"']*\bscene\b/.test(a) ? a : a.replace(/\bclass\s*=\s*(["'])/, "class=$1scene ")) : `${a} class="scene"`;
     if (label && !/\brole\s*=/.test(a)) a += ' role="img"';

@@ -1,4 +1,5 @@
 import { KIT_SCRIPT } from "./site-kit-script";
+import { addMark } from "./site-marks";
 import { expandScenes } from "./site-scenes";
 import { linkFonts, pickTheme, themeCss, THEMES } from "./site-themes";
 
@@ -79,16 +80,21 @@ body[data-page]:not([data-page="index"]) .hero.wide h1 { font-size: clamp(2.6rem
 @media (min-width: 60rem) { .hero:not(.wide) .wrap:has(.has-pick) { grid-template-columns: 1.08fr 0.92fr; } }
 .prices .pick { grid-column: 3; grid-row: 1 / span 2; align-self: center; padding: 0.6rem 1rem; border: 2px solid currentColor; border-radius: var(--radius); font-weight: 700; line-height: 1.2; text-decoration: none; } .prices .pick:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 @media (max-width: 30rem) { .prices .has-pick { column-gap: 0.9rem; } .prices .pick { padding-inline: 0.8rem; } }
+.brand .mark { display: inline-block; width: 1.35em; height: 1.35em; margin-right: 0.5em; vertical-align: -0.3em; }
 .scene { position: relative; overflow: hidden; aspect-ratio: 16 / 10; min-width: 0; background: var(--main); border-radius: var(--radius); } .scene > svg { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; }
 .scene.band { width: 100%; aspect-ratio: auto; height: clamp(13rem, 32vw, 27rem); border-radius: 0; }
 .hero.over { isolation: isolate; color: var(--ink); background: var(--bg); --muted: color-mix(in srgb, var(--ink) 80%, var(--bg)); min-height: min(46rem, 88vh); display: grid; align-items: center; --ink: var(--on-deep); --bg: var(--deep); } .hero.over:has(> .scene[data-sky="pale"]) { --ink: var(--deep); --bg: var(--paper); }
 .hero.over > .scene { position: absolute; inset: 0; z-index: -1; aspect-ratio: auto; height: auto; border-radius: 0; } .hero.over > .scene::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 88%, transparent), color-mix(in srgb, var(--bg) 62%, transparent) 42%, transparent 68%); -webkit-mask: linear-gradient(#000 66%, #0000 96%); mask: linear-gradient(#000 66%, #0000 96%); }
 .hero.over .wrap { grid-template-columns: 1fr; } .hero.over .wrap > * { max-width: 36rem; }
 .hero.over::after { display: none; } .hero.over:not(.wrap) { padding-bottom: var(--gap); }
-@media (max-width: 47.99rem) { .hero.over:not(.wrap) { align-items: start; padding-top: 2.5rem; padding-bottom: 19rem; min-height: 0; } .hero.over > .scene > svg { inset: auto auto 0 -95%; width: 225%; height: 82%; } .hero.over > .scene::after { background: linear-gradient(var(--bg) 25%, color-mix(in srgb, var(--bg) 78%, transparent) 62%, transparent 76%); -webkit-mask: none; mask: none; } }
+@media (max-width: 47.99rem) { .hero.over:not(.wrap) { align-items: start; padding-top: 2.5rem; padding-bottom: 19rem; min-height: 0; } .hero.over > .scene > svg { inset: auto auto 0 -95%; width: 225%; height: min(82%, 32rem); } .hero.over > .scene::after { background: linear-gradient(var(--bg) 25%, color-mix(in srgb, var(--bg) 78%, transparent) 62%, transparent 76%); -webkit-mask: none; mask: none; } }
 .scene + * { margin-top: 1.75rem; } :is(.rows, .split, .hero.over, .tiles) .scene + *, .hero .wrap > .scene + * { margin-top: 0; } main > .scene + * { margin-top: 0; }
 .hero .wrap:has(> .scene.band) { grid-template-columns: 1fr; gap: 2rem; }
 body[data-page]:not([data-page="index"]) .hero { --edge: none; --edge-h: 0rem; }
+@media (min-width: 60rem) { body[data-page]:not([data-page="index"]) .hero:not(.over, .flip) .wrap > :only-child:has(> h1):has(> p) { display: grid; grid-template-columns: 1.3fr 0.7fr; gap: 0 clamp(2rem, 6vw, 6rem); align-items: end; } body[data-page]:not([data-page="index"]) .hero:not(.over, .flip) .wrap > :only-child:has(> p) > * { grid-column: 2; margin-top: 0; } body[data-page]:not([data-page="index"]) .hero:not(.over, .flip) .wrap > :only-child:has(> p) > h1 { grid-column: 1; grid-row: 1 / span 4; max-width: none; } body[data-page]:not([data-page="index"]) .hero:not(.over, .flip) .wrap > :only-child > .actions { margin-top: 1.25rem; }
+body[data-page]:not([data-page="index"]) .hero .wrap:has(> h1:only-child) > h1, body[data-page]:not([data-page="index"]) .hero .wrap > :only-child > h1:only-child { max-width: 20ch; font-size: clamp(2.6rem, 1rem + 6vw, 6.5rem); } }
+h1.lead { font-size: var(--t-xxl); line-height: 1; } .facts + *, .rows + .btn, .tiles + * { margin-top: 2rem; }
+.also { display: flex; align-items: center; gap: 0.75rem; padding-left: 2.25rem; } .also select { width: auto; } form label.also[hidden] { display: none; }
 p + :is(h2, h3, ul, ol, dl, table, form, .sheet, .facts, .steps, .prices, .tiles, .rows) { margin-top: 1.75rem; } p + h2 { margin-top: 2.5rem; }
 .rows { display: grid; gap: clamp(3rem, 7vw, 6rem); } .rows > * { display: grid; gap: 1.25rem clamp(1.5rem, 5vw, 4.5rem); min-width: 0; } .rows > * > * { min-width: 0; }
 @media (min-width: 50rem) { .rows > * { grid-template-columns: 1.25fr 1fr; align-items: center; } .rows > :nth-child(even) > :first-child { order: 2; } .rows > :nth-child(even) { grid-template-columns: 1fr 1.25fr; } }
@@ -107,7 +113,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; } fieldset, form .ful
 @media (prefers-reduced-motion: no-preference) { .btn, .pick, .top nav a { transition: background-color 0.15s, transform 0.15s; } .btn:hover { transform: translateY(-2px); } @supports (animation-timeline: view()) { main > section:not(.hero) > .wrap > *, .rows > * { animation: kit-rise linear both; animation-timeline: view(); animation-range: entry 0% entry 55%; } } }
 @keyframes kit-rise { from { transform: translateY(2.5rem); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
-.tiles .scene { margin-bottom: 1.25rem; aspect-ratio: 5 / 4; } .tiles .scene + * { margin-top: 0; } .tiles > article { display: flex; flex-direction: column; } .tiles > article > .btn { margin-top: auto; align-self: start; } .tiles > article > .spec { margin-bottom: 1.5rem; }
+.tiles .scene { margin-bottom: 1.25rem; aspect-ratio: 5 / 4; } .tiles .scene + * { margin-top: 0; } .tiles > article { display: flex; flex-direction: column; } .tiles > article > p { flex: 1 0 auto; } .tiles > article > .btn { margin-top: auto; align-self: start; } .tiles > article > .spec { margin-bottom: 1.5rem; }
 :is(section.main, section.deep, .foot) { background-image: var(--grain, none); }
 .steps { counter-reset: s; display: grid; gap: 1.5rem; } .steps li { counter-increment: s; position: relative; padding-left: 4rem; min-height: 3rem; } .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; font: var(--weight) var(--t-xl)/1 var(--head); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 2rem; } .tiles > * { min-width: 0; }
@@ -152,6 +158,9 @@ export function connectForms(html: string, shared = false): string {
   return /<\/body>/i.test(done) ? done.replace(/<\/body>/i, () => `<script>${JS}</script>\n</body>`) : `${done}\n<script>${JS}</script>`;
 }
 
+/** The text a visitor reads. */
+export const words = (html: string): string => html.replace(/<(style|script|svg)\b[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ");
+
 const MARK = /\/\*\s*site-kit(?:\s*:\s*([a-z]+))?\s*\*\//;
 /** Is a marker still waiting to be replaced? */
 export const hasMarker = (source: string): boolean => MARK.test(source);
@@ -169,5 +178,5 @@ export function expandKit(raw: string): string {
     const look = named && named in THEMES ? named : own ? null : pickTheme(content);
     return look ? CSS.replace("/* end of site-kit */", () => `${themeCss(look)}\n/* end of site-kit */`) : CSS;
   });
-  return isKit(done) ? linkFonts(connectForms(done)) : connectForms(done);
+  return isKit(done) ? linkFonts(connectForms(addMark(done, words(content)))) : connectForms(done);
 }

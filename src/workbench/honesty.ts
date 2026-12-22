@@ -69,7 +69,7 @@ const DETAILS: RegExp[] = [
   /\b(?:grand(?:father|mother|dad|ma|pa|parents?)|great[- ]grand\w+|uncles?|aunts?|godfather|ancestors?)\b/gi,
   /[“"][^“”"\n]{25,160}[”"]/g,
   /\b(?:\d+(?:\.\d+)?|two|three|four|five|six|seven|eight|ten|twelve|twenty|thirty)[ -](?:metres?|meters?|feet|foot|ft|miles?|km|acres?|minutes?|mins|hours?|generations?|decades?|years?)\b/gi,
-  /\b(?:king|queen|double)[- ]?size(?:d)?\b|\b(?:champagne|prosecco|cider|hampers?|breakfast|binoculars|telescopes?|saunas?|log burners?|wood[- ]burn(?:er|ing stoves?)|copper|roll[- ]top|underfloor|skylights?|kitchenettes?|wi-?fi|parking|towels|robes|linen|toiletries|marshmallows|blankets?|hot chocolate|locally sourced|organic|vegan|gluten[- ]free|eco[- ]friendly|sustainabl[ey]|solar)\b/gi,
+  /\b(?:king|queen|double)[- ]?size(?:d)?\b|\b(?:champagne|prosecco|cider|hampers?|breakfast|binoculars|telescopes?|saunas?|log burners?|wood[- ]burn(?:er|ing stoves?)|copper|roll[- ]top|underfloor|skylights?|kitchenettes?|guides?|guided|wi-?fi|parking|towels|robes|linen|toiletries|marshmallows|blankets?|hot chocolate|locally sourced|organic|vegan|gluten[- ]free|eco[- ]friendly|sustainabl[ey]|solar)\b/gi,
   /\b(?:includes?|including|comes? with|complete with|equipped with|stocked with|we provide|provided)\b[^.!?\n]{4,60}/gi,
 ];
 export function inventedDetails(visible: string, facts: string[]): string[] {
