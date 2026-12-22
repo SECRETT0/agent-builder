@@ -1,7 +1,9 @@
 /**
  * The workbench: checking tools for the main skills, as a local MCP server.
  *
- *   node --import tsx scripts/workbench.ts ./sandbox [--allow-network]
+ *   node --import tsx scripts/workbench.ts ./sandbox [--for website] [--allow-network]
+ *
+ * --for offers only the tools one main skill needs: website, research, writing, data, campaign.
  *
  * It only reads and writes inside the given folder. --allow-network lets it fetch Google
  * Fonts for page checks and open the links in a research ledger; without it, it makes no
@@ -12,20 +14,21 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { createWorkbenchServer } from "../src/workbench/server";
+import { createWorkbenchServer, TOOL_SETS, type ToolSet } from "../src/workbench/server";
 
 const argv = process.argv.slice(2);
 const take = (flag: string, n: number) => { const i = argv.indexOf(flag); return i < 0 ? null : argv.splice(i, n + 1).slice(1); };
 const allowNetwork = take("--allow-network", 0) !== null;
+const only = take("--for", 1)?.[0] as ToolSet | undefined;
 const images = take("--images", 1)?.[0];
 const run = take("--run", 2);
 const dir = argv[0];
-if (!dir || !fs.existsSync(dir)) {
-  console.error("Usage: node --import tsx scripts/workbench.ts <folder> [--allow-network]");
+if (!dir || !fs.existsSync(dir) || (only && !(only in TOOL_SETS))) {
+  console.error(`Usage: node --import tsx scripts/workbench.ts <folder> [--for ${Object.keys(TOOL_SETS).join("|")}] [--allow-network]`);
   process.exit(2);
 }
 
-const server = createWorkbenchServer({ dir, allowNetwork });
+const server = createWorkbenchServer({ dir, allowNetwork, only });
 if (!run) {
   const { StdioServerTransport } = await import("@modelcontextprotocol/sdk/server/stdio.js");
   await server.connect(new StdioServerTransport());

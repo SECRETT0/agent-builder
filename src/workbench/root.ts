@@ -35,10 +35,11 @@ export class Root {
   }
 
   /** A path to write: its nearest existing parent must be inside the folder and so must an existing target. */
-  writable(given: string, extension: string): string {
+  writable(given: string, extension: string | string[]): string {
     const p = this.locate(given);
     this.assertInside(p, given);
-    if (path.extname(p).toLowerCase() !== extension) throw new Error(`"${given}" must end in ${extension}`);
+    const allowed = [extension].flat();
+    if (!allowed.includes(path.extname(p).toLowerCase())) throw new Error(`"${given}" must end in ${allowed.join(", ")}`);
     let parent = path.dirname(p);
     while (!fs.existsSync(parent)) parent = path.dirname(parent);
     this.assertInside(fs.realpathSync(parent), given);

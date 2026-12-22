@@ -1,0 +1,836 @@
+/**
+ * Agent Builder: build and run agents from the terminal. Plain commands, no menus.
+ *
+ *   agent-builder new              create an agent (a few short questions)
+ *   agent-builder chat <agent>     chat with it; tools that change things ask first
+ *   agent-builder help             every command
+ *
+ * Without `npm link`, use `npm run cli -- <command>` from this folder.
+ */
+import "./bootstrap";
+import readline from "node:readline/promises";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { stdin, stdout } from "node:process";
+import type { ModelMessage } from "ai";
+
+const { getDb } = await import("../src/lib/db");
+const repo = await import("../src/lib/repo");
+const { providerStatus, listOllamaModels, listCompatibleModels, getModel } = await import("../src/lib/models");
+const { PROVIDER_IDS } = await import("../src/lib/providers");
+const { defaultSkillsDir, listSkills } = await import("../src/lib/skills");
+const { createAgentWizard, connectWizard, parseArgs, applyAgentEdits, setToolPermission, EDIT_FLAGS } = await import("../src/lib/cli/wizard");
+const { chatTurn, style } = await import("../src/lib/cli/chat-session");
+const { assembleAgentTools } = await import("../src/lib/agent-tools");
+const { assertOfflineAllowed, isOffline, agentOfflineViolations } = await import("../src/lib/offline-service");
+const { installEgressGuard } = await import("../src/lib/egress-install");
+const { getApprovalSecret } = await import("../src/lib/approval-secret");
+const { appendApproval, verifyApprovalLog, listApprovals } = await import("../src/lib/approval-log");
+const { testConnection, closeAllPooledClients, findModuleDir } = await import("../src/lib/mcp");
+const { trustTools } = await import("../src/lib/trust");
+const { comparePins } = await import("../src/lib/tool-pins");
+const { effectiveSetting } = await import("../src/lib/tool-policy");
+const { envFilePath, upsertEnvFile } = await import("../src/lib/secrets");
+const { runProbes } = await import("../src/lib/probe");
+const { saveHistoryAsTest, replayTestCase } = await import("../src/lib/replay-service");
+const { diffToolCalls, costOf } = await import("../src/lib/replay");
+const { exportAgent, importPlugin } = await import("../src/lib/plugin-service");
+const { zipFolder } = await import("../src/lib/zip");
+const { DEFAULT_SANDBOX } = await import("../src/lib/sandbox");
+const { findConnector } = await import("../src/lib/connector-catalog");
+const { catalogWizard, saveCatalogConnection, searchCatalog, catalogNeeds } = await import("../src/lib/cli/wizard");
+const { authorizeConnection, SignInRequiredError } = await import("../src/lib/oauth");
+const { browserCommand } = await import("../src/lib/cli/open-url");
+const { setupWizard, checkKey } = await import("../src/lib/cli/setup");
+const { MAIN_SKILLS, findMainSkill, mainSkillStatus, createAgentWithSkills, attachMainSkill } = await import("../src/lib/main-skills");
+const { runDoctor } = await import("../src/lib/doctor");
+const { SEED_AGENT_ID } = await import("../src/lib/seed");
+const { isSignedIn } = await import("../src/lib/oauth");
+
+installEgressGuard();
+const db = getDb();
+const ROOT = process.cwd(); // your home folder (see scripts/bootstrap.ts)
+const PKG = process.env.AGENT_BUILDER_PACKAGE!;
+const BIN = "agent-builder";
+
+// Readline is opened only when a command needs to ask something, so `serve` can hand stdin
+// to the MCP server untouched. Lines are read through the iterator, which buffers, so piped
+// answers (scripts, tests) are not lost between questions.
+let rl = null as readline.Interface | null;
+let lines: AsyncIterator<string> | null = null;
+class EndOfInput extends Error {}
+
+const io = {
+  write: (s: string) => { stdout.write(s); },
+  ask: async (q: string) => {
+    if (!rl) {
+      rl = readline.createInterface({ input: stdin, output: stdout, terminal: stdin.isTTY });
+      lines = rl[Symbol.asyncIterator]();
+      rl.on("SIGINT", onInterrupt);
+    }
+    stdout.write(q);
+    const next = await lines!.next();
+    if (next.done) throw new EndOfInput();
+    if (!stdin.isTTY) stdout.write(`${next.value}\n`); // echo piped answers so transcripts read naturally
+    return next.value;
+  },
+  confirm: async (q: string) => {
+    for (;;) {
+      const a = (await io.ask(`${q} [y/N] `)).trim().toLowerCase();
+      if (a === "" || a === "n" || a === "no") return false;
+      if (a === "y" || a === "yes") return true;
+    }
+  },
+};
+
+// Ctrl+C stops the answer being written; a second Ctrl+C (or one at a prompt) quits.
+let turnAbort: AbortController | null = null;
+function onInterrupt() {
+  if (turnAbort && !turnAbort.signal.aborted) { turnAbort.abort(); return; }
+  stdout.write("\n");
+  process.exit(130);
+}
+process.on("SIGINT", onInterrupt);
+
+class UserError extends Error {}
+const fail = (msg: string): never => { throw new UserError(msg); };
+const say = (s = "") => io.write(`${s}\n`);
+
+const localModels = async (p: string) =>
+  p === "ollama" ? (await listOllamaModels()).models : p === "openai-compatible" ? (await listCompatibleModels()).models : [];
+
+function findAgent(nameOrId: string | undefined) {
+  const all = repo.listAgents(db);
+  if (!nameOrId) {
+    if (all.length === 1) return all[0];
+    return fail(all.length ? `Which agent? ${all.map((a) => `"${a.name}"`).join(", ")}` : `No agents yet. Create one: ${BIN} new`);
+  }
+  const t = nameOrId.trim().toLowerCase();
+  const exact = repo.getAgent(db, nameOrId) ?? all.find((a) => a.name.toLowerCase() === t);
+  if (exact) return exact;
+  const prefix = all.filter((a) => a.name.toLowerCase().startsWith(t));
+  if (prefix.length === 1) return prefix[0];
+  return fail(prefix.length ? `"${nameOrId}" matches ${prefix.map((a) => `"${a.name}"`).join(", ")}. Be more specific.` : `No agent called "${nameOrId}". See: ${BIN} agents`);
+}
+
+function findConnection(name: string | undefined) {
+  if (!name) fail(`Which connection? See: ${BIN} connections`);
+  const c = repo.listConnections(db).find((x) => x.name.toLowerCase() === name!.toLowerCase() || x.id === name);
+  return c ?? fail(`No connection called "${name}". See: ${BIN} connections`);
+}
+
+function findTest(ref: string | undefined) {
+  if (!ref) fail(`Which test? See: ${BIN} tests`);
+  const all = repo.listTestCases(db);
+  const r = ref!.toLowerCase();
+  const exact = all.filter((t) => t.id.startsWith(ref!) || t.name.toLowerCase() === r);
+  const m = exact.length ? exact : all.filter((t) => t.name.toLowerCase().startsWith(r));
+  if (m.length === 1) return m[0];
+  return fail(m.length ? `"${ref}" matches ${m.length} tests. Use more of the id.` : `No test "${ref}". See: ${BIN} tests`);
+}
+
+function parseModelKey(key: string | undefined) {
+  const i = key?.indexOf(":") ?? -1;
+  if (!key || i < 1 || !key.slice(i + 1) || !(PROVIDER_IDS as readonly string[]).includes(key.slice(0, i))) {
+    fail(`Give a model as provider:model, e.g. ollama:llama3.2. Providers: ${PROVIDER_IDS.join(", ")}`);
+  }
+  return { provider: key!.slice(0, i) as (typeof PROVIDER_IDS)[number], modelId: key!.slice(i + 1) };
+}
+
+const skillList = () => listSkills(defaultSkillsDir()).skills.map(({ name, description }) => ({ name, description }));
+const short = (id: string) => id.slice(0, 8);
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+// ── Agents ────────────────────────────────────────────────────────────────────
+
+/** A model that should work now: a configured cloud provider first, then an installed local model. */
+async function defaultModel() {
+  const status = providerStatus();
+  const cloud = status.find((p) => !p.local && p.configured);
+  if (cloud) return { provider: cloud.id, modelId: cloud.models[0], temperature: 0.3 };
+  const installed = await localModels("ollama");
+  if (installed.length) return { provider: "ollama" as const, modelId: installed[0], temperature: 0.3 };
+  return null;
+}
+
+const COMING_SOON = "More main skills are on the way: deep research, data analysis with spreadsheets, and marketing campaigns.";
+
+/** Main skills that can be picked now, and the names of ones still waiting for their files. */
+function mainSkillsNow() {
+  const folders = skillList();
+  return {
+    ready: MAIN_SKILLS.filter((m) => mainSkillStatus(m, folders).available),
+    waiting: MAIN_SKILLS.filter((m) => !mainSkillStatus(m, folders).available),
+  };
+}
+
+async function newAgent(o: { name?: string; skills?: string; custom?: boolean; chosen?: { provider: string; modelId: string } | null } = {}) {
+  const folders = skillList();
+  if (o.custom) {
+    const agent = await createAgentWizard(io, { db, providers: providerStatus(), localModels: localModels as never, skills: folders });
+    say(`\n${style.green("Created")} ${style.bold(agent.name)}.`);
+    say(style.dim(`Chat: ${BIN} chat "${agent.name}"   Change it: ${BIN} edit "${agent.name}" --help`));
+    return agent;
+  }
+  const model = (o.chosen ? { ...o.chosen, temperature: 0.3 } : await defaultModel()) as Awaited<ReturnType<typeof defaultModel>> ?? fail(`Set up a model first: ${BIN} setup`);
+  const { ready, waiting } = mainSkillsNow();
+
+  let picks: typeof MAIN_SKILLS = [];
+  let name = o.name;
+  if (o.skills) {
+    picks = o.skills.split(",").map((id) => findMainSkill(id) ?? fail(`No main skill "${id}". Main skills: ${MAIN_SKILLS.map((m) => m.id).join(", ")}`));
+  } else {
+    name ??= (await io.ask(`\n${style.bold("Name your agent")} [My agent]: `)).trim() || "My agent";
+    say(`\n${style.bold("Which skills should it have?")} ${style.dim("(numbers like 1,2, or blank for none)")}`);
+    ready.forEach((m, i) => say(`  ${style.dim(`${i + 1}.`)} ${m.name} ${style.dim(`- ${m.description}`)}`));
+    if (waiting.length) say(style.dim(`  Coming soon: ${waiting.map((m) => m.name).join(", ")}`));
+    say(style.dim(`  ${COMING_SOON}`));
+    for (;;) {
+      const a = (await io.ask("Skills: ")).trim();
+      if (!a) break;
+      const nums = a.split(/[\s,]+/).map(Number);
+      if (nums.every((n) => Number.isInteger(n) && n >= 1 && n <= ready.length)) { picks = [...new Set(nums)].map((n) => ready[n - 1]); break; }
+      say(`  Use numbers from 1 to ${ready.length}.`);
+    }
+  }
+  const { agent, created } = createAgentWithSkills(db, { name: name ?? "My agent", model, picks, folders });
+  say(`\n${style.green("Created")} ${style.bold(agent.name)} ${style.dim(`(${agent.model.provider}:${agent.model.modelId}${picks.length ? ` · ${picks.map((m) => m.name).join(", ")}` : ""})`)}`);
+  for (const c of created) await testAndTrust(c, true);
+  if (picks[0]) say(style.dim(`Try: "${picks[0].tryIt}"`));
+  say(style.dim(`Add skills later: ${BIN} edit "${agent.name}" --add-skill <name>   (see ${BIN} skills)`));
+  return agent;
+}
+
+async function setup() {
+  say(`${style.bold("Welcome to Agent Builder.")} ${style.dim(`Your agents and keys are kept in ${ROOT}`)}`);
+  const picked = await setupWizard(io, {
+    fetch: (u, i) => fetch(u, i),
+    openUrl: openInBrowser,
+    ollamaModels: listOllamaModels,
+    saveKey: (k, v) => { upsertEnvFile(envFilePath(), { [k]: v }); process.env[k] = v; },
+  });
+  if (!picked) return null;
+  // The example agent defaults to Claude; move it to the model you just set up if it can't run.
+  const seedAgent = repo.getAgent(db, SEED_AGENT_ID);
+  const seedProvider = seedAgent && providerStatus().find((p) => p.id === seedAgent.model.provider);
+  if (seedAgent && seedProvider && !seedProvider.configured) repo.updateAgent(db, seedAgent.id, { ...seedAgent, model: { ...seedAgent.model, ...picked } });
+  say(`${style.green("Ready:")} ${picked.provider}:${picked.modelId}`);
+  const agent = await newAgent({ chosen: picked });
+  if (await io.confirm("Chat with it now?")) await chat(agent);
+  return agent;
+}
+
+const needsSetup = () => !providerStatus().some((p) => !p.local && p.configured) && !repo.listAgents(db).some((a) => a.model.provider === "ollama" || a.model.provider === "openai-compatible");
+
+function showAgent(a: ReturnType<typeof findAgent>) {
+  say(`${style.bold(a.name)} ${style.dim(short(a.id))}`);
+  say(`  model         ${a.model.provider}:${a.model.modelId} ${style.dim(`(temperature ${a.model.temperature}, up to ${a.maxSteps} steps a turn)`)}`);
+  say(`  instructions  ${a.systemPrompt.replace(/\s+/g, " ")}`);
+  say(`  skills        ${a.skills.join(", ") || "none"}`);
+  if (!a.connectionIds.length) say("  connections   none");
+  for (const id of a.connectionIds) {
+    const c = repo.getConnection(db, id);
+    if (!c) { say(style.yellow("  connection    (deleted)")); continue; }
+    say(`  connection    ${c.name} ${style.dim(`(${plural(c.tools.length, "tool")}${c.sandbox.enabled ? ", sandboxed" : ""})`)}`);
+    for (const t of c.tools) {
+      const st = effectiveSetting(a.toolSettings, c.id, t);
+      say(style.dim(`      ${!st.enabled ? "off" : st.requireApproval ? "ask" : "run"}  ${c.name}/${t.name}`));
+    }
+  }
+  const v = agentOfflineViolations(db, { provider: a.model.provider, connectionIds: a.connectionIds });
+  say(style.dim(`  offline mode  ${v.length ? `would block it: ${v.join(" ")}` : "can run it"}`));
+  say(style.dim(`\n  Change a tool: ${BIN} tool "${a.name}" <connection>/<tool> run|ask|off`));
+}
+
+function editUsage(name = "<agent>") {
+  say(`${BIN} edit "${name}" [options]
+
+  --name <text>                 rename
+  --model <provider:model>      e.g. ollama:llama3.2, anthropic:claude-sonnet-5-6
+  --temperature <0-2>
+  --instructions "<text>"       the system prompt
+  --description "<text>"
+  --skills a,b                  replace the skill list   (--add-skill x, --remove-skill x)
+  --connections a,b             replace connections      (--add-connection x, --remove-connection x)
+  --max-steps <1-100>           tool steps per turn
+
+  Tool permissions: ${BIN} tool "${name}" <connection>/<tool> run|ask|off`);
+}
+
+// ── Chat ──────────────────────────────────────────────────────────────────────
+
+async function chat(agent: ReturnType<typeof findAgent>) {
+  const secret = getApprovalSecret();
+  assertOfflineAllowed(db, { provider: agent.model.provider, connectionIds: agent.connectionIds });
+  const model = getModel(agent.model);
+  const modelKey = `${agent.model.provider}:${agent.model.modelId}`;
+  say(`\n${style.bold(agent.name)} ${style.dim(`${modelKey} · ${plural(agent.skills.length, "skill")} · ${plural(agent.connectionIds.length, "connection")}${isOffline(db) ? " · offline mode" : ""}`)}`);
+  io.write(style.dim("Connecting… "));
+  let runId: string | null = null;
+  const newLogger = () => {
+    const run = repo.startRun(db, { agentId: agent.id, conversationId: null, model: modelKey });
+    runId = run.id;
+    let finished = false;
+    return {
+      event: (type: Parameters<typeof repo.logEvent>[2], payload: unknown) => repo.logEvent(db, run.id, type, payload),
+      finish: (p: Parameters<typeof repo.finishRun>[2]) => { if (!finished) { finished = true; repo.finishRun(db, run.id, p); } },
+    };
+  };
+  const setup = newLogger();
+  let kit;
+  try {
+    kit = await assembleAgentTools(db, agent, setup);
+  } catch (e) {
+    setup.finish({ status: "error", steps: 0, inputTokens: 0, outputTokens: 0, error: (e as Error).message });
+    say("");
+    throw e;
+  }
+  setup.finish({ status: "completed", steps: 0, inputTokens: 0, outputTokens: 0 });
+  const withheld = repo.getRunEvents(db, runId!).filter((e) => e.type === "tool-definition-changed");
+  const mcpTools = Object.keys(kit.tools).filter((n) => n !== "load_skill" && n !== "read_skill_file");
+  say(style.dim(`${plural(mcpTools.length, "tool")} ready (${kit.approvalRequired.length} ask first).`));
+  for (const u of kit.unavailable) {
+    say(style.yellow(`Couldn't start "${u.name}", so its tools are left out of this chat: ${u.error.split("\n")[0]}`));
+    say(style.dim(`  Check it with: ${BIN} test "${u.name}"   (or ${BIN} doctor)`));
+  }
+  for (const e of withheld) {
+    const p = e.payload as { connection?: string; changed?: string[]; added?: string[] };
+    say(style.yellow(`Held back from ${p.connection ?? "a connection"} because they changed: ${[...(p.changed ?? []), ...(p.added ?? [])].join(", ")}. Check with: ${BIN} review "${p.connection}"`));
+  }
+  say(style.dim("Type a message. /save-test [name] keeps this conversation as a test, /new starts over, /exit quits."));
+
+  const history: ModelMessage[] = [];
+  const usage = { input: 0, output: 0 };
+  for (;;) {
+    const line = (await io.ask(`\n${style.bold("you ›")} `)).trim();
+    if (!line) continue;
+    if (line === "/exit" || line === "/quit") return;
+    if (line === "/new") { history.length = 0; usage.input = usage.output = 0; say(style.dim("Started a new conversation.")); continue; }
+    if (line === "/help") { say(style.dim("/save-test [name]  /new  /exit. Tools that change things ask before they run.")); continue; }
+    if (line === "/save-test" || line.startsWith("/save-test ")) {
+      try {
+        const tc = saveHistoryAsTest(db, { agentId: agent.id, history, model: modelKey, usage, name: line.slice(10).trim() });
+        say(`${style.green("Saved test")} "${tc.name}" ${style.dim(`(${short(tc.id)}, ${plural(tc.recording.calls.length, "tool call")}). Replay: ${BIN} replay ${short(tc.id)} --model provider:model`)}`);
+      } catch (e) { say(style.red((e as Error).message)); }
+      continue;
+    }
+    if (line.startsWith("/")) { say(style.dim("Commands: /save-test [name], /new, /exit")); continue; }
+    io.write(`${style.bold(agent.name)} › `);
+    turnAbort = new AbortController();
+    const r = await chatTurn({
+      model, agent, skills: kit.skills, tools: kit.tools, approvalRequired: kit.approvalRequired,
+      approvalSecret: secret, isActionTool: (n) => kit.actionTools.has(n), newLogger,
+      onDecision: (d) => appendApproval(db, secret, { runId, toolName: d.toolName, input: d.input, approved: d.approved }),
+      abortSignal: turnAbort.signal,
+    }, history, line, io).finally(() => { turnAbort = null; });
+    usage.input += r.usage.input;
+    usage.output += r.usage.output;
+  }
+}
+
+// ── Connections ───────────────────────────────────────────────────────────────
+
+async function testAndTrust(c: ReturnType<typeof findConnection>, quiet = false) {
+  if (isOffline(db)) {
+    const v = agentOfflineViolations(db, { provider: "ollama", connectionIds: [c.id] }).filter((x) => x.includes(`"${c.name}"`));
+    if (v.length) { say(style.yellow(`Offline mode won't run it: ${v.join(" ")}`)); return; }
+  }
+  io.write(style.dim(`Testing ${c.name}… `));
+  try {
+    const tools = await testConnection(c);
+    repo.recordConnectionTest(db, c.id, { tools });
+    const t = trustTools(db, c.id, tools);
+    say(`${style.green("works")}: ${plural(tools.length, "tool")}`);
+    if (quiet) return;
+    for (const tool of tools) say(style.dim(`  ${tool.annotations?.readOnlyHint ? "  " : "! "}${tool.name}`));
+    say(style.dim("  (! = asks before running unless you change it)"));
+    if (t.changed.length || t.added.length) {
+      say(style.yellow(`${plural(t.changed.length + t.added.length, "tool")} changed or appeared since you accepted this server, and agents won't get them until you check: ${BIN} review "${c.name}"`));
+    }
+  } catch (e) {
+    repo.recordConnectionTest(db, c.id, { error: (e as Error).message });
+    say(style.red(`failed: ${(e as Error).message}`));
+    if (e instanceof SignInRequiredError) { say(style.dim(`Sign in: ${BIN} signin "${c.name}"`)); return; }
+    say(style.dim(`The connection is saved. Fix the server and run ${BIN} test "${c.name}", or remove it: ${BIN} disconnect "${c.name}"`));
+  }
+}
+
+/** Is a program available, the way a server would be started (PATH, and PATHEXT on Windows)? */
+function onPath(command: string) {
+  if (path.isAbsolute(command)) return fs.existsSync(command);
+  const exts = process.platform === "win32" ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT").split(";") : [""];
+  return (process.env.PATH ?? "").split(path.delimiter).some((dir) => exts.some((e) => dir && fs.existsSync(path.join(dir, command + e))));
+}
+
+function openInBrowser(url: string) {
+  try {
+    const { command, args } = browserCommand(process.platform, url);
+    spawn(command, args, { stdio: "ignore", detached: true }).on("error", () => {}).unref();
+  } catch { /* the printed link is enough */ }
+}
+
+async function signIn(c: ReturnType<typeof findConnection>) {
+  if (!c.oauth) fail(`"${c.name}" doesn't use a browser sign-in.`);
+  say(`Signing in to ${c.name}. Your browser should open; if it doesn't, open this link:`);
+  await authorizeConnection(db, c.id, {
+    onUrl: (url) => { say(`\n  ${url}\n`); openInBrowser(url); say(style.dim("Waiting for you to finish in the browser (Ctrl+C to stop)…")); },
+  });
+  say(style.green("Signed in."));
+}
+
+async function review(c: ReturnType<typeof findConnection>, accept: boolean) {
+  io.write(style.dim(`Asking ${c.name} for its tools… `));
+  const live = await testConnection(c);
+  repo.recordConnectionTest(db, c.id, { tools: live });
+  if (!repo.hasToolPins(db, c.id)) { repo.setToolPins(db, c.id, live); say(`accepted ${plural(live.length, "tool")} (first use).`); return; }
+  const d = comparePins(live, repo.getToolPins(db, c.id));
+  if (!d.changed.length && !d.added.length && !d.removed.length) { say(`${style.green("no changes")}: ${plural(live.length, "tool")} match what you accepted.`); return; }
+  say("");
+  for (const { tool, pinned } of d.changed) {
+    say(`${style.yellow("changed")} ${tool.name}`);
+    if ((pinned.description ?? "") !== (tool.description ?? "")) say(style.dim(`  was: ${pinned.description ?? ""}\n  now: ${tool.description ?? ""}`));
+    if (JSON.stringify(pinned.inputSchema) !== JSON.stringify(tool.inputSchema)) say(style.dim(`  inputs was: ${JSON.stringify(pinned.inputSchema)}\n  inputs now: ${JSON.stringify(tool.inputSchema)}`));
+    if (JSON.stringify(pinned.annotations ?? {}) !== JSON.stringify(tool.annotations ?? {})) say(style.dim(`  hints was: ${JSON.stringify(pinned.annotations ?? {})}\n  hints now: ${JSON.stringify(tool.annotations ?? {})}`));
+  }
+  for (const t of d.added) say(`${style.yellow("new")}     ${t.name} ${style.dim(t.description ?? "")}`);
+  for (const n of d.removed) say(`${style.dim("removed")} ${n}`);
+  say(style.dim("\nChanged and new tools are held back from agents until you accept them. A tool description that changes can carry new instructions for the model, so read it first."));
+  if (accept || (await io.confirm(`Accept the current tools of "${c.name}"?`))) {
+    repo.setToolPins(db, c.id, live);
+    say(style.green("Accepted."));
+  }
+}
+
+// ── Models, tests, privacy ────────────────────────────────────────────────────
+
+async function probe(key: string | undefined) {
+  const m = parseModelKey(key);
+  assertOfflineAllowed(db, { provider: m.provider, connectionIds: [] });
+  say(style.dim(`Checking ${m.provider}:${m.modelId} with small tool-calling tasks. This can take a few minutes on a local model.`));
+  const results = await runProbes(getModel({ ...m, temperature: 0 }));
+  for (const r of results) {
+    say(`${r.pass ? style.green("pass") : style.red("fail")} ${r.label} ${style.dim(`${(r.ms / 1000).toFixed(1)}s${r.repaired ? `, ${r.repaired} repaired` : ""}${r.pass ? "" : ` · ${r.detail}`}`)}`);
+  }
+  repo.saveProbe(db, m.provider, m.modelId, results);
+  say(`${results.filter((r) => r.pass).length}/${results.length} passed. ${style.dim(`Shown in ${BIN} models.`)}`);
+}
+
+async function replay(ref: string | undefined, modelKey: string | undefined) {
+  const tc = findTest(ref);
+  const key = modelKey ?? tc.model;
+  parseModelKey(key);
+  say(style.dim(`Replaying "${tc.name}" on ${key}. Recorded tool results are reused, nothing that changes things runs.`));
+  const run = await replayTestCase(db, tc.id, key);
+  const r = run.result;
+  const diff = diffToolCalls(tc.recording.calls, r.calls.map((c) => ({ toolName: c.toolName, input: c.input })));
+  for (const d of diff) {
+    if (d.kind === "same") say(`${style.green("same   ")} ${d.actual.toolName}`);
+    else if (d.kind === "changed") say(`${style.yellow("changed")} ${d.actual.toolName} ${style.dim(`was ${JSON.stringify(d.expected.input)} now ${JSON.stringify(d.actual.input)}`)}`);
+    else if (d.kind === "missing") say(`${style.red("missing")} ${d.expected.toolName} ${style.dim(JSON.stringify(d.expected.input))}`);
+    else say(`${style.yellow("extra  ")} ${d.actual.toolName} ${style.dim(JSON.stringify(d.actual.input))}`);
+  }
+  if (!diff.length) say(style.dim("No tool calls either time."));
+  const blocked = r.calls.filter((c) => c.source === "blocked").length;
+  if (blocked) say(style.dim(`${plural(blocked, "new call")} to tools that change things were blocked, not run.`));
+  const prices = repo.getPrices(db);
+  const before = costOf({ input: tc.inputTokens, output: tc.outputTokens }, prices[tc.model] ?? null);
+  const after = costOf(r.usage, prices[key] ?? null);
+  const money = (c: number | null) => (c === null ? "" : ` ($${c.toFixed(4)})`);
+  say(style.dim(`tokens: recorded ${tc.inputTokens}/${tc.outputTokens}${money(before)}, now ${r.usage.input}/${r.usage.output}${money(after)} · ${plural(r.steps, "step")}`));
+  if (r.error) say(style.red(r.error));
+  say(`\n${style.bold("Final answer")}\n${r.text || style.dim("(none)")}`);
+}
+
+// ── Help ──────────────────────────────────────────────────────────────────────
+
+function help() {
+  const agents = repo.listAgents(db);
+  say(`${style.bold("Agent Builder")} · agents from an LLM, skills and MCP connectors, in your terminal
+${agents.length ? style.dim(`Your agents: ${agents.map((a) => a.name).join(", ")}`) : style.dim(`No agents yet. Start with: ${BIN} new`)}
+
+${style.bold("Agents")}
+  setup                              pick a model and save its key (runs by itself the first time)
+  new                                create an agent: a name and its main skills
+  new ${MAIN_SKILLS.map((m) => m.id).join(",")} [--name X]   the same without questions
+  new --custom                       choose model, microskills and connections yourself
+  chat <agent>                       chat (/save-test, /new, /exit inside)
+  agents                             list agents
+  show <agent>                       model, skills, connections and each tool's permission
+  edit <agent> --model p:m ...       change it (edit <agent> --help for all options)
+  tool <agent> <conn>/<tool> run|ask|off   one tool's permission
+  delete <agent>
+  export <agent> [--zip]             Agent Plugin folder in exports/
+  import <folder>                    install an Agent Plugin (skills, servers, agent)
+  serve <agent> [--config]           run the agent as an MCP server (stdio), or print the config
+
+${style.bold("Skills")}
+  skills                             main skills and microskills
+  skills new <name>                  start a SKILL.md
+
+${style.bold("Connections (MCP servers)")}
+  connectors [word]                  ready-made ones: Google, Microsoft, website builders, …
+  connect <id>                       add one from that list (asks only what it needs)
+  connect                            add any other server (command or URL)
+  signin <connection>                sign in again when a sign-in expired or was revoked
+  connections                        list them
+  test <connection>                  connect and list its tools
+  review <connection> [--yes]        see tools that changed since you accepted them
+  sandbox <connection> on|off        run a local server in a sandbox (Linux bwrap, macOS sandbox-exec)
+  disconnect <connection>
+
+${style.bold("Models")}
+  models                             providers, keys, local models and check scores
+  probe <provider:model>             check how well a model calls tools
+  price <provider:model> <in> <out>  $ per million tokens, for cost estimates (or: off)
+
+${style.bold("Tests")}
+  tests [agent]                      saved conversations
+  replay <test> [--model p:m]        rerun a test on any model and compare tool calls
+  delete-test <test>
+
+${style.bold("Privacy and logs")}
+  runs [n]                           recent runs with tokens and errors
+  log <run>                          everything that happened in one run
+  approvals [n]                      your allow/deny decisions, with a tamper check
+  offline [on|off]                   only local models and servers
+  network [clear]                    every host contacted, and what offline mode blocked
+
+${style.bold("Problems?")}
+  doctor                             check everything and say how to fix it
+
+Your agents, keys (.env.local) and files are in ${ROOT}`);
+}
+
+// ── Commands ──────────────────────────────────────────────────────────────────
+
+const argv = process.argv.slice(2);
+const cmd = argv[0] ?? "";
+const { positional, flags } = parseArgs(argv.slice(1));
+const arg = positional.join(" ").trim() || undefined;
+
+try {
+  switch (cmd) {
+    case "":
+      if (needsSetup()) await setup();
+      else help();
+      break;
+    case "setup":
+      await setup();
+      break;
+    case "doctor": {
+      const { skills, invalid } = listSkills(defaultSkillsDir());
+      say(style.dim("Checking your setup…"));
+      const findings = await runDoctor(db, {
+        nodeVersion: process.versions.node, platform: process.platform, home: ROOT,
+        writable: (d) => { try { fs.accessSync(d, fs.constants.W_OK); return true; } catch { return false; } },
+        env: process.env, skills, invalidSkills: invalid,
+        checkKey: (p, k) => checkKey(p, k),
+        ollamaModels: listOllamaModels,
+        onPath, signedIn: isSignedIn,
+        approvalLogOk: () => verifyApprovalLog(db, getApprovalSecret()).ok,
+      });
+      let area = "";
+      for (const f of findings) {
+        if (f.area !== area) { area = f.area; say(`\n${style.bold(area)}`); }
+        const mark = f.status === "ok" ? style.green("✓") : f.status === "warn" ? style.yellow("!") : style.red("✗");
+        say(`  ${mark} ${f.title}${f.detail ? style.dim(` · ${f.detail}`) : ""}`);
+        if (f.fix && f.status !== "ok") say(`      ${f.fix}`);
+      }
+      const bad = findings.filter((f) => f.status === "fail").length;
+      say(bad ? `\n${style.red(`${bad} problem${bad === 1 ? "" : "s"} to fix.`)}` : `\n${style.green("Everything looks good.")}`);
+      if (bad) process.exitCode = 1;
+      break;
+    }
+    case "help":
+    case "--help":
+    case "-h":
+      help();
+      break;
+
+    case "new": {
+      if (needsSetup()) { await setup(); break; }
+      const a = await newAgent({ name: typeof flags.name === "string" ? flags.name : undefined, skills: typeof flags.skills === "string" ? flags.skills : positional.join(",") || undefined, custom: Boolean(flags.custom) });
+      if (await io.confirm("Chat with it now?")) await chat(a);
+      break;
+    }
+    case "chat":
+      await chat(findAgent(arg));
+      break;
+    case "agents":
+    case "list": {
+      const agents = repo.listAgents(db);
+      if (!agents.length) say(`No agents yet. Create one: ${BIN} new`);
+      for (const a of agents) say(`${style.bold(a.name)} ${style.dim(`${a.model.provider}:${a.model.modelId} · skills: ${a.skills.join(", ") || "none"} · ${plural(a.connectionIds.length, "connection")}`)}`);
+      break;
+    }
+    case "show":
+      showAgent(findAgent(arg));
+      break;
+    case "edit": {
+      if (flags.help || !Object.keys(flags).length) { editUsage(positional[0]); break; }
+      let target = findAgent(positional[0]);
+      if (typeof flags["add-skill"] === "string") {
+        const rest: string[] = [];
+        for (const id of flags["add-skill"].split(",").map((x) => x.trim()).filter(Boolean)) {
+          const m = findMainSkill(id);
+          if (!m) { rest.push(id); continue; }
+          const r = attachMainSkill(db, target, m, skillList());
+          target = r.agent;
+          say(`${style.green("Added")} ${m.name}${r.created.length ? style.dim(` with ${r.created.map((c) => c.name).join(", ")}`) : ""}.`);
+          for (const c of r.created) await testAndTrust(c, true);
+        }
+        if (rest.length) flags["add-skill"] = rest.join(","); else delete flags["add-skill"];
+      }
+      if (!Object.keys(flags).length) break;
+      const saved = applyAgentEdits(db, target, flags, skillList());
+      say(`${style.green("Saved")} ${saved.name}.`);
+      if (positional.length > 1) say(style.yellow(`Ignored "${positional.slice(1).join(" ")}". Put names with spaces in quotes.`));
+      break;
+    }
+    case "tool": {
+      const [name, ref, mode] = positional;
+      if (!ref || !mode) fail(`Usage: ${BIN} tool <agent> <connection>/<tool> run|ask|off`);
+      setToolPermission(db, findAgent(name), ref, mode);
+      say(`${style.green("Saved")}: ${ref} ${mode === "run" ? "runs without asking" : mode === "ask" ? "asks first" : "is off"}.`);
+      break;
+    }
+    case "delete": {
+      const a = findAgent(arg);
+      if (flags.yes || (await io.confirm(`Delete "${a.name}" and its run history?`))) { repo.deleteAgent(db, a.id); say("Deleted."); }
+      break;
+    }
+    case "export": {
+      const a = findAgent(arg);
+      const out = exportAgent(db, a.id);
+      say(`${style.green("Exported")} ${path.relative(ROOT, out.dir)}/`);
+      for (const n of out.warnings) say(style.dim(`  ${n}`));
+      if (flags.zip) {
+        const file = `${out.dir}.zip`;
+        fs.writeFileSync(file, zipFolder(out.dir));
+        say(`${style.green("Zipped")} ${path.relative(ROOT, file)}`);
+      }
+      break;
+    }
+    case "import": {
+      if (!arg) fail(`Usage: ${BIN} import <plugin folder>`);
+      const dir = path.resolve(process.env.AB_CALLER_CWD ?? ROOT, arg!);
+      const r = importPlugin(db, dir);
+      say(`${style.green("Imported")} ${plural(r.skills.length, "skill")}, ${plural(r.connections.length, "connection")}${r.agentId ? `, agent "${repo.getAgent(db, r.agentId)?.name}"` : ""}.`);
+      for (const n of r.notes) say(style.dim(`  ${n}`));
+      if (r.connections.length) say(style.dim(`  Nothing has run yet. Test each server before use: ${BIN} test <connection>`));
+      break;
+    }
+    case "serve": {
+      const a = findAgent(arg);
+      if (flags.config) {
+        say(JSON.stringify({ mcpServers: { [a.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")]: {
+          command: process.execPath, args: [path.join(PKG, "bin", "agent-builder.mjs"), "serve", a.name],
+        } } }, null, 2));
+        say(style.dim("Paste into your MCP client's config. Tools that change things are refused unless they run without asking."));
+        break;
+      }
+      const tsx = path.join(findModuleDir("tsx", PKG) ?? fail("tsx isn't installed. Reinstall Agent Builder."), "dist", "cli.mjs");
+      const child = spawn(process.execPath, [tsx, "--conditions=react-server", path.join(PKG, "scripts", "mcp-serve.ts"), a.id], { stdio: "inherit" });
+      process.exitCode = await new Promise<number>((res) => child.on("exit", (code) => res(code ?? 1)));
+      break;
+    }
+
+    case "skills": {
+      if (positional[0] === "new") {
+        const name = positional[1];
+        if (!name || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) || name.length > 64) fail("Skill names are lowercase words joined by hyphens, e.g. weekly-report.");
+        const dir = path.join(defaultSkillsDir(), name!);
+        if (fs.existsSync(dir)) fail(`skills/${name}/ already exists.`);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, "SKILL.md"), `---\nname: ${name}\ndescription: Say what this skill does and when the agent should use it. The agent sees only this line until it loads the skill.\n---\n\n# ${name}\n\n1. Step one.\n2. Step two.\n`);
+        say(`${style.green("Created")} skills/${name}/SKILL.md. Edit it, then: ${BIN} edit <agent> --add-skill ${name}`);
+        break;
+      }
+      const { skills, invalid } = listSkills(defaultSkillsDir());
+      const { ready, waiting } = mainSkillsNow();
+      say(style.bold("Main skills"));
+      for (const m of ready) say(`  ${m.id.padEnd(18)} ${m.name} ${style.dim(`- ${m.description}`)}`);
+      for (const m of waiting) say(style.dim(`  ${m.id.padEnd(18)} ${m.name} - coming soon`));
+      say(style.dim(`  ${COMING_SOON}`));
+      const inMain = new Set(MAIN_SKILLS.flatMap((m) => m.skills));
+      say(`\n${style.bold("Microskills")} ${style.dim("(small single tasks)")}`);
+      for (const sk of skills.filter((x) => !MAIN_SKILLS.some((m) => m.skills.length === 1 && m.skills[0] === x.name))) say(`  ${sk.name.padEnd(18)} ${style.dim(sk.description.length > 100 ? `${sk.description.slice(0, 99)}…` : sk.description)}${inMain.has(sk.name) ? style.dim(" (part of a main skill)") : ""}`);
+      for (const sk of invalid) say(style.yellow(`  ${sk.folder}: ${sk.error}`));
+      say(style.dim(`\nAdd one to an agent: ${BIN} edit <agent> --add-skill <name>`));
+      break;
+    }
+
+    case "connect": {
+      let c;
+      if (arg) {
+        const entry = findConnector(arg) ?? fail(`No connector "${arg}". See: ${BIN} connectors ${arg}`);
+        const input = await catalogWizard(io, db, entry);
+        if (process.platform === "win32" && input.sandbox?.enabled) {
+          input.sandbox = { ...input.sandbox, enabled: false };
+          say(style.yellow("This connector suggests a sandbox, which isn't available on Windows. It will run as you."));
+        }
+        const { connection, moved } = saveCatalogConnection(db, input);
+        c = connection;
+        if (moved.length) say(style.dim(`Moved ${moved.join(", ")} to .env.local.`));
+        if (c.sandbox.enabled) say(style.dim("Runs in the sandbox, as this connector suggests."));
+        if (c.oauth) await signIn(c);
+      } else {
+        c = await connectWizard(io, {
+          db, sandboxAvailable: process.platform === "linux" || process.platform === "darwin",
+          saveSecrets: (vars) => upsertEnvFile(envFilePath(), vars),
+        });
+      }
+      await testAndTrust(c);
+      say(style.dim(`Give it to an agent: ${BIN} edit <agent> --add-connection "${c.name}"`));
+      break;
+    }
+    case "connectors": {
+      const found = searchCatalog(arg);
+      if (!found.length) { say(`No connector matches "${arg}".`); break; }
+      let cat = "";
+      for (const e of found) {
+        if (e.category !== cat) { cat = e.category; say(`\n${style.bold(cat)}`); }
+        say(`  ${e.id.padEnd(18)} ${e.name} ${style.dim(`- ${e.description} (${catalogNeeds(e)})`)}`);
+      }
+      say(style.dim(`\nAdd one: ${BIN} connect <id>. Not listed? ${BIN} connect asks for any command or URL.`));
+      break;
+    }
+    case "signin":
+      await signIn(findConnection(arg));
+      await testAndTrust(findConnection(arg));
+      break;
+    case "connections": {
+      const all = repo.listConnections(db);
+      if (!all.length) say(`No connections yet. Add one: ${BIN} connect`);
+      for (const c of all) say(`${style.bold(c.name)} ${style.dim(c.transport === "stdio" ? `${c.command} ${c.args.join(" ")}${c.sandbox.enabled ? " · sandboxed" : ""}` : c.url)} ${style.dim(`· ${plural(c.tools.length, "tool")}`)}${c.lastError ? ` ${style.red(c.lastError)}` : ""}`);
+      break;
+    }
+    case "test":
+      await testAndTrust(findConnection(arg));
+      break;
+    case "review":
+      await review(findConnection(arg), Boolean(flags.yes));
+      break;
+    case "sandbox": {
+      const [name, mode] = positional;
+      const c = findConnection(name);
+      if (c.transport !== "stdio") fail("Only local (command) servers can be sandboxed.");
+      if (mode !== "on" && mode !== "off") { say(`${c.name}: sandbox ${c.sandbox.enabled ? `on${c.sandbox.network ? ", network allowed" : ", no network"}` : "off"}. Change: ${BIN} sandbox "${c.name}" on|off [--network] [--write <path,...>]`); break; }
+      const sandbox = mode === "off" ? { ...c.sandbox, enabled: false } : {
+        ...DEFAULT_SANDBOX, enabled: true, network: Boolean(flags.network),
+        writablePaths: typeof flags.write === "string" ? flags.write.split(",").map((p) => path.resolve(process.env.AB_CALLER_CWD ?? ROOT, p.trim())) : c.sandbox.writablePaths,
+      };
+      repo.updateConnection(db, c.id, { ...c, sandbox });
+      say(`${style.green("Saved")}: sandbox ${mode}. Check it still starts: ${BIN} test "${c.name}"`);
+      break;
+    }
+    case "disconnect": {
+      const c = findConnection(arg);
+      if (flags.yes || (await io.confirm(`Remove "${c.name}"? Agents using it lose its tools.`))) { repo.deleteConnection(db, c.id); say("Removed."); }
+      break;
+    }
+
+    case "models": {
+      const probes = repo.listProbes(db);
+      for (const p of providerStatus()) {
+        const installed = p.local ? await localModels(p.id) : [];
+        say(`${p.configured ? style.green("●") : style.dim("○")} ${style.bold(p.label)} ${style.dim(`${p.id} · ${p.configured ? (p.local ? (installed.length ? `installed: ${installed.join(", ")}` : "no server found") : "key set") : `set ${p.envKey} in .env.local`}`)}`);
+        for (const pr of probes.filter((x) => x.provider === p.id)) say(style.dim(`    checked ${pr.modelId}: ${pr.passed}/${pr.total} passed`));
+      }
+      say(style.dim(`\nCheck a model before you rely on it: ${BIN} probe <provider:model>`));
+      break;
+    }
+    case "probe":
+      await probe(arg);
+      break;
+    case "price": {
+      const [key, inp, out] = positional;
+      const m = parseModelKey(key);
+      if (inp === "off") { repo.setPrice(db, m.provider, m.modelId, null); say("Price removed."); break; }
+      const i = Number(inp), o = Number(out);
+      if (!Number.isFinite(i) || !Number.isFinite(o) || i < 0 || o < 0) {
+        const cur = repo.getPrices(db)[key!];
+        say(cur ? `${key}: $${cur.inputPerMTok} in, $${cur.outputPerMTok} out per million tokens.` : `Usage: ${BIN} price ${key} <$ per million input tokens> <$ per million output tokens>`);
+        break;
+      }
+      repo.setPrice(db, m.provider, m.modelId, { inputPerMTok: i, outputPerMTok: o });
+      say(`${style.green("Saved")}: ${key} $${i} in, $${o} out per million tokens.`);
+      break;
+    }
+
+    case "tests": {
+      const agent = arg ? findAgent(arg) : null;
+      const all = repo.listTestCases(db, agent?.id);
+      if (!all.length) say(`No tests yet. In a chat, type /save-test to keep the conversation as one.`);
+      for (const t of all) say(`${style.dim(short(t.id))} ${style.bold(t.name)} ${style.dim(`${repo.getAgent(db, t.agentId)?.name ?? "?"} · ${t.model} · ${plural(t.recording.turns.length, "turn")}, ${plural(t.recording.calls.length, "tool call")}`)}`);
+      break;
+    }
+    case "replay":
+      await replay(positional[0], typeof flags.model === "string" ? flags.model : undefined);
+      break;
+    case "delete-test": {
+      const t = findTest(arg);
+      repo.deleteTestCase(db, t.id);
+      say(`Deleted "${t.name}".`);
+      break;
+    }
+
+    case "runs": {
+      const n = Math.min(100, Math.max(1, Number(arg) || 10));
+      for (const r of repo.listRuns(db, n)) {
+        const mark = r.status === "completed" ? style.green("✓") : r.status === "error" ? style.red("✗") : r.status === "awaiting-approval" ? style.yellow("?") : style.yellow("…");
+        say(`${mark} ${style.dim(short(r.id))} ${style.dim(new Date(r.startedAt).toLocaleString())} ${r.agentName} ${style.dim(`${r.model} · ${plural(r.steps, "step")} · ${r.inputTokens}/${r.outputTokens} tokens`)}${r.status === "awaiting-approval" ? style.dim(" · stopped to ask you") : ""}${r.error ? ` ${style.red(r.error)}` : ""}`);
+      }
+      break;
+    }
+    case "log": {
+      if (!arg) fail(`Usage: ${BIN} log <run id from ${BIN} runs>`);
+      const run = repo.listRuns(db, 1000).find((r) => r.id.startsWith(arg!)) ?? fail(`No run "${arg}".`);
+      say(`${style.bold(run.agentName)} ${style.dim(`${run.model} · ${run.status} · ${new Date(run.startedAt).toLocaleString()}`)}`);
+      for (const e of repo.getRunEvents(db, run.id)) {
+        const p = JSON.stringify(e.payload);
+        say(`${style.dim(new Date(e.createdAt).toLocaleTimeString())} ${e.type} ${style.dim(p.length > 300 ? `${p.slice(0, 299)}…` : p)}`);
+      }
+      break;
+    }
+    case "approvals": {
+      const v = verifyApprovalLog(db, getApprovalSecret());
+      say(v.ok ? style.green(`Log intact: ${plural(v.entries, "decision")}, none altered or removed.`) : style.red(`Log altered at entry ${v.brokenAt} of ${v.entries}.`));
+      for (const e of listApprovals(db, Math.min(500, Number(arg) || 20))) {
+        const inp = JSON.stringify(e.input);
+        say(`${e.approved ? style.green("allowed") : style.red("denied ")} ${style.dim(new Date(e.createdAt).toLocaleString())} ${e.toolName} ${style.dim(inp.length > 120 ? `${inp.slice(0, 119)}…` : inp)}`);
+      }
+      break;
+    }
+    case "offline":
+      if (arg === "on" || arg === "off") repo.setSetting(db, "offline", arg === "on" ? "1" : "0");
+      say(`Offline mode is ${isOffline(db) ? "on: agents only use models and servers on this computer" : "off"}.`);
+      break;
+    case "network": {
+      if (arg === "clear") { repo.clearEgress(db); say("Cleared."); break; }
+      const rows = repo.listEgress(db);
+      if (!rows.length) say("No outbound requests recorded yet.");
+      for (const r of rows) say(`${r.host} ${style.dim(`${plural(r.requests, "request")}${r.blocked ? `, ${r.blocked} blocked` : ""} · last ${new Date(r.lastSeen).toLocaleString()}`)}`);
+      say(style.dim("Requests made by this program. Local MCP servers run as separate programs and aren't counted; sandbox them to cut their network."));
+      break;
+    }
+
+    default:
+      say(style.red(`Unknown command "${cmd}".\n`));
+      help();
+      process.exitCode = 1;
+  }
+} catch (e) {
+  if (e instanceof EndOfInput) say();
+  else if (e instanceof UserError || (e instanceof Error && !process.env.DEBUG)) {
+    say(style.red((e as Error).message));
+    const m = /"([^"]+)" needs you to sign in/.exec((e as Error).message);
+    if (m) say(style.dim(`Sign in: ${BIN} signin "${m[1]}"`));
+    process.exitCode = 1;
+  } else throw e;
+} finally {
+  rl?.close();
+  await closeAllPooledClients();
+}
+process.exit(process.exitCode ?? 0);

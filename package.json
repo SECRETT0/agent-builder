@@ -4,12 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "cross-env NEXT_TELEMETRY_DISABLED=1 next dev -H 127.0.0.1",
-    "build": "cross-env NEXT_TELEMETRY_DISABLED=1 next build",
-    "start": "cross-env NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "seed": "tsx scripts/seed.ts"
+    "seed": "tsx --conditions=react-server scripts/seed.ts",
+    "cli": "tsx --conditions=react-server scripts/cli.ts",
+    "serve": "tsx --conditions=react-server scripts/mcp-serve.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.124",
@@ -19,7 +18,6 @@
     "@ai-sdk/mistral": "^4.0.104",
     "@ai-sdk/openai": "^4.0.139",
     "@ai-sdk/openai-compatible": "^3.0.109",
-    "@ai-sdk/react": "^4.0.207",
     "@ai-sdk/xai": "^5.0.67",
     "@e965/xlsx": "0.20.3",
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -27,31 +25,36 @@
     "ai": "^7.1.11",
     "axe-core": "4.14.1",
     "better-sqlite3": "^13.2.0",
-    "next": "^16.5.3",
     "ollama-ai-provider-v2": "^4.1.0",
     "playwright-core": "1.63.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
+    "tsx": "^4.23.16",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4.3.5",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.12",
-    "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0",
-    "cross-env": "^10.1.0",
-    "postcss": "^8.5.35",
-    "tailwindcss": "^4.3.5",
-    "tsx": "^4.23.16",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },
-  "description": "Local-first prototype for composing AI agents from an LLM, skills and MCP connections.",
+  "description": "Build and run AI agents from your terminal: a model, skills and MCP connections, with approvals for anything that writes.",
   "license": "MIT",
   "engines": {
-    "node": ">=20.9"
-  }
+    "node": ">=22"
+  },
+  "bin": {
+    "agent-builder": "bin/agent-builder.mjs"
+  },
+  "files": [
+    "bin",
+    "scripts",
+    "src",
+    "skills",
+    "sandbox",
+    "README.md",
+    "LICENSE",
+    ".env.example",
+    "tsconfig.json"
+  ]
 }

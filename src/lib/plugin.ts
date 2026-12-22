@@ -71,6 +71,7 @@ export function buildPlugin(o: { agent: Agent; connections: Connection[]; skills
         return !hasRef(v);
       }));
       if (!isLoopbackUrl(c.url) && !c.url.startsWith("https://")) warnings.push(`"${c.name}": ${c.url} is not HTTPS, so other clients will reject it.`);
+      if (c.oauth) warnings.push(`"${c.name}": its sign-in is not exported. Whoever installs the plugin must sign in themselves${c.oauth.clientId ? ", with their own OAuth app" : ""}.`);
       mcpServers[key] = { type: "streamable-http", url: c.url, ...(Object.keys(headers).length ? { headers } : {}) };
     }
   }

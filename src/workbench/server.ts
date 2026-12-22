@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { checkCampaign, copyDocument, toAssets } from "./campaign";
 import { chartSvg } from "./chart";
@@ -8,9 +8,20 @@ import { checkFigures, parseDelimited, toMarkdown, Workbook, writeWorkbook } fro
 import { checkPage, formatPageReport, pageImage, viewPage } from "./page";
 import { checkReport, checkSources } from "./research";
 import { Root } from "./root";
+import { saveSite } from "./site";
 import { checkText, formatTextReport } from "./text";
 
-export interface WorkbenchOptions { dir: string; allowNetwork: boolean }
+/** Which tools each main skill needs, so an agent isn't sent descriptions of tools it won't use. */
+export const TOOL_SETS = {
+  website: ["save_site", "check_page", "view_page"],
+  research: ["check_report", "check_sources"],
+  writing: ["check_text"],
+  data: ["profile_data", "query_data", "check_figures", "save_chart", "save_workbook"],
+  campaign: ["check_campaign", "save_copy_document", "save_image"],
+};
+export type ToolSet = keyof typeof TOOL_SETS;
+
+export interface WorkbenchOptions { dir: string; allowNetwork: boolean; only?: ToolSet }
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 const report = (r: { summary: string; findings: string[] }) =>
@@ -20,10 +31,17 @@ const file = (what: string) => z.string().min(1).max(500).describe(`${what}, ins
 const files = z.array(z.string().min(1).max(500)).min(1).max(20).describe("Data files (CSV, TSV, JSON, Excel), inside the sandbox folder");
 const sql = z.string().min(1).max(10_000);
 
-/** The checking tools the main skills use. Everything is read-only except the two save_ tools, which ask first. */
+/** The checking tools the main skills use. The save_ tools write files, so they ask first; the rest only read. */
 export function createWorkbenchServer(o: WorkbenchOptions): McpServer {
   const root = new Root(o.dir);
   const server = new McpServer({ name: "agent-builder-workbench", version: "1.0.0" });
+  const registered = new Map<string, RegisteredTool>();
+  const register = server.registerTool.bind(server);
+  server.registerTool = ((name: string, ...rest: [never, never]) => {
+    const tool = register(name, ...rest);
+    registered.set(name, tool);
+    return tool;
+  }) as typeof server.registerTool;
   const reads = { readOnlyHint: true, openWorldHint: false };
   const writes = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
   const readAssets = (p: string) => {
@@ -46,6 +64,18 @@ export function createWorkbenchServer(o: WorkbenchOptions): McpServer {
   }, async ({ path: p, size, from }) => {
     const v = await viewPage(root, p, size, from ?? 0, o);
     return { content: [{ type: "text" as const, text: `${v.note} Images: ${v.shots.map((s, i) => `${i + 1}) ${s.label}`).join(", ")}.` }, ...v.shots.map((s) => ({ type: "image" as const, data: s.jpeg.toString("base64"), mimeType: "image/jpeg" }))] };
+  });
+
+  server.registerTool("save_site", {
+    description: "Save a website's files, then check the page in a real browser and return the faults plus desktop and phone screenshots, all in one call. Give whole files in `files`, or small changes in `edits`. Prefer this to separate write, check and view calls.",
+    inputSchema: {
+      page: file("The .html file to check, such as site/index.html"),
+      files: z.array(z.object({ path: file("Where to save it, such as site/styles.css"), content: z.string().max(400_000) })).max(30).optional().describe("Complete files to write, replacing any with the same path"),
+      edits: z.array(z.object({ path: file("A file already saved"), find: z.string().min(1).max(20_000).describe("Exact text that appears once"), replace: z.string().max(100_000) })).max(60).optional(),
+    }, annotations: writes,
+  }, async ({ page, files: f, edits }) => {
+    const r = await saveSite(root, { ...o, page, files: f ?? [], edits: edits ?? [] });
+    return { content: [{ type: "text" as const, text: `${r.text}${r.shots.length ? `\nImages: ${r.shots.map((s, i) => `${i + 1}) ${s.label}`).join(", ")}.` : ""}` }, ...r.shots.map((s) => ({ type: "image" as const, data: s.jpeg.toString("base64"), mimeType: "image/jpeg" }))] };
   });
 
   server.registerTool("check_text", {
@@ -124,5 +154,6 @@ export function createWorkbenchServer(o: WorkbenchOptions): McpServer {
     return { content: [{ type: "text" as const, text: `Saved ${root.relative(target)}${warnings.length ? `. Problem: ${warnings.join("; ")}` : ""}` }, { type: "image" as const, data: png.toString("base64"), mimeType: "image/png" }] };
   });
 
+  if (o.only) for (const [name, tool] of registered) if (!TOOL_SETS[o.only].includes(name)) tool.remove();
   return server;
 }

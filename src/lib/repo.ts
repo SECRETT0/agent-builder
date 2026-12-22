@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Db } from "./db";
 import { toolFingerprint, type Pin } from "./tool-pins";
 import { DEFAULT_SANDBOX } from "./sandbox";
+import { forgetSignIn } from "./oauth-store";
 import type { ProbeResult } from "./probe";
 import type { TestCase, ReplayResult, Price } from "./replay";
 import type {
@@ -82,7 +83,7 @@ export function deleteAgent(db: Db, id: string) {
 // ---------- connections ----------
 type ConnRow = {
   id: string; name: string; transport: string; command: string; args: string; env: string; url: string;
-  headers: string; tools: string; last_tested_at: string | null; last_error: string | null; sandbox: string;
+  headers: string; tools: string; last_tested_at: string | null; last_error: string | null; sandbox: string; oauth: string | null;
 };
 
 const toConnection = (r: ConnRow): Connection => ({
@@ -95,6 +96,7 @@ const toConnection = (r: ConnRow): Connection => ({
   url: r.url,
   headers: parse(r.headers, {}),
   sandbox: { ...DEFAULT_SANDBOX, ...parse(r.sandbox, {}) },
+  oauth: parse(r.oauth, null),
   tools: parse(r.tools, []),
   lastTestedAt: r.last_tested_at,
   lastError: r.last_error,
@@ -103,18 +105,19 @@ const toConnection = (r: ConnRow): Connection => ({
 const connParams = (c: ConnectionInput) => ({
   name: c.name, transport: c.transport, command: c.command, args: json(c.args), env: json(c.env),
   url: c.url, headers: json(c.headers), sandbox: json(c.sandbox ?? DEFAULT_SANDBOX),
+  oauth: c.oauth ? json(c.oauth) : null,
 });
 
 export function createConnection(db: Db, input: ConnectionInput, id: string = randomUUID()): Connection {
   db.prepare(
-    `INSERT INTO connections (id,name,transport,command,args,env,url,headers,sandbox) VALUES (@id,@name,@transport,@command,@args,@env,@url,@headers,@sandbox)`,
+    `INSERT INTO connections (id,name,transport,command,args,env,url,headers,sandbox,oauth) VALUES (@id,@name,@transport,@command,@args,@env,@url,@headers,@sandbox,@oauth)`,
   ).run({ id, ...connParams(input) });
   return getConnection(db, id)!;
 }
 
 export function updateConnection(db: Db, id: string, input: ConnectionInput): Connection {
   db.prepare(
-    `UPDATE connections SET name=@name, transport=@transport, command=@command, args=@args, env=@env, url=@url, headers=@headers, sandbox=@sandbox WHERE id=@id`,
+    `UPDATE connections SET name=@name, transport=@transport, command=@command, args=@args, env=@env, url=@url, headers=@headers, sandbox=@sandbox, oauth=@oauth WHERE id=@id`,
   ).run({ id, ...connParams(input) });
   return getConnection(db, id)!;
 }
@@ -130,6 +133,7 @@ export function listConnections(db: Db): Connection[] {
 
 export function deleteConnection(db: Db, id: string) {
   db.prepare("DELETE FROM connections WHERE id = ?").run(id);
+  forgetSignIn(id);
 }
 
 /** Record a Test result. A failure keeps the last good tool list so agent settings are not lost. */

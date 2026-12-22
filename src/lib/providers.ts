@@ -7,21 +7,29 @@ import type { ProviderId } from "./types";
  * `local` providers run on this computer and need no key; offline mode allows them when their
  * address is a loopback one.
  */
-export interface ProviderInfo { id: ProviderId; label: string; envKey: string | null; models: string[]; local?: boolean; hint?: string }
+export interface ProviderInfo {
+  id: ProviderId; label: string; envKey: string | null; models: string[]; local?: boolean; hint?: string;
+  /** Where you create a key (used by `agent-builder setup`). */
+  keyUrl?: string;
+  /** A free call that succeeds only with a valid key, to check one before saving it. */
+  check?: { url: string; auth: "bearer" | "x-api-key" | "x-goog-api-key"; headers?: Record<string, string> };
+  /** Shown in setup next to the name. */
+  tagline?: string;
+}
 
 export const PROVIDERS: ProviderInfo[] = [
-  { id: "anthropic", label: "Anthropic", envKey: "ANTHROPIC_API_KEY", models: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5-2"] },
-  { id: "openai", label: "OpenAI", envKey: "OPENAI_API_KEY", models: ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-5.4-mini"] },
-  { id: "google", label: "Google Gemini", envKey: "GOOGLE_GENERATIVE_AI_API_KEY", models: ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-pro-preview", "gemini-3.5-flash-lite"] },
-  { id: "xai", label: "xAI Grok", envKey: "XAI_API_KEY", models: ["grok-4.7", "grok-4.6", "grok-4.5"] },
-  { id: "mistral", label: "Mistral", envKey: "MISTRAL_API_KEY", models: ["mistral-large-latest", "mistral-medium-latest", "mistral-small-latest", "ministral-8b-latest"] },
-  { id: "groq", label: "Groq", envKey: "GROQ_API_KEY", models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "moonshotai/kimi-k2-instruct-0905", "llama-3.3-70b-versatile", "qwen/qwen3.6-27b"] },
-  { id: "deepseek", label: "DeepSeek", envKey: "DEEPSEEK_API_KEY", models: ["deepseek-v4-flash", "deepseek-v4-pro"] },
+  { id: "anthropic", label: "Anthropic", envKey: "ANTHROPIC_API_KEY", tagline: "Claude models", keyUrl: "https://console.anthropic.com/settings/keys", check: { url: "https://api.anthropic.com/v1/models", auth: "x-api-key", headers: { "anthropic-version": "2023-06-01" } }, models: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5-2"] },
+  { id: "openai", label: "OpenAI", envKey: "OPENAI_API_KEY", tagline: "GPT models", keyUrl: "https://platform.openai.com/api-keys", check: { url: "https://api.openai.com/v1/models", auth: "bearer" }, models: ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-5.4-mini"] },
+  { id: "google", label: "Google Gemini", envKey: "GOOGLE_GENERATIVE_AI_API_KEY", tagline: "has a free tier", keyUrl: "https://aistudio.google.com/app/apikey", hint: "Free keys have small daily limits (reported as about 20 requests a day for gemini-3.8-flash in late 2026), and one message can use several requests when the agent calls tools. Free keys also leave out some models, such as pro previews.", check: { url: "https://generativelanguage.googleapis.com/v1beta/models", auth: "x-goog-api-key" }, models: ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-pro-preview", "gemini-3.5-flash-lite"] },
+  { id: "xai", label: "xAI Grok", envKey: "XAI_API_KEY", keyUrl: "https://console.x.ai", check: { url: "https://api.x.ai/v1/models", auth: "bearer" }, models: ["grok-4.7", "grok-4.6", "grok-4.5"] },
+  { id: "mistral", label: "Mistral", envKey: "MISTRAL_API_KEY", keyUrl: "https://console.mistral.ai/api-keys", check: { url: "https://api.mistral.ai/v1/models", auth: "bearer" }, models: ["mistral-large-latest", "mistral-medium-latest", "mistral-small-latest", "ministral-8b-latest"] },
+  { id: "groq", label: "Groq", envKey: "GROQ_API_KEY", tagline: "fast open models, has a free tier", keyUrl: "https://console.groq.com/keys", check: { url: "https://api.groq.com/openai/v1/models", auth: "bearer" }, models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "moonshotai/kimi-k2-instruct-0905", "llama-3.3-70b-versatile", "qwen/qwen3.6-27b"] },
+  { id: "deepseek", label: "DeepSeek", envKey: "DEEPSEEK_API_KEY", keyUrl: "https://platform.deepseek.com/api_keys", check: { url: "https://api.deepseek.com/models", auth: "bearer" }, models: ["deepseek-v4-flash", "deepseek-v4-pro"] },
   {
-    id: "openrouter", label: "OpenRouter", envKey: "OPENROUTER_API_KEY", models: ["openai/gpt-oss-120b", "mistralai/mistral-medium-3-5"],
+    id: "openrouter", label: "OpenRouter", envKey: "OPENROUTER_API_KEY", tagline: "one key for hundreds of models", keyUrl: "https://openrouter.ai/keys", check: { url: "https://openrouter.ai/api/v1/key", auth: "bearer" }, models: ["openai/gpt-oss-120b", "mistralai/mistral-medium-3-5"],
     hint: "One key for hundreds of models. Type any model id from openrouter.ai/models.",
   },
-  { id: "ollama", label: "Ollama (local)", envKey: null, models: ["llama3.2", "qwen3", "mistral"], local: true },
+  { id: "ollama", label: "Ollama (local)", envKey: null, tagline: "free, runs on your computer, needs a strong machine", keyUrl: "https://ollama.com/download", models: ["llama3.2", "qwen3", "mistral"], local: true },
   {
     id: "openai-compatible", label: "OpenAI-compatible (local)", envKey: null, models: [], local: true,
     hint: "LM Studio, llama.cpp server, vLLM, LocalAI or Jan. Set OPENAI_COMPATIBLE_BASE_URL (default http://localhost:1234/v1, LM Studio).",
