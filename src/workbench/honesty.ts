@@ -41,14 +41,18 @@ export function checkHonesty(source: string, visible: string, today = new Date()
 
 const SMALL = new Set("the and for with from that this their your our are was were has have had who which each every all any very its into about than then they them you per".split(" "));
 
-/** Facts from the request whose words or numbers aren't on the page. */
-export function missingFacts(facts: string[], visible: string): string[] {
+/** Facts from the request that aren't on the page: `gone` clearly, `partly` with some words missing. */
+export function missingFacts(facts: string[], visible: string): { gone: string[]; partly: string[] } {
   const parts = (t: string) => t.toLowerCase().replace(/[’']/g, "").split(/[^\p{L}\p{N}£$€]+/u).filter(Boolean);
   const page = parts(visible), text = page.join(" ");
-  return facts.filter((f) => {
+  const has = (w: string) => (/\d/.test(w) ? page.includes(w) || text.includes(w.replace(/^[£$€]/, "")) : page.some((p) => p.startsWith(w.slice(0, Math.max(4, w.length - 3))) || (w.length <= 4 && p === w)));
+  const gone: string[] = [], partly: string[] = [];
+  for (const f of facts) {
     const words = parts(f).filter((w) => /\d/.test(w) || (w.length > 2 && !SMALL.has(w)));
-    const has = (w: string) => (/\d/.test(w) ? page.includes(w) || text.includes(w.replace(/^[£$€]/, "")) : page.some((p) => p.startsWith(w.slice(0, Math.max(4, w.length - 3)))));
-    const words2 = words.filter((w) => !/\d/.test(w));
-    return words.some((w) => /\d/.test(w) && !has(w)) || words2.filter(has).length < words2.length * (words2.length <= 2 ? 1 : 0.6);
-  });
+    const absent = words.filter((w) => !has(w));
+    const plain = words.filter((w) => !/\d/.test(w)), lost = absent.filter((w) => !/\d/.test(w));
+    if (absent.length > lost.length || (lost.length && (plain.length <= 2 || lost.length > plain.length * 0.4))) gone.push(f);
+    else if (lost.length) partly.push(`${f} (not found: ${lost.join(", ")})`);
+  }
+  return { gone, partly };
 }

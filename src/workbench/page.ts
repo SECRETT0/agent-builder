@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
+import { hasMarker } from "./site-kit";
 import { checkHonesty, missingFacts } from "./honesty";
 import type { Root } from "./root";
 
@@ -127,10 +128,11 @@ export async function checkPage(root: Root, given: string, o: PageOptions): Prom
     const source = siteText(root, file);
     const honest = checkHonesty(source, await d.page.evaluate(() => document.body.innerText));
     r.broken.push(...honest.broken); r.claims.push(...honest.claims);
-    if (/\/\*\s*site-kit\s*\*\//.test(source)) r.broken.push("The site-kit marker is still in the file, so the page has no styles. Only save_site puts them in: call it with one small edit to this file.");
+    if (hasMarker(source)) r.broken.push("The site-kit marker is still in the file, so the page has no styles. Only save_site puts them in: call it with one small edit to this file.");
     const shown = (await d.page.evaluate(() => document.body.innerText)).toLowerCase();
     const missing = missingFacts(o.facts ?? [], `${await d.page.title()}\n${await d.page.evaluate(() => document.body.innerText)}`);
-    if (missing.length) r.broken.push(`Facts from the user's request that aren't on the page: "${missing.join('", "')}". Add each one where a visitor would look for it.`);
+    if (missing.partly.length) r.improve.push(`Facts that seem to be only partly on the page: ${missing.partly.join("; ")}. Fine if you said it in other words`);
+    if (missing.gone.length) r.broken.push(`Facts from the user's request that aren't on the page: "${missing.gone.join('", "')}". Add each one where a visitor would look for it.`);
     const hidden = [...new Set([...source.matchAll(/(?:mailto:|data-email=["'])([^"'?\s>]+@[^"'?\s>]+)/gi)].map((m) => m[1]))].filter((a) => !shown.includes(a.toLowerCase()));
     if (hidden.length) r.improve.push(`The email address ${hidden.join(", ")} is used but never written out. Show it as text too: many visitors have no email app set up.`);
     r.improve.push(...(await d.page.evaluate(inspectDesign)));
@@ -164,6 +166,8 @@ export async function checkPage(root: Root, given: string, o: PageOptions): Prom
         const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && (a.effect?.getComputedTiming().activeDuration ?? 0) as number > 300).length);
         if (moving) r.improve.push(`${moving} animation${moving > 1 ? "s keep" : " keeps"} running when the visitor asked for reduced motion`);
       }
+      // The kit's strip under the hero would stop axe from measuring any text in the hero.
+      if (/\/\* site-kit: colours/.test(source)) await page.addStyleTag({ content: ".hero::after { display: none !important; }" });
       await page.evaluate(axe());
       const found = await page.evaluate(async () => {
         const a = (window as unknown as { axe: { run(c: Document, o: object): Promise<{ violations: { id: string; help: string; impact: string; nodes: { target: unknown[]; any: { data?: { contrastRatio?: number; expectedContrastRatio?: string; fgColor?: string; bgColor?: string } }[] }[] }[]; incomplete: { id: string; nodes: unknown[] }[] }> } }).axe;
@@ -218,8 +222,29 @@ function inspectDesign(): string[] {
     const spread = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
     if (rows.length >= 3 && spread(rows.map((c) => c[1].left)) > 8 && spread(rows.map((c) => c[1].right)) > 8) { out.push("The middle column of the price list doesn't line up from row to row. Remove your own layout for it, so the kit's applies, or use a grid with fixed columns"); break; }
   }
+  if (h1) {
+    const lines = Math.round(h1.getBoundingClientRect().height / parseFloat(getComputedStyle(h1).lineHeight));
+    if (lines > 4) out.push(`The headline runs to ${lines} lines on a desktop screen. Shorten it, or give it more width (hero wide)`);
+  }
+  // Blocks of the page that touch: the last thing in one and the first thing in the next.
+  const edge = (e: Element, side: "top" | "bottom"): number => {
+    const own = getComputedStyle(e), box = e.getBoundingClientRect();
+    if (!e.children.length || parseFloat(own.borderTopWidth) > 0) return box[side];
+    const inside = [...e.children].filter((c) => { const r = c.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(c).position !== "absolute"; }).map((c) => edge(c, side));
+    return inside.length ? (side === "top" ? Math.min(...inside) : Math.max(...inside)) : box[side];
+  };
+  const blocks = [...document.querySelectorAll("main > *, body > section, body > footer")].filter((b) => b.getBoundingClientRect().height > 40);
+  const touching: string[] = [];
+  for (let i = 1; i < blocks.length; i++) if (edge(blocks[i], "top") - edge(blocks[i - 1], "bottom") < 40) touching.push(`"${(blocks[i].querySelector("h1, h2, h3")?.textContent ?? blocks[i].tagName.toLowerCase()).trim().slice(0, 30)}"`);
+  if (touching.length) out.push(`Too little space above ${touching.slice(0, 4).join(", ")}: it touches the part before it. Give every section 48px or more above and below`);
+  const phones = [...(document.body.innerText.matchAll(/(?:\+\d{1,3}[ -]?)?\(?0?\d{2,5}\)?[ -]\d{3,4}[ -]\d{3,4}\b/g))].map((m) => m[0]);
+  const digits = (t: string) => t.replace(/\D/g, "").slice(-9), linked = [...document.querySelectorAll<HTMLAnchorElement>("a[href^='tel:'], a[href^='sms:']")].map((a) => digits(a.href));
+  const plainNumber = phones.find((p) => !linked.includes(digits(p)));
+  if (plainNumber) out.push(`${plainNumber} can't be tapped to call. Make it a link: <a href="tel:${plainNumber.replace(/[^\d+]/g, "")}">`);
+  const brand = document.querySelector("header a, header .brand")?.textContent?.trim() ?? "", name = document.title.split(/\s[|–—-]\s|,|:/)[0].trim();
+  if (brand && name.length > brand.length && name.toLowerCase().startsWith(brand.toLowerCase()) && !document.body.innerText.toLowerCase().includes(name.toLowerCase())) out.push(`The full name "${name}" is only in the tab title; the page itself says "${brand}". Write the full name in the header`);
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  while (walk.nextNode()) if (/^\s*\|\s*$/.test(walk.currentNode.nodeValue ?? "") && walk.currentNode.parentElement?.getClientRects().length) { out.push('There is a loose "|" between items. Take it out and use spacing'); break; }
+  while (walk.nextNode()) if (/^\s*\||\|\s*$/.test(walk.currentNode.nodeValue ?? "") && walk.currentNode.parentElement?.getClientRects().length) { out.push('There is a loose "|" between items. Take it out and use spacing'); break; }
   return out;
 }
 
@@ -230,7 +255,9 @@ function findCramped(): string[] {
   const items = [...header.querySelectorAll<HTMLElement>("a, button")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && (e.textContent ?? "").trim() !== "" && b.top < 200; });
   const name = (e: HTMLElement) => `"${(e.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 30)}"`;
   const out: string[] = [];
+  const brand = header.querySelector(".brand") ?? items[0]; // a long business name may take two lines
   for (const e of items) {
+    if (e === brand && !/\d{3}/.test(e.textContent ?? "")) continue;
     const range = document.createRange(); range.selectNodeContents(e);
     const lines = new Set([...range.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.bottom / 8)));
     if ((e.textContent ?? "").trim().length <= 24 && e.children.length === 0 && lines.size > 1) out.push(`${name(e)} breaks onto two lines`);
@@ -328,6 +355,8 @@ function inspectPhone() {
   const text = [...document.querySelectorAll("p, li, dd, td")].filter((e) => (e.textContent ?? "").trim().length > 80 && e.getClientRects().length);
   const small = text.filter((e) => parseFloat(getComputedStyle(e).fontSize) < 15.5);
   if (small.length) improve.push(`${small.length} running-text block${small.length > 1 ? "s are" : " is"} under 16px on a phone (smallest ${Math.min(...small.map((e) => parseFloat(getComputedStyle(e).fontSize)))}px)`);
+  const labels = [...document.querySelectorAll("svg text")].map((e) => { const m = (e as SVGGraphicsElement).getScreenCTM(); return parseFloat(getComputedStyle(e).fontSize) * (m ? Math.hypot(m.a, m.b) : 1); }).filter((n) => n > 0);
+  if (labels.length && Math.min(...labels) < 11) improve.push(`The labels in a drawing shrink to ${Math.round(Math.min(...labels))}px on a phone, too small to read. Build it from HTML and CSS instead of SVG, so the text keeps its size`);
   const h1 = document.querySelector("h1");
   if (h1) { const r = h1.getBoundingClientRect(); if (r.height > innerHeight * 0.55) improve.push(`The main heading fills ${Math.round((r.height / innerHeight) * 100)}% of a phone screen. Make it smaller there`); }
   const act = [...document.querySelectorAll("main a, main button, header a, header button, body a, body button")].find((e) => { const s = getComputedStyle(e); const r = e.getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.width > 60 && r.height >= 32 && (s.backgroundColor !== "rgba(0, 0, 0, 0)" || parseFloat(s.borderTopWidth) > 0) && r.bottom <= innerHeight; });

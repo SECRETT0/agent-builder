@@ -41,7 +41,7 @@ describe("a page's honesty", () => {
   });
   it("finds_facts_missing_from_the_page", () => {
     const page = "Tidewater Cycles\nMonday to Friday 7:30am to 6pm, Saturday 9am to 4pm\nFull Service, three days, £140\nRun by Maya Okafor, former race mechanic\nEvery repair is guaranteed for 90 days";
-    expect(missingFacts(["closed Sunday", "opened in 2019", "Full Service £140", "Mon-Fri 7:30am-6pm", "Maya Okafor", "90-day guarantee", "Safety Check £25"], page)).toEqual(["closed Sunday", "opened in 2019", "Safety Check £25"]);
-    expect(missingFacts(["closed Sunday"], `${page}\nSunday: closed`)).toEqual([]);
+    expect(missingFacts(["closed Sunday", "opened in 2019", "Full Service £140", "Mon-Fri 7:30am-6pm", "Maya Okafor", "90-day guarantee", "Safety Check £25", "full service for two bikes, three days"], page)).toEqual({ gone: ["closed Sunday", "opened in 2019", "Safety Check £25"], partly: ["full service for two bikes, three days (not found: two, bikes)"] });
+    expect(missingFacts(["closed Sunday"], `${page}\nSunday: closed`)).toEqual({ gone: [], partly: [] });
   });
 });

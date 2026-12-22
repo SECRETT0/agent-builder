@@ -25,7 +25,7 @@ Ask first only if you can't tell what the site is for. Otherwise assume, and say
 **The look**, from the subject's own world, not from other websites. What do its people handle every day: keys, dough, maps, tools, ledgers, timetables? Take the *logic* of one of those. Skip the first idea, which everybody would have.
 - **Signature**: one memorable element that carries information, such as a price list set like the real thing or a to-scale diagram. Put the effort there and keep the rest calm.
 - **Colour**: one from the subject that dominates, one accent for the main action, near-neutrals tinted towards the main colour. A strong colour across a whole section does more than decoration.
-- **Type**: a heading face with character and a quiet one for text, from Google Fonts, only the weights you use. For example Barlow Condensed with Barlow (practical), Bricolage Grotesque with Figtree (warm), Newsreader with Libre Franklin (considered), IBM Plex Sans (precise), Anton with Work Sans (loud), Atkinson Hyperlegible (calm). Headings 2.5 to 5 times the text size.
+- **Type**: a heading face with character and a quiet one for text. The kit's looks bring both; choose others from Google Fonts only for a reason, and then link them. Headings 2.5 to 5 times the text size.
 - These look generated, so avoid them unless asked: purple-to-blue gradients, cream with a serif and terracotta, near-black with one neon colour, rows of identical rounded cards, emoji as icons, small capitals above every heading, everything centred.
 
 **The layout**: give each section the shape its content has. Prices are a table, a process is a sequence, one strong point fills a band. Vary width and density between sections, and keep one left edge. Decide what the phone shows first.
@@ -34,15 +34,15 @@ Ask first only if you can't tell what the site is for. Otherwise assume, and say
 
 One folder named after the site, with one file, `crumb/index.html`, its CSS in a `<style>` block. Use separate files only for several pages. Plain HTML and CSS; JavaScript only where something must respond.
 
-**Start from the site kit.** `save_site` replaces the marker `/* site-kit */` with a finished stylesheet: type sizes, spacing, header, buttons, price lists, forms, phone layout. You choose the values and the parts, then add your own CSS for the signature. That's quicker than writing it all, and the page never falls back to browser defaults. Only `save_site` fills in the marker, so with any other tool write the CSS yourself. Every colour, font and word below is a stand-in:
+**Start from the site kit.** `save_site` replaces the marker `/* site-kit: look */` with a finished stylesheet: colours, fonts (it adds the font link too), type sizes, spacing, header, buttons, price lists, forms, phone layout. You choose the look and the parts, then add your own CSS for the signature. Only `save_site` fills in the marker, so with any other tool write the CSS yourself.
+
+**Looks**, one word: `workshop`, `bakery`, `cafe`, `music`, `garden` (also pets and farms), `care` (health, therapy), `shop` (also studios and salons), `venue` (events, bars), `office` (professional services, software). Each has its own palette, fonts, corners and a strip under the hero that belongs to the trade, such as piano keys. Change what doesn't fit the business in `:root`, always a colour together with its `--on-…` partner. If they gave brand colours or fonts, use those. Every name and word below is a stand-in:
 
 ```html
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=…&display=swap">
 <style>
-/* site-kit */
-:root { --paper: #…; --tint: #…; --deep: #…; --on-deep: #…; --main: #…; --on-main: #…; --accent: #…; --on-accent: #…;
-  --head: "…", sans-serif; --text: "…", sans-serif; --weight: 700; --caps: none; --tracking: -0.01em; --radius: 4px; --rule: 2px; }
-/* your own CSS: the signature element, and anything you want different */
+/* site-kit: workshop */
+:root { --main: #…; --on-main: #…; --accent: #…; --on-accent: #…; } /* only what differs. Also: --paper --tint --deep --on-deep --head --text --weight --caps --radius --rule; --edge: none removes the strip */
+/* your own CSS: the signature element. Don't restyle .wrap, .btn, section or .prices */
 </style>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -62,14 +62,14 @@ One folder named after the site, with one file, `crumb/index.html`, its CSS in a
   - *Product or event*: `hero deep`, the thing itself or the date very large, then `facts` or `steps`.
 - Every `hero` has its main button. No section made only of placeholders: if they gave no goods or prices, leave that section out and offer it at the end.
 - **Say each fact once** in the page body. `facts` is for figures that appear nowhere else. Use `split` for two sections at most; let the others be full width or `narrow`. The page's main goal comes straight after the hero or the prices.
-- **The signature is yours to draw**, in SVG or CSS, and says at a glance what the trade is: a row of piano keys with one marked, a year with two dates on it, a map of the area covered. Draw it only if it carries facts and has labels. Don't draw objects, such as a bicycle, a stand or a loaf: they come out as boxes and lines. With no diagram worth drawing, put the price list or the hours beside the headline; that is the signature.
+- **The signature is yours to draw**, and says at a glance what the trade is: a row of piano keys with one marked, a year with two dates on it, a map of the area covered. Draw it only if it carries facts and has labels, and build anything with labels from HTML and CSS grid, because SVG text shrinks on phones. Don't draw objects, such as a bicycle, a stand or a loaf: they come out as boxes and lines. With no diagram worth drawing, put the price list or the hours beside the headline; that is the signature.
 - **Backgrounds** for a `section`: none (paper), `tint`, `deep` (dark), `main` (your dominant colour). Use at least one of the last two, and never the same one twice in a row. Text colour follows.
 - **Parts**: `hero` (text beside something worth seeing: a price list, hours, a drawing; `hero wide`: a huge headline across the page, with a second child such as hours or a drawing under it; `hero flip`: text on the right), `split` (heading beside content), `facts` (`<div><b>90 days</b> guarantee…</div>`), `prices`, `sheet` (a framed panel, on any background), `steps` (an `ol`), `tiles`, `lead`, `small`, `todo` (a highlighted placeholder).
 - **Panel styles**, added to `sheet`; one per page, and only if the trade really uses such a thing: `plain` (one thick rule, no box: music, advice, care, studios), `label` (coloured double border: bakeries, jars, wine, shops), `board` (dark and framed: cafés, pubs, venues), `receipt` (zigzag foot, on a coloured section: counters, takeaways), `ticket` (punched hole: only repair shops and garages).
 - Keep the kit's markup inside `prices` (`b`, `span`, `strong` in each `li`) and don't restyle it: the time sits under the name so that everything lines up. No "|" between items anywhere.
 - **Hours** are a `<table>`; with `data-day="1"` on a `tr` (0 is Sunday, `"1 2 3 4 5"` for a range), today's row stands out.
 - **Forms**: `<form data-email="their address" data-subject="Booking request">`, each field inside its `<label>`, with `name` and `required`. The kit's script opens an email with the details filled in and says so under the button. With `data-email=""` it says the form isn't connected yet. Don't write a form script or an `alert` of your own.
-- Fonts, radius, rules and capitals follow the trade too: soft and round for a nursery, ruled and square for a workshop. Barlow is for workshops.
+- `wrap` goes on a `div` inside each `section`, not on the section. Give the brand link the full business name.
 
 Also:
 
