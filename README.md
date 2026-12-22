@@ -128,7 +128,7 @@ Then open an agent, tick the connection and set each tool's **Enabled** and **As
 
 A connector becomes an ordinary connection, so tool pinning, approvals and offline mode apply to it. Servers started with `npx` are pinned to an exact version and run without the OS sandbox unless you turn it on.
 
-**What's tested.** All the connectors that run on your computer were started and listed their tools, without a real account. The sign-in was tested against a local stand-in: registration, your own app, refresh, revocation, timeouts and forged callbacks. **No hosted service was signed in to with a real account.** Their addresses and rules come from the official MCP registry and vendor documentation, December 2026, and a service may still refuse an app it doesn't know.
+**What's tested.** All the connectors that run on your computer were started and listed their tools, without a real account. The sign-in was tested against a local stand-in: registration, your own app, refresh, revocation, timeouts and forged callbacks. The real Notion and Linear servers accepted the app and offered their login page, and GitHub's server answered. **No hosted service was signed in to with a real account.** Their addresses and rules come from the official MCP registry and vendor documentation, December 2026, and a service may still refuse an app it doesn't know.
 
 **Left out on purpose.** Figma and Vercel only let in apps they have approved or that publish an identity document online, which this project doesn't yet. Shopify's store server is available on request only. PayPal's published addresses disagree with each other.
 
