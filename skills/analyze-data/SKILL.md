@@ -35,7 +35,7 @@ Before splitting anything, get the overall row count and total after cleaning. E
 
 - **Always show the main measure over time**, month by month, even if nobody asked. It is what the reader expects first, and it shows jumps and gaps that totals hide.
 - Compare: a number means little without last year, the average, the target or the other groups.
-- **Explain changes in amounts, not in words.** When something rose or fell, split the change into its causes so that the parts add up to the whole: the mix changed (+7.9), a few extreme cases (+4.2), like-for-like got better (-1.4). "Mainly because of X" without its share isn't an explanation.
+- **Explain changes in amounts, not in words.** When something rose or fell, split the change into its causes so that the parts add up to the whole: the mix changed (+7.9), a few extreme cases (+4.2), like-for-like got better (-1.4). "Mainly because of X" without its share isn't an explanation. If the split depends on the method (last year's rates or this year's), work out both and give the range.
 - **Before judging people, shops or products, make them comparable**: same type of work, extreme cases taken out, and each one's own trend over time. Then answer directly: is anyone different, and by how much?
 - Check whether the side measures moved too (quality, satisfaction, refunds), inside each group and not only overall.
 - Use rates as well as counts, and say out of how many. Treat groups under about 30 rows as anecdotes.
@@ -63,11 +63,12 @@ FROM clean GROUP BY 1 ORDER BY revenue DESC
 **Then go one step past the question, to the decision.** The reader will choose something, so work out what the choice turns on:
 - What would have happened anyway? Compare with that, not with nothing.
 - Where is the break-even: how many, at what margin, for how long? Show a small table of how the answer changes with the assumption you're least sure of.
+- **Advise only what the data has seen.** A plan nobody has tried yet (another price, another offer length) is a trial: say so, say what would count as success, and show the case in which it loses.
 - What can't the file show (costs, reasons, who is missing) that could overturn the advice?
 
 ## 5. Write it up
 
-Write for the person who has to decide, not for another analyst. `report.md` has the main finding as its title, then the answer with what to do, at most five findings in order of importance, the decision table, what you cleaned or left out, and what the data can't say. Each finding is a sentence with a number, then what it means, what drove it and what to do. Tables where the reader will compare figures. No SQL, file names or column names in the text. Round for people (about 3 figures) and the same way throughout. If you left rows out of a figure, say so beside it. If they need to look at particular rows, list those in the report.
+Write for the person who has to decide, not for another analyst. `report.md` has the main finding as its title, then the answer with one ranked list of what to do, at most five findings in order of importance, the decision table, what you cleaned or left out, and what the data can't say. Each finding is a sentence with a number, then what it means, what drove it and what to do. Tables where the reader will compare figures. No SQL, file names or column names in the text. Round for people (about 3 figures) and the same way throughout. If you left rows out of a figure, say so beside it. If they need to look at particular rows, list those in the report.
 
 If the reader has to convince someone else, add the one or two sentences they can say to that person.
 
@@ -79,8 +80,9 @@ If the reader has to convince someone else, add the one or two sentences they ca
 
 1. Save the evidence as `working/figures.md`, a table with the columns `ID | Value | Query` (`| F1 | £12,345 | `, then the query in backticks): one row for every number the answer and findings rest on. Run `check_figures`, and fix every mismatch. This file is for you; don't refer the reader to it.
 2. Do the breakdowns add up to the control totals?
-3. Is any number surprising? Surprising means probably wrong, so look at the rows behind it before you believe it.
-4. Reread the answer: does it say more than the data shows?
+3. Do the period edges hold: is the last day included, and did you count "after 2 months" the same way throughout?
+4. Is any number surprising? Surprising means probably wrong, so look at the rows behind it before you believe it.
+5. Reread the answer: does it say more than the data shows?
 
 ## 7. Hand over
 

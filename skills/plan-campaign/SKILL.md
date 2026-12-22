@@ -42,7 +42,7 @@ Set checkpoints: "by 1 February 150 sold; if not, do this". Don't plan a test th
 
 ## 5. Copy
 
-Write `copy.md` **in the order things go out**: the blanks to fill at the top, then a heading per week, an item per send ("Wed 6 January: email to the list"), then ads, what people get after they act, replies, the slow and nearly-full versions, and the page text. Each item has its date, where it goes, its picture, and the text ready to paste. No codes, character counts, angle names or other notes to yourself. Links short, and tracked only where it's worth measuring.
+Write `copy.md` **in the order things go out**: the blanks to fill at the top, then a heading per week, an item per send ("Wed 6 January: email to the list"), then ads, what people get after they act, replies, the slow and nearly-full versions, and the page text. Each item has its date, where it goes, its picture, and the text ready to paste. No codes, character counts, angle names or other notes to yourself. Links short, and tracked only where it's worth measuring. Every email to a list ends with how to unsubscribe. Say nothing is available, ready or under way (photographs, interviews, seats going fast) unless you were told so, and say at the top if a link they gave doesn't look real yet.
 
 Cover the whole journey, as far as the channels go:
 - personal message to the warmest people, and one they can forward

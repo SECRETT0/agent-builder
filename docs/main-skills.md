@@ -43,10 +43,10 @@ Each skill was compared with **the same model without it**, on the same briefs. 
 | Skill | Result against the same model without a skill |
 |---|---|
 | `build-website` | Won 2 of 2, both clearly. That version read four extra files first. The present one-file version was then run on 2 briefs with a smaller model and left no serious faults, and scored the same as it in a blind comparison by one judge (5.8 out of 10 each, 3 briefs, small model). With the starting stylesheet it scored 7.0, winning 2 of 3. The bakery brief, with almost no facts given, came second. Later, a bike shop page by a small Claude model scored 80.3 against 79.9 for a page by Claude Code with Sonnet 5.6, from one blind judge: a tie. For a five-page site the same small model scored 70 against 84 for Claude Code, judged blind on three desktop pages; wording and originality were weaker. The same brief built with Gemini Hydrogen scored 87 against 93 in a separate scoring round; whether that one was blind is not recorded here, so don't compare the two pairs directly. |
-| `write-content` | Won 2 of 2, one clearly. Since shortened to one file, not compared again. |
-| `plan-campaign` | Lost 5 of 5 in two rounds, then rewritten: won 3 of 3, all slightly. Since folded into one file, not compared again. |
-| `analyze-data` | Lost 4 of 5 in two rounds. Rewritten; the new version hasn't been compared yet. |
-| `deep-research` | Lost 5 of 5 in two rounds. Rewritten; the new version hasn't been compared yet. |
+| `write-content` | Won 2 of 2, one clearly. Since shortened to one file and compared once more on a blog post: won slightly (84 to 82). |
+| `plan-campaign` | Lost 5 of 5 in two rounds, then rewritten: won 3 of 3, all slightly. Since folded into one file and compared once more on a theatre campaign: won slightly (86 to 81), with better copy and no wrong dates; the other had handier Word and print files. |
+| `analyze-data` | Lost 4 of 5 in two rounds, then rewritten: won 2 of 3, but by about half a point out of 100 (88.7 to 88.2, 90.8 to 90.2), and lost one by one point (84.8 to 85.8). That is a tie. The judge found a few small wrong figures on both sides. Afterwards the Excel files got bold frozen headings and stored results in the calculator, and the advice on untried plans was tightened; that version hasn't been compared. |
+| `deep-research` | Lost 5 of 5 in two rounds, then rewritten: won 2 of 3, both slightly (86 to 83, 88 to 85), and lost one slightly (83 to 84), partly for calling a loan scheme "planned" when it had already started. A rule about that was added afterwards; that version hasn't been compared. |
 
 What the losing versions had in common was paperwork: source ledgers, codes, spreadsheets of copy. It took effort away from the work and cluttered the result.
 

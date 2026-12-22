@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
 import * as XLSX from "@e965/xlsx";
+import { evaluate, styleWorkbook } from "./workbook-format";
 
 /**
  * Loads CSV, TSV, JSON and Excel files into a throwaway in-memory SQLite database, so an
@@ -367,13 +368,15 @@ export interface SheetInput { name: string; sql: string; currency?: string; mone
 const SAFE_FUNCTIONS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "IF", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "AND", "OR", "NOT", "COUNT", "SUMPRODUCT", "MEDIAN"]);
 function calculatorSheet(rows: (string | number)[][]): XLSX.WorkSheet {
   const ws = XLSX.utils.aoa_to_sheet(rows.map((r) => r.map((c) => (typeof c === "string" && c.startsWith("=") ? 0 : c))));
+  const values = evaluate(rows);
   rows.forEach((r, y) => r.forEach((c, x) => {
     if (typeof c !== "string" || !c.startsWith("=")) return;
     const f = c.slice(1), names = [...f.matchAll(/([A-Za-z_.]+)\s*\(/g)].map((m) => m[1].toUpperCase());
     const bad = names.find((n) => !SAFE_FUNCTIONS.has(n));
     if (bad || /[|[\]]/.test(f)) throw new Error(`The formula ${c} isn't allowed${bad ? ` (${bad})` : ""}. Use arithmetic and: ${[...SAFE_FUNCTIONS].join(", ")}`);
-    // No stored value: Excel and LibreOffice work it out when the file opens.
-    ws[XLSX.utils.encode_cell({ r: y, c: x })] = { t: "n", f };
+    // The result is stored too, because previews and some phone apps don't calculate.
+    const v = values[y][x];
+    ws[XLSX.utils.encode_cell({ r: y, c: x })] = v === undefined ? { t: "n", f } : { t: typeof v === "number" ? "n" : typeof v === "boolean" ? "b" : "s", f, v, ...(typeof v === "number" && !Number.isInteger(v) ? { z: "#,##0.00" } : {}) };
   }));
   ws["!cols"] = Array.from({ length: Math.max(...rows.map((r) => r.length)) }, (_, x) => ({ wch: Math.min(60, Math.max(12, ...rows.map((r) => (String(r[x] ?? "").startsWith("=") ? 0 : String(r[x] ?? "").length + 2)))) }));
   return ws;
@@ -428,6 +431,6 @@ export function writeWorkbook(target: string, wb: Workbook, sheets: SheetInput[]
     info.push(calculator.name);
   }
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, XLSX.write(out, { type: "buffer", bookType: "xlsx" }) as Buffer);
+  fs.writeFileSync(target, styleWorkbook(XLSX.write(out, { type: "buffer", bookType: "xlsx" }) as Buffer, calculator ? [sheets.length + 1] : []));
   return info.join(", ");
 }

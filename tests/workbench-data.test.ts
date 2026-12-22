@@ -4,6 +4,7 @@ import path from "node:path";
 import * as XLSX from "@e965/xlsx";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chartSvg } from "@/workbench/chart";
+import { evaluate } from "@/workbench/workbook-format";
 import { checkFigures, parseDelimited, Workbook, writeWorkbook } from "@/workbench/data";
 
 let dir: string, wb: Workbook;
@@ -65,6 +66,13 @@ describe("Excel files", () => {
     expect(s.B2.z).toContain("£");
     expect(s.B6).toMatchObject({ f: "SUM(B2:B5)", v: 1700.5 });
   });
+  it("have_bold_frozen_headings", () => {
+    writeWorkbook(file(), wb, [{ name: "Orders", sql: `SELECT "Amount" FROM "sales"` }], { name: "What if", rows: [["Margin", 2]] });
+    const zip = XLSX.CFB.read(fs.readFileSync(file()), { type: "buffer" }), xml = (n: string) => Buffer.from(XLSX.CFB.find(zip, n)!.content as Uint8Array).toString();
+    expect(xml("/xl/styles.xml")).toContain("<font><b/>");
+    expect(xml("/xl/worksheets/sheet1.xml")).toContain('state="frozen"');
+    expect(xml("/xl/worksheets/sheet2.xml")).not.toContain('state="frozen"');
+  });
   it("refuse_fractions_given_as_percentages", () => {
     expect(() => writeWorkbook(file(), wb, [{ name: "S", sql: `SELECT 0.57 AS "Share"`, percent: ["Share"] }])).toThrow(/fractions/);
     expect(() => writeWorkbook(file(), wb, [{ name: "S", sql: `SELECT 57.1 AS "Share"`, percent: ["Share"] }])).not.toThrow();
@@ -72,10 +80,20 @@ describe("Excel files", () => {
   it("allow_sums_in_the_calculator_but_nothing_that_fetches_or_runs", () => {
     const sheets = [{ name: "S", sql: "SELECT 1 AS a" }];
     writeWorkbook(file(), wb, sheets, { name: "What if", rows: [["Margin", 2], ["Gain", "=ROUND(B1*2,0)"]] });
-    expect(sheet("What if").B2.f).toBe("ROUND(B1*2,0)");
+    expect(sheet("What if").B2).toMatchObject({ f: "ROUND(B1*2,0)", v: 4 });
     for (const bad of ['=WEBSERVICE("http://x")', "=cmd|' /C calc'!A0", "=[other.xlsx]S!A1", '=HYPERLINK("http://x")']) {
       expect(() => writeWorkbook(file(), wb, sheets, { name: "W", rows: [[bad]] }), bad).toThrow(/isn't allowed/);
     }
+  });
+});
+
+describe("the calculator's stored results", () => {
+  it("match_what_a_spreadsheet_gives", () => {
+    const f = (...cells: string[]) => evaluate([[10, 4, "note"], [2, 0.5], cells])[2];
+    expect(f("=A1-B1*A2", "=(A1-B1)*A2", "=SUM(A1:B2)", "=-A2^2", "=A1*20%", "=IF(A1>=10,\"yes\",\"no\")", "=ROUND(-2.5,0)", "=ROUND(1.005,2)", "=SUMPRODUCT(A1:B1,A2:B2)", "=MEDIAN(A1:B2)", "=$A$1/B1")).toEqual([2, 12, 16.5, 4, 2, "yes", -3, 1.01, 22, 3, 2.5]);
+  });
+  it("are_left_out_when_unknown", () => {
+    expect(evaluate([["=A1", "=1/0", "=C1+x", "=Other!A1", "=\"a\"*2", "=1+1"]])[0]).toEqual([undefined, undefined, undefined, undefined, undefined, 2]);
   });
 });
 

@@ -13,7 +13,7 @@ Weak writing is mostly weak thinking: no point, no reader in mind, no detail. De
 
 - **Reader**: one real sort of person, what they already know and doubt.
 - **Point**: the one sentence they should repeat to someone else. It must be possible to disagree with it, or at least not to have known it. "Remote work has pros and cons" isn't a point.
-- **Material**: the user's facts, quotes and examples are all you may state as fact about them, their company or their customers. **Never invent anecdotes, quotes, customers, figures or studies.** If a spot needs one, write `[your example: a time when …]`, or build the piece on what there is. Look for the particulars: the number, the name, the moment, the thing that surprised someone.
+- **Material**: the user's facts, quotes and examples are all you may state as fact about them, their company or their customers. **Never invent anecdotes, quotes, customers, figures or studies.** If a spot needs one, write `[your example: a time when …]`, or build the piece on what there is. That covers small ones too: how people felt, or that nothing else happened since. Look for the particulars: the number, the name, the moment, the thing that surprised someone.
 - **Voice**: if there are samples, copy their habits (sentence length, how formal, favourite words, humour, how they open), not your own.
 
 Ask only if the subject or reader is unknown, or if their own experience is the piece and they gave none.

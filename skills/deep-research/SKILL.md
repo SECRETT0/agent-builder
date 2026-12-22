@@ -22,7 +22,7 @@ Ask only if two readings would lead to different research. Otherwise state your 
 Send several searches in one step, and open several pages in one step; it's much faster for the user. Don't stop after the first pass; the best material usually comes from the later ones.
 
 1. **The exact case, now.** Their situation in their own terms, with age, size, model or place, and the current year. Often a responsible body has a recent page on precisely this.
-2. **The origin.** For each important fact, go past the article to the study, regulator, statute, price list or statistics office behind it. For every body whose position or rule you use, look for its **newest** version: search its name with this year, and check the date on the page.
+2. **The origin.** For each important fact, go past the article to the study, regulator, statute, price list or statistics office behind it. For every body whose position or rule you use, look for its **newest** version: search its name with this year, and check the date on the page. Anything a source calls planned, expected or "from next year" may have happened since, so search for it by name before you repeat it.
 3. **The experience.** Evaluations, complaints, failures, people who stopped, cases like this one in size and kind. What happens in practice differs from the trial and the brochure.
 4. **The opposite.** Search once for the best case against the answer you are leaning towards.
 
@@ -39,6 +39,7 @@ This is what the reader can't get from a search.
 - Do the sums with their numbers. If you don't have one, take a sensible figure, say so, and show how the answer changes if it's higher or lower.
 - Find what the answer hinges on, and show the point at which it flips.
 - Give tests they can apply: "go ahead if the quote meets all four of these".
+- Put a middling case in the headline, not the best one, and compare both options as if bought today: new against new.
 - Compare options on the same criteria, including doing nothing yet.
 
 ## 4. Write
@@ -50,6 +51,7 @@ One file, `report.md` (or the chat, if you can't save files), in this order: **r
 - Keep the source's own caution attached: "not statistically significant", "self-reported", "adults only". Dropping it changes the finding.
 - Make clear what is a source's figure and what is your sum or your judgement, once per table or paragraph. Don't tag every line.
 - Pair every risk with what to do about it.
+- Keep to the length they asked for; without one, about 1,200 words. Cut the detail that wouldn't change what they do.
 - Leave out what doesn't help the decision, and anything about how you worked. One short section at the end says how sure you are of what, and what you couldn't find.
 
 ## 5. Check before you hand over
