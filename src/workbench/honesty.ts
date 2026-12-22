@@ -1,3 +1,5 @@
+import { sendsForms, withoutKit } from "./site-kit";
+
 /**
  * Things a generated page says that nobody told it: badges, popularity, live opening status,
  * a form that claims to have sent something. The tool can't see what the user said, so claims
@@ -19,11 +21,15 @@ const uniq = (xs: string[]) => [...new Map(xs.map((x) => [x.trim().toLowerCase()
 /** `source` is the HTML, CSS and JavaScript; `visible` is the text a visitor can read. */
 export function checkHonesty(source: string, visible: string, today = new Date()): { broken: string[]; claims: string[] } {
   const broken: string[] = [];
-  const hasForm = /<form\b/i.test(source);
-  const sends = /<form\b[^>]*\baction\s*=\s*["']?(?:https?:|mailto:)|mailto:[^"'`<>]*\$\{|["'`]mailto:[^"'`]*["'`]\s*\+|\b(?:location(?:\.href)?|window\.open)\s*[=(][^;\n]{0,80}mailto|\bfetch\s*\(|XMLHttpRequest|sendBeacon/i.test(source);
-  if (hasForm && !sends) {
-    const fake = uniq([...source.replace(/<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/gi, "").matchAll(SENT)].map((m) => m[0])).filter((t) => !/\b(?:not|isn(?:'|’)t|hasn(?:'|’)t|nothing|yet)\b/i.test(t));
-    if (fake.length) broken.push(`The form sends nothing, but tells visitors it did: "${fake.slice(0, 3).join('", "')}". They would wait for an answer that never comes. Open an email with the details filled in, or say "This form isn't connected yet. Please call or email."`);
+  const own = withoutKit(source).replace(/<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/gi, "");
+  // Contact and booking forms, not a search box or a filter. The kit handles those marked data-email.
+  const forms = [...own.matchAll(/<form\b([^>]*)>([\s\S]*?)(?:<\/form>|$)/gi)].filter((m) => !(own !== source && /data-email\s*=/i.test(m[1])) && !/role\s*=\s*["']?search/i.test(m[1]));
+  if (forms.length && !sendsForms(source)) {
+    const fake = uniq([...own.matchAll(SENT)].map((m) => m[0])).filter((t) => !/\b(?:not|isn(?:'|’)t|hasn(?:'|’)t|nothing|yet)\b/i.test(t));
+    const admits = /\b(?:not|isn(?:'|’|\\')t|hasn(?:'|’|\\')t|nothing)\b[^.<\n]{0,30}\b(?:connected|sent|working|live|set up)\b/i.test(own);
+    const how = 'Put data-email="their address" on the <form>, delete your own script for it, and end the page with <script>/* site-kit */</script>, which opens an email with the details filled in. Without an address, say "This form isn\'t connected yet. Please call or email."';
+    if (fake.length) broken.push(`The form sends nothing, but tells visitors it did: "${fake.slice(0, 3).join('", "')}". They would wait for an answer that never comes. ${how}`);
+    else if (!admits && forms.some((m) => /<textarea|type\s*=\s*["']?(?:email|tel|date)|name\s*=\s*["']?(?:e-?mail|phone|message|name)/i.test(m[2]))) broken.push(`The form sends nothing and doesn't say so. Visitors would think they had been in touch. ${how}`);
   }
   const year = today.getFullYear();
   const old = [...visible.matchAll(/(?:©|\(c\)|copyright)[^\n]{0,20}?((?:19|20)\d\d)(?:\s*[-–—]\s*((?:19|20)\d\d))?/gi)].find((m) => Number(m[2] ?? m[1]) !== year) ?? [...visible.matchAll(/\b((?:19|20)\d\d)\s*[-–—]\s*(20\d\d)\b(?=[^\n]{0,60}(?:all rights|©))/gi)].find((m) => Number(m[2]) !== year);
@@ -31,4 +37,18 @@ export function checkHonesty(source: string, visible: string, today = new Date()
   if (/\b(?:we(?:'|’)?re |we are )?open (?:today|now)\b/i.test(visible) && !/new Date\s*\(/.test(source)) broken.push(`"${visible.match(/\bopen (?:today|now)\b[^\n]{0,30}/i)![0]}" never changes, so it's wrong whenever they're closed. Show the opening hours, or work it out with JavaScript.`);
   const claims = uniq(CLAIMS.flatMap((re) => [...visible.matchAll(re)].map((m) => m[0])));
   return { broken, claims };
+}
+
+const SMALL = new Set("the and for with from that this their your our are was were has have had who which each every all any very its into about than then they them you per".split(" "));
+
+/** Facts from the request whose words or numbers aren't on the page. */
+export function missingFacts(facts: string[], visible: string): string[] {
+  const parts = (t: string) => t.toLowerCase().replace(/[’']/g, "").split(/[^\p{L}\p{N}£$€]+/u).filter(Boolean);
+  const page = parts(visible), text = page.join(" ");
+  return facts.filter((f) => {
+    const words = parts(f).filter((w) => /\d/.test(w) || (w.length > 2 && !SMALL.has(w)));
+    const has = (w: string) => (/\d/.test(w) ? page.includes(w) || text.includes(w.replace(/^[£$€]/, "")) : page.some((p) => p.startsWith(w.slice(0, Math.max(4, w.length - 3)))));
+    const words2 = words.filter((w) => !/\d/.test(w));
+    return words.some((w) => /\d/.test(w) && !has(w)) || words2.filter(has).length < words2.length * (words2.length <= 2 ? 1 : 0.6);
+  });
 }

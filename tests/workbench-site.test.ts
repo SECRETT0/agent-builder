@@ -94,6 +94,17 @@ describe("saving a site", () => {
     expect(root.read("b.html")).toBe("<style>p{}</style>");
   });
 
+  it("connects_a_form_whose_own_script_sends_nothing", () => {
+    const root = new Root(dir);
+    const page = (form: string, script: string) => `<body><style>/* site-kit */</style>${form}<a href="mailto:a@b.example">a@b.example</a>${script}</body>`;
+    const save1 = (html: string) => { saveSiteFiles(root, [{ path: "f.html", content: html }], []); return root.read("f.html"); };
+    const fake = save1(page('<form id="f">x</form>', '<script>f.onsubmit=()=>alert("Request prepared")</script>'));
+    expect(fake).toContain('<form data-email="a@b.example" id="f">');
+    expect(fake.match(/stopImmediatePropagation/g)).toHaveLength(1);
+    expect(save1(page('<form data-email="">x</form>', "<script>/* site-kit */</script>")).match(/stopImmediatePropagation/g)).toHaveLength(1);
+    for (const own of [page('<form id="f">x</form>', '<script>fetch("https://x.example")</script>'), page('<form action="https://x.example">x</form>', "")]) expect(save1(own)).not.toContain("stopImmediatePropagation");
+  });
+
   it.skipIf(!browser)("points_out_a_plain_page_and_an_unwritten_email_address", async () => {
     process.env.WORKBENCH_BROWSER = browser;
     const page = (body: string, css = "") => [{ path: "index.html", content: `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width"><title>T</title><style>${css}</style></head><body>${body}</body></html>` }];

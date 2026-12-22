@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkHonesty } from "@/workbench/honesty";
+import { checkHonesty, missingFacts } from "@/workbench/honesty";
 
 const today = new Date("2026-12-22T12:00:00Z");
 const broken = (source: string, visible = "") => checkHonesty(source, visible, today).broken.join("\n");
@@ -32,5 +32,16 @@ describe("a page's honesty", () => {
   });
   it("leaves_plain_facts_alone", () => {
     expect(claims("Safety Check £25, same day. Monday to Friday 7:30am to 6pm. Call 0117 496 0123. 14 Example Wharf, Bristol.")).toBe("");
+  });
+  it("catches_a_form_that_does_nothing_even_when_it_only_hints", () => {
+    const contact = '<form id="f"><label>Phone <input type="tel" name="phone"></label><button>Send booking request</button></form>';
+    expect(broken(`${contact}<script>f.onsubmit=(e)=>{e.preventDefault();alert("Booking request prepared for " + n + ". Please send via your email client.")}</script>`)).toMatch(/sends nothing/);
+    expect(broken(`${contact}<script>m.textContent="This form isn\\'t connected yet"</script>`)).toBe("");
+    expect(broken('<form role="search"><input type="text" name="q"></form><form id="filter"><select></select></form>')).toBe("");
+  });
+  it("finds_facts_missing_from_the_page", () => {
+    const page = "Tidewater Cycles\nMonday to Friday 7:30am to 6pm, Saturday 9am to 4pm\nFull Service, three days, £140\nRun by Maya Okafor, former race mechanic\nEvery repair is guaranteed for 90 days";
+    expect(missingFacts(["closed Sunday", "opened in 2019", "Full Service £140", "Mon-Fri 7:30am-6pm", "Maya Okafor", "90-day guarantee", "Safety Check £25"], page)).toEqual(["closed Sunday", "opened in 2019", "Safety Check £25"]);
+    expect(missingFacts(["closed Sunday"], `${page}\nSunday: closed`)).toEqual([]);
   });
 });

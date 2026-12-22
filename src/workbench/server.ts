@@ -67,6 +67,7 @@ export function createWorkbenchServer(o: WorkbenchOptions): McpServer {
       page: file("The .html file to check, such as site/index.html"),
       files: z.array(z.object({ path: file("Where to save it, such as site/styles.css"), content: z.string().max(400_000) })).max(30).optional().describe("Complete files to write, replacing any with the same path"),
       edits: z.array(z.object({ path: file("A file already saved"), find: z.string().min(1).max(20_000).describe("Exact text that appears once"), replace: z.string().max(100_000) })).max(60).optional(),
+      facts: z.array(z.string().max(200)).max(60).optional().describe("Every fact in the user's request, a few words each, such as \"closed Sunday\", \"opened in 2019\", \"Full Service £140\". The report names those missing from the page"),
     }).meta({ additionalProperties: false }), annotations: writes,
   }, async (input) => {
     const r = await saveSite(root, { ...o, ...siteInput(input) });

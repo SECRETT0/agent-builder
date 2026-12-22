@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
-import { checkHonesty } from "./honesty";
+import { checkHonesty, missingFacts } from "./honesty";
 import type { Root } from "./root";
 
 /**
@@ -12,7 +12,7 @@ import type { Root } from "./root";
  * The browser itself never touches the network: every request is answered here, from the
  * site's folder or, if allowed, from Google Fonts. Everything else is blocked and reported.
  */
-export interface PageOptions { allowNetwork: boolean }
+export interface PageOptions { allowNetwork: boolean; facts?: string[] }
 
 const ORIGIN = "http://site.invalid";
 const FONT_HOSTS = new Set(["fonts.googleapis.com", "fonts.gstatic.com"]);
@@ -129,6 +129,8 @@ export async function checkPage(root: Root, given: string, o: PageOptions): Prom
     r.broken.push(...honest.broken); r.claims.push(...honest.claims);
     if (/\/\*\s*site-kit\s*\*\//.test(source)) r.broken.push("The site-kit marker is still in the file, so the page has no styles. Only save_site puts them in: call it with one small edit to this file.");
     const shown = (await d.page.evaluate(() => document.body.innerText)).toLowerCase();
+    const missing = missingFacts(o.facts ?? [], `${await d.page.title()}\n${await d.page.evaluate(() => document.body.innerText)}`);
+    if (missing.length) r.broken.push(`Facts from the user's request that aren't on the page: "${missing.join('", "')}". Add each one where a visitor would look for it.`);
     const hidden = [...new Set([...source.matchAll(/(?:mailto:|data-email=["'])([^"'?\s>]+@[^"'?\s>]+)/gi)].map((m) => m[1]))].filter((a) => !shown.includes(a.toLowerCase()));
     if (hidden.length) r.improve.push(`The email address ${hidden.join(", ")} is used but never written out. Show it as text too: many visitors have no email app set up.`);
     r.improve.push(...(await d.page.evaluate(inspectDesign)));
@@ -205,8 +207,19 @@ function inspectDesign(): string[] {
   }
   const wide = [...document.querySelectorAll("form input, form select")].filter((f) => f.getBoundingClientRect().width > 800);
   if (wide.length) out.push(`${wide.length} form fields are over 800px wide. Put short fields side by side, or the form next to something`);
-  const colours = new Set([...document.querySelectorAll("body, header, section, footer, main > *, main > * > *")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > innerWidth * 0.9 && b.height > 150; }).map((e) => getComputedStyle(e).backgroundColor).filter((c) => !clear(c)));
-  if (colours.size < 2 && document.body.scrollHeight > 1200 && !document.querySelector("main img, main svg, main canvas")) out.push("The whole page is one flat background with no picture or drawn element. Give one section a strong colour, or build the signature element");
+  const colours = new Set([document.body, ...document.querySelectorAll("header, section, main > *, main > * > *")].filter((e) => { const b = e.getBoundingClientRect(); return e === document.body || (!e.closest("footer") && b.width > innerWidth * 0.9 && b.height > 150); }).map((e) => getComputedStyle(e).backgroundColor).filter((c) => !clear(c)));
+  if (colours.size < 2 && document.body.scrollHeight > 1200) out.push("Every section has the same flat background. Give one section a strong colour: with the site kit, add the class main or deep to it");
+  for (const svg of document.querySelectorAll("main svg")) {
+    const b = svg.getBoundingClientRect(), shapes = svg.querySelectorAll("path, rect, circle, ellipse, line, polyline, polygon").length;
+    if (b.width >= 140 && b.height >= 90 && shapes > 0 && shapes < 7 && !svg.querySelector("text, image, pattern, use")) { out.push(`The drawing in the ${svg.closest("section")?.className || "page"} is only ${shapes} bare shapes and will look unfinished. Replace it with something that carries facts: the price list, the opening hours, or a labelled diagram`); break; }
+  }
+  for (const list of document.querySelectorAll("main ul, main ol")) {
+    const rows = [...list.children].map((li) => [...li.children].map((c) => c.getBoundingClientRect())).filter((c) => c.length >= 3 && Math.abs(c[0].top + c[0].height / 2 - (c[1].top + c[1].height / 2)) < 14);
+    const spread = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
+    if (rows.length >= 3 && spread(rows.map((c) => c[1].left)) > 8 && spread(rows.map((c) => c[1].right)) > 8) { out.push("The middle column of the price list doesn't line up from row to row. Remove your own layout for it, so the kit's applies, or use a grid with fixed columns"); break; }
+  }
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) if (/^\s*\|\s*$/.test(walk.currentNode.nodeValue ?? "") && walk.currentNode.parentElement?.getClientRects().length) { out.push('There is a loose "|" between items. Take it out and use spacing'); break; }
   return out;
 }
 

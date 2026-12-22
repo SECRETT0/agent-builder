@@ -39,11 +39,11 @@ section h2 + *, .lead { margin-top: 1.1rem; } .lead { font-size: var(--t-l); lin
 .top nav { display: flex; flex-wrap: wrap; gap: 0 1.4rem; } .top nav a { display: inline-block; padding-block: 0.6rem; text-decoration: none; white-space: nowrap; } .top nav a:hover { text-decoration: underline; }
 @media (max-width: 47.99rem) { .top nav { order: 3; flex-basis: 100%; } }
 @media (max-width: 24rem) { .brand { font-size: 1.15rem; } .top .btn { padding-inline: 0.8rem; } }
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 3rem; padding: 0.6rem 1.35rem; border: 2px solid var(--accent); border-radius: var(--radius); background: var(--accent); color: var(--on-accent); font-size: 1.0625rem; line-height: 1.2; text-align: center; text-decoration: none; cursor: pointer; }
-.top .btn { white-space: nowrap; min-height: 2.75rem; }
+.btn { display: inline-flex; align-items: center; justify-content: center; padding: 0.8rem 1.35rem; border: 2px solid var(--accent); border-radius: var(--radius); background: var(--accent); color: var(--on-accent); font-size: 1.0625rem; line-height: 1.2; text-align: center; text-decoration: none; cursor: pointer; }
+.top .btn { white-space: nowrap; padding-block: 0.65rem; }
 .btn:hover { background: color-mix(in srgb, var(--accent) 86%, #000); } .btn:active { transform: translateY(1px); }
 .btn.quiet { background: transparent; border-color: currentColor; color: inherit; } .btn.quiet:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
-.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.75rem; } .actions + * { margin-top: 1rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.75rem; } .actions + * { margin-top: 1rem; } p + .btn { margin-top: 1.5rem; }
 .hero .wrap, .split { display: grid; gap: clamp(2rem, 5vw, 5rem); } .hero .wrap > *, .split > * { min-width: 0; }
 .hero .lead { margin-top: 1.4rem; max-width: 40ch; }
 @media (min-width: 60rem) { .hero .wrap { grid-template-columns: 1.2fr 0.8fr; align-items: center; } .hero.wide .wrap, .hero .wrap:has(> :only-child) { grid-template-columns: 1fr; } .hero.flip .wrap { grid-template-columns: 0.85fr 1.15fr; } .hero.flip .wrap > :first-child { order: 2; } .split { grid-template-columns: 0.8fr 1.2fr; align-items: start; } }
@@ -65,24 +65,26 @@ section h2 + *, .lead { margin-top: 1.1rem; } .lead { font-size: var(--t-l); lin
 .steps { counter-reset: s; display: grid; gap: 1.5rem; } .steps li { counter-increment: s; position: relative; padding-left: 4rem; min-height: 3rem; } .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; font: var(--weight) var(--t-xl)/1 var(--head); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 2rem; } .tiles > * { min-width: 0; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } th, td { padding: 0.65rem 0; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: top; } td:last-child { text-align: right; } .today > * { font-weight: 700; border-bottom: var(--rule) solid var(--ink); }
-form { display: grid; gap: 1.1rem; } form > * { min-width: 0; } form label { display: grid; gap: 0.35rem; font-weight: 600; } form p { font-size: 1rem; } form .btn { justify-self: start; }
+form { display: grid; gap: 1.1rem; } form > * { min-width: 0; } form label { display: grid; gap: 0.35rem; font-weight: 600; } form p { font-size: 1rem; } form .btn { justify-self: start; margin-top: 0; }
 @media (min-width: 40rem) { form { grid-template-columns: 1fr 1fr; } form p, form .btn, form .full, form label:has(textarea) { grid-column: 1 / -1; } }
 input, select, textarea { width: 100%; min-height: 3rem; padding: 0.6rem 0.75rem; border: 1.5px solid color-mix(in srgb, var(--deep) 65%, var(--paper)); border-radius: var(--radius); background: #fff; color: #161616; font: 400 1.0625rem/1.4 var(--text); } textarea { min-height: 8rem; }
 input:user-invalid, select:user-invalid, textarea:user-invalid { border-color: #b3261e; box-shadow: 0 0 0 2px #b3261e; }
 .todo { padding: 0 0.3em; background: #ffe27a; color: #1c1c1c; border-radius: 2px; }
-.foot { padding-block: 2.5rem; border-top: 1px solid var(--line); } .foot .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.75rem 2.5rem; } .foot a { display: inline-block; padding-block: 0.3rem; margin-right: 1.25rem; }
+.foot { padding-block: 2.5rem; border-top: 1px solid var(--line); } .foot .wrap { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.75rem 2.5rem; } .foot a { display: inline-block; padding-block: 0.3rem; margin-right: 1.25rem; }
 .prices strong .todo, h1 .todo, h2 .todo { font-size: 1.0625rem; font-weight: 600; letter-spacing: 0; }
 /* end of site-kit */`;
 
 const JS = `/* site-kit: forms open an email with the details filled in; today's opening hours stand out */
 document.querySelectorAll("[data-day]").forEach(function (row) { if (row.dataset.day.split(" ").includes(String(new Date().getDay()))) row.classList.add("today"); });
 document.querySelectorAll("form[data-email]").forEach(function (form) {
-  var note = document.createElement("p"), to = form.dataset.email;
+  var note = document.createElement("p"), to = /@/.test(form.dataset.email) ? form.dataset.email : "";
   note.setAttribute("role", "status");
   note.textContent = to ? "This opens your email app with the details filled in, addressed to " + to + ". Nothing is sent until you press send there." : "This form isn't connected yet.";
   form.append(note);
-  form.addEventListener("submit", function (e) {
-    e.preventDefault();
+  // Caught before any other script on the page, so nothing else can claim it was sent.
+  document.addEventListener("submit", function (e) {
+    if (e.target !== form) return;
+    e.preventDefault(); e.stopImmediatePropagation();
     if (!to) { note.textContent = "This form isn't connected yet, please get in touch another way."; return; }
     var lines = [];
     form.querySelectorAll("input, select, textarea").forEach(function (f) {
@@ -92,13 +94,31 @@ document.querySelectorAll("form[data-email]").forEach(function (form) {
       if (f.value.trim()) lines.push(text + ": " + f.value.trim());
     });
     location.href = "mailto:" + to + "?subject=" + encodeURIComponent(form.dataset.subject || "Message from the website") + "&body=" + encodeURIComponent(lines.join("\\r\\n"));
-  });
+  }, true);
 });`;
 
-/** Swap the marker for the kit: the script inside <script>, the stylesheet anywhere else. */
+const JS_START = JS.slice(0, 40);
+
+/** The page's code without the kit's own script, to see what the page itself does. */
+export const withoutKit = (source: string): string => source.split(JS).join("");
+/** Does the page itself send its forms somewhere, or open an email with their contents? */
+export const sendsForms = (source: string): boolean => /<form\b[^>]*\baction\s*=\s*["']?(?:https?:|mailto:)|mailto:[^"'`<>]*\$\{|["'`]mailto:[^"'`]*["'`]\s*\+|\b(?:location(?:\.href)?|window\.open)\s*[=(][^;\n]{0,80}mailto|\bfetch\s*\(|XMLHttpRequest|sendBeacon/i.test(withoutKit(source));
+
+/**
+ * Light models use the kit's styles but write their own form script, often one that sends
+ * nothing and says it did. Unless the page really sends its forms, let the kit handle them.
+ */
+function connectForms(html: string): string {
+  if (!/<form\b/i.test(html) || !html.includes(CSS.slice(0, 40)) || sendsForms(html)) return html;
+  const email = html.match(/mailto:([^"'?\s<>]+@[^"'?\s<>]+)/i)?.[1] ?? html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, "").match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/)?.[0] ?? "";
+  const done = html.replace(/<form\b(?![^>]*\b(?:data-email|action|role)\s*=)/gi, `<form data-email="${email}"`);
+  if (done.includes(JS_START)) return done;
+  return /<\/body>/i.test(done) ? done.replace(/<\/body>/i, () => `<script>${JS}</script>\n</body>`) : `${done}\n<script>${JS}</script>`;
+}
+
+/** Swap the marker for the kit (the script inside <script>, the stylesheet anywhere else) and connect the forms. */
 export function expandKit(content: string): string {
-  if (!/\/\*\s*site-kit\s*\*\//.test(content)) return content;
-  return content
+  return connectForms(content
     .replace(/(<script\b[^>]*>\s*)\/\*\s*site-kit\s*\*\//gi, (_, open: string) => open + JS)
-    .replace(/\/\*\s*site-kit\s*\*\//g, () => CSS);
+    .replace(/\/\*\s*site-kit\s*\*\//g, () => CSS));
 }

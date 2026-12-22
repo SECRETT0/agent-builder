@@ -18,15 +18,15 @@ const WRAPPED = z.object({
  * Take them from there, and refuse any other stray argument: dropping it silently would leave
  * the model believing its files were saved.
  */
-export function siteInput(input: { page: string; files?: SiteFile[]; edits?: SiteEdit[]; [key: string]: unknown }): { page: string; files: SiteFile[]; edits: SiteEdit[] } {
-  const { page, files = [], edits = [], ...rest } = input;
+export function siteInput(input: { page: string; files?: SiteFile[]; edits?: SiteEdit[]; facts?: string[]; [key: string]: unknown }): { page: string; files: SiteFile[]; edits: SiteEdit[]; facts: string[] } {
+  const { page, files = [], edits = [], facts = [], ...rest } = input;
   for (const [key, value] of Object.entries(rest)) {
     const inner = typeof value === "object" && value !== null && ("files" in value || "edits" in value) ? WRAPPED.safeParse(value) : null;
     if (!inner?.success) throw new Error(`Nothing was saved. save_site has no argument "${key}". Send {"page": "${page}", "files": [{"path": "…", "content": "…"}]} with files and edits at the top level.`);
     files.push(...inner.data.files);
     edits.push(...inner.data.edits);
   }
-  return { page, files, edits };
+  return { page, files, edits, facts };
 }
 
 /** Text files a website is made of. */
@@ -44,7 +44,7 @@ export function saveSiteFiles(root: Root, files: SiteFile[], edits: SiteEdit[]):
     pending.set(target, now.replace(e.find, () => e.replace));
   }
   for (const [target, raw] of pending) {
-    const content = /\.(html|css)$/i.test(target) ? expandKit(raw) : raw;
+    const content = /\.(html?|css)$/i.test(target) ? expandKit(raw) : raw;
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, content);
   }
@@ -55,7 +55,7 @@ export function saveSiteFiles(root: Root, files: SiteFile[], edits: SiteEdit[]):
  * Save, check and photograph a site in one call. An agent pays one model request per step, and
  * free keys allow only a few a day, so the usual write, check, look round is a single tool.
  */
-export async function saveSite(root: Root, o: PageOptions & { page: string; files: SiteFile[]; edits: SiteEdit[] }): Promise<{ text: string; shots: Shot[] }> {
+export async function saveSite(root: Root, o: PageOptions & { page: string; files: SiteFile[]; edits: SiteEdit[]; facts?: string[] }): Promise<{ text: string; shots: Shot[] }> {
   const saved = saveSiteFiles(root, o.files, o.edits);
   const names = saved.map((f) => root.relative(f)).join(", ");
   let page: string;
