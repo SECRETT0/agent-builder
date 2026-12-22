@@ -84,6 +84,12 @@ const io = {
   },
 };
 
+// Runs still open when the program closes are marked as stopped, so `runs` never shows them as running forever.
+const openRuns = new Set<{ finish: (p: Parameters<typeof repo.finishRun>[2]) => void }>();
+process.on("exit", () => {
+  for (const l of [...openRuns]) { try { l.finish({ status: "error", steps: 0, inputTokens: 0, outputTokens: 0, error: "Stopped: Agent Builder was closed during this answer." }); } catch { /* closing */ } }
+});
+
 // Ctrl+C stops the answer being written; a second Ctrl+C (or one at a prompt) quits.
 let turnAbort: AbortController | null = null;
 function onInterrupt() {
@@ -272,12 +278,24 @@ async function chat(agent: ReturnType<typeof findAgent>) {
     const run = repo.startRun(db, { agentId: agent.id, conversationId: null, model: modelKey });
     runId = run.id;
     let finished = false;
-    return {
+    const logger = {
       event: (type: Parameters<typeof repo.logEvent>[2], payload: unknown) => repo.logEvent(db, run.id, type, payload),
-      finish: (p: Parameters<typeof repo.finishRun>[2]) => { if (!finished) { finished = true; repo.finishRun(db, run.id, p); } },
+      finish: (p: Parameters<typeof repo.finishRun>[2]) => { if (!finished) { finished = true; openRuns.delete(logger); repo.finishRun(db, run.id, p); } },
     };
+    openRuns.add(logger);
+    return logger;
   };
-  const setup = newLogger();
+  // Connecting to servers is logged as a run only when something went wrong, so `runs` shows chats.
+  const setupEvents: { type: Parameters<typeof repo.logEvent>[2]; payload: unknown }[] = [];
+  const setup = {
+    event: (type: Parameters<typeof repo.logEvent>[2], payload: unknown) => { setupEvents.push({ type, payload }); },
+    finish: (p: Parameters<typeof repo.finishRun>[2]) => {
+      if (!setupEvents.length && p.status !== "error") return;
+      const l = newLogger();
+      for (const e of setupEvents) l.event(e.type, e.payload);
+      l.finish(p);
+    },
+  };
   let kit;
   try {
     kit = await assembleAgentTools(db, agent, setup);
@@ -287,7 +305,7 @@ async function chat(agent: ReturnType<typeof findAgent>) {
     throw e;
   }
   setup.finish({ status: "completed", steps: 0, inputTokens: 0, outputTokens: 0 });
-  const withheld = repo.getRunEvents(db, runId!).filter((e) => e.type === "tool-definition-changed");
+  const withheld = setupEvents.filter((e) => e.type === "tool-definition-changed");
   const mcpTools = Object.keys(kit.tools).filter((n) => n !== "load_skill" && n !== "read_skill_file");
   say(style.dim(`${plural(mcpTools.length, "tool")} ready (${kit.approvalRequired.length} ask first).`));
   for (const u of kit.unavailable) {
