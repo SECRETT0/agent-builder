@@ -111,6 +111,7 @@ export type RunEventType =
   | "tool-call-repaired"
   | "unverified-claim"
   | "error"
+  | "model-retry"
   | "finish";
 
 export interface RunEvent {

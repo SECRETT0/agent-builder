@@ -9,11 +9,19 @@ import { textToolCallRepair } from "./text-tool-calls";
 import { withoutImages } from "./mcp-tools";
 import { findUnbackedClaim, type ToolOutcome } from "./claims";
 
-export function buildSystemPrompt(systemPrompt: string, skills: Pick<ParsedSkill, "name" | "description">[]): string {
+export function buildSystemPrompt(
+  systemPrompt: string,
+  skills: Pick<ParsedSkill, "name" | "description">[],
+  preload: Pick<ParsedSkill, "name" | "instructions">[] = [],
+): string {
   const base = systemPrompt.trim();
   if (skills.length === 0) return base;
-  const list = skills.map((s) => `- ${s.name}: ${s.description}`).join("\n");
-  return `${base}
+  const loaded = new Set(preload.map((p) => p.name));
+  const rest = skills.filter((s) => !loaded.has(s.name));
+  const full = preload.map((p) => `## Skill: ${p.name}\nThese are the full instructions for your ${p.name} skill; there is no need to load it.\n\n${p.instructions.trim()}`).join("\n\n");
+  if (rest.length === 0) return `${base}\n\n${full}`.trim();
+  const list = rest.map((s) => `- ${s.name}: ${s.description}`).join("\n");
+  return `${base}${full ? `\n\n${full}` : ""}
 
 ## Skills
 You have these skills. Each line is only a summary. When a request matches a skill, call the \`load_skill\` tool with its name to get the full instructions before you act, then follow them.
@@ -35,7 +43,7 @@ export function buildSkillTools(skillsDir: string, attached: string[]): ToolSet 
       },
     }),
     read_skill_file: tool({
-      description: "Read an extra file bundled with a skill, such as a template or reference. Paths come from load_skill's `files`.",
+      description: "Read an extra file bundled with a skill, such as a template or reference. Paths come from load_skill's `files`. Skill files open only with this tool, not with file or folder tools.",
       inputSchema: z.object({ name: names, path: z.string() }),
       execute: async ({ name, path }) => ({ path, content: readSkillFile(skillsDir, name, path) }),
     }),
@@ -51,6 +59,8 @@ export interface RunAgentOptions {
   model: LanguageModel;
   agent: { systemPrompt: string; maxSteps: number; model: { temperature: number } };
   skills: Pick<ParsedSkill, "name" | "description">[];
+  /** Skills whose full instructions go straight into the system prompt (no load_skill round trip). */
+  preload?: Pick<ParsedSkill, "name" | "instructions">[];
   tools: ToolSet;
   /** Tool names that must be approved by the user before they run. */
   approvalRequired: string[];
@@ -60,6 +70,10 @@ export interface RunAgentOptions {
   abortSignal?: AbortSignal;
   /** Tools that change things (for the claim check). Default: everything except the skill readers. */
   isActionTool?: (toolName: string) => boolean;
+  /** Passed to streamText. The terminal chat sets 0 and retries itself, so it can say so. */
+  maxRetries?: number;
+  /** Called after each finished step with the messages produced so far in this run. */
+  onStepMessages?: (messages: ModelMessage[]) => void;
 }
 
 const SKILL_TOOLS = new Set(["load_skill", "read_skill_file"]);
@@ -160,7 +174,7 @@ export function runAgent(o: RunAgentOptions) {
   let loopLogged = false;
   const outcomes: ToolOutcome[] = deniedInInput(o.messages);
   const isAction = o.isActionTool ?? ((n: string) => !SKILL_TOOLS.has(n));
-  const baseInstructions = buildSystemPrompt(o.agent.systemPrompt, o.skills);
+  const baseInstructions = buildSystemPrompt(o.agent.systemPrompt, o.skills, o.preload);
 
   // Recover tool calls written as text (common with small local models); see text-tool-calls.ts.
   const model = wrapLanguageModel({
@@ -170,6 +184,7 @@ export function runAgent(o: RunAgentOptions) {
 
   return streamText({
     model,
+    ...(o.maxRetries !== undefined ? { maxRetries: o.maxRetries } : {}),
     instructions: baseInstructions,
     messages: o.messages,
     tools: recordOutcomes(o.tools, outcomes),
@@ -195,6 +210,7 @@ export function runAgent(o: RunAgentOptions) {
       steps++;
       pendingApproval = step.content.some((p) => p.type === "tool-approval-request" && !p.isAutomatic);
       logStep(o.logger, step);
+      o.onStepMessages?.(step.response.messages as ModelMessage[]);
     },
     onEnd: (e) => {
       const claim = findUnbackedClaim(e.steps.at(-1)?.text ?? "", outcomes, isAction);

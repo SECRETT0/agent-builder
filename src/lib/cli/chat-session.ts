@@ -1,5 +1,5 @@
 import { PROVIDERS } from "../providers";
-import type { LanguageModel, ModelMessage, ToolSet } from "ai";
+import { wrapLanguageModel, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
 import { runAgent, type RunAgentOptions, type RunLogger } from "../agent-runtime";
 
 /**
@@ -10,6 +10,8 @@ import { runAgent, type RunAgentOptions, type RunLogger } from "../agent-runtime
  */
 export interface TerminalIO {
   write(s: string): void;
+  /** A real terminal: the waiting line is redrawn in place instead of printed again. */
+  live?: boolean;
   confirm(question: string): Promise<boolean>;
 }
 
@@ -29,9 +31,32 @@ export interface ChatDeps {
   waitNoticeMs?: number;
   /** Give up after this long with nothing from the model (default 3 minutes). */
   stallMs?: number;
+  /** Tries again after a busy or rate-limited answer this many times (default 3), waiting 2, 4, 8 s. */
+  maxRetries?: number;
+  retryDelayMs?: number;
+  /** Carry on from the messages already in history instead of sending userText. */
+  resume?: boolean;
+  /** Used for the rest of the turn when the agent's model stays busy or rate-limited. */
+  fallback?: { model: LanguageModel; modelId: string; onSwitch?: () => void };
+  /** Show tool inputs and results in full instead of plain words. */
+  details?: boolean;
+  /** Printed before the answer, e.g. "Website builder › ". */
+  label?: string;
+  /** Skills whose full instructions go in the system prompt, saving a load_skill round trip. */
+  preload?: RunAgentOptions["preload"];
 }
 
 const MAX_APPROVAL_ROUNDS = 20;
+/** Tool input for an approval question: long text (such as whole files) shortened, every field kept. */
+export function approvalSummary(v: unknown, max = 600): string {
+  const short = (x: unknown): unknown => {
+    if (typeof x === "string") return x.length > 80 ? `${x.slice(0, 60).replace(/\s+/g, " ")}… (${x.split("\n").length} lines, ${x.length} characters)` : x;
+    if (Array.isArray(x)) return x.map(short);
+    if (x && typeof x === "object") return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, short(y)]));
+    return x;
+  };
+  return brief(short(v), max);
+}
 const brief = (v: unknown, n = 160) => {
   const s = typeof v === "string" ? v : JSON.stringify(v) ?? "";
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
@@ -50,6 +75,20 @@ export const style = {
  * Turn the errors beginners hit most into what to do next: a used-up free quota or rate
  * limit, a model the key can't use, a refused key. Anything else is shown as the provider said it.
  */
+export type ModelErrorKind = "busy" | "limit" | "key" | "model" | "stopped" | "empty" | "other";
+
+export function modelErrorKind(e: unknown): ModelErrorKind {
+  const err = e as { message?: string; statusCode?: number; lastError?: unknown };
+  if (err?.lastError && !err.statusCode) return modelErrorKind(err.lastError);
+  const msg = err?.message ?? String(e);
+  const status = err?.statusCode;
+  if (status === 429 || /quota|rate.?limit|resource has been exhausted|too many requests/i.test(msg)) return "limit";
+  if ((status !== undefined && status >= 500) || status === 529 || /overloaded|high demand|unavailable|try again later/i.test(msg)) return "busy";
+  if (status === 401 || status === 403 || /api key not valid|invalid.{0,10}api.?key|incorrect api key|unauthori[sz]ed/i.test(msg)) return "key";
+  if (status === 404 || /model.*(not found|does not exist|not supported|no access)|not found for api version|unknown model/i.test(msg)) return "model";
+  return "other";
+}
+
 export function explainModelError(e: unknown, agent: { name?: string; model: { provider?: string; modelId?: string } }): string {
   const err = e as { message?: string; statusCode?: number; lastError?: unknown };
   if (err?.lastError && !err.statusCode) return explainModelError(err.lastError, agent); // retries exhausted
@@ -58,6 +97,9 @@ export function explainModelError(e: unknown, agent: { name?: string; model: { p
   const { provider = "", modelId = "" } = agent.model;
   const label = PROVIDERS.find((p) => p.id === provider)?.label ?? provider;
   const others = PROVIDERS.find((p) => p.id === provider)?.models.filter((m) => m !== modelId) ?? [];
+  if (modelErrorKind(e) === "busy") {
+    return `${label} says ${modelId || "the model"} is busy right now (${status ? `${status}: ` : ""}${msg.split("\n")[0]}). This is on their side and usually passes in a few minutes.${others.length ? ` A lighter model often still answers: ${BIN_EDIT(agent.name)} --model ${provider}:${PROVIDERS.find((p) => p.id === provider)?.light ?? others[0]}` : ""}`;
+  }
   if (status === 429 || /quota|rate.?limit|resource has been exhausted|too many requests/i.test(msg)) {
     return `${label} says you've reached a usage limit (${msg.split("\n")[0]}). Free tiers allow only a few requests a minute and a daily total: wait a minute and try again, or use another model with ${BIN_EDIT(agent.name)} --model <provider:model>.`;
   }
@@ -72,53 +114,200 @@ export function explainModelError(e: unknown, agent: { name?: string; model: { p
 }
 const BIN_EDIT = (name?: string) => `agent-builder edit "${name ?? "<agent>"}"`;
 
-export interface TurnResult { text: string; error: string | null; usage: { input: number; output: number } }
+export interface TurnResult {
+  text: string; error: string | null; errorKind?: ModelErrorKind; usage: { input: number; output: number };
+  /** The turn failed after finishing some steps; those are kept in history and it can carry on. */
+  resumable?: boolean;
+}
+
+const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
+  if (signal?.aborted) { reject(signal.reason); return; }
+  const t = setTimeout(resolve, ms);
+  signal?.addEventListener("abort", () => { clearTimeout(t); reject(signal.reason); }, { once: true });
+});
+
+type StreamingModel = { doStream: (p: unknown) => PromiseLike<unknown> };
+
+/**
+ * Wraps the model so a busy (5xx, "high demand") or rate-limited answer is retried where it
+ * happened, with a line saying so, and then handed to the lighter fallback model. Because this
+ * is one model request inside the agent loop, the tool results already gathered are kept.
+ */
+function retryingModel(
+  d: ChatDeps, state: { switched: boolean; lastError?: unknown },
+  notify: { retry: (e: unknown, n: number, of: number, waitMs: number, first: boolean) => void; switched: () => void },
+): LanguageModel {
+  const tries = d.maxRetries ?? 5;
+  const base = d.retryDelayMs ?? 2_000;
+  return wrapLanguageModel({
+    model: d.model as Parameters<typeof wrapLanguageModel>[0]["model"],
+    middleware: {
+      specificationVersion: "v4",
+      wrapStream: async ({ doStream, params }) => {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            return state.switched && d.fallback
+              ? await (d.fallback.model as unknown as StreamingModel).doStream(params) as Awaited<ReturnType<typeof doStream>>
+              : await doStream();
+          } catch (e) {
+            const kind = modelErrorKind(e);
+            const fromServer = (e as { statusCode?: number; isRetryable?: boolean })?.statusCode !== undefined || (e as { isRetryable?: boolean })?.isRetryable;
+            if ((kind !== "busy" && kind !== "limit") || !fromServer || params.abortSignal?.aborted) throw e;
+            // With a lighter model to fall back on, don't keep someone waiting on a busy one.
+            const limit = d.fallback && !state.switched ? Math.min(tries, 2) : tries;
+            if (attempt < limit) {
+              const wait = Math.min(base * 2 ** attempt, 30_000);
+              for (let left = wait; left > 0; left -= 1_000) {
+                notify.retry(e, attempt + 1, tries, left, left === wait);
+                await sleep(Math.min(1_000, left), params.abortSignal);
+              }
+              continue;
+            }
+            if (d.fallback && !state.switched) { state.switched = true; attempt = -1; notify.switched(); continue; }
+            state.lastError = e;
+            throw e;
+          }
+        }
+      },
+    },
+  });
+}
+
+/** Plain words for a tool call, so people see what's happening rather than JSON. */
+export function describeToolCall(toolName: string, input: unknown): string {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const bare = toolName.includes("__") ? toolName.slice(toolName.indexOf("__") + 2) : toolName;
+  if (toolName === "load_skill") return `Reading the ${String(i.name ?? "")} skill`;
+  if (toolName === "read_skill_file") return `Reading ${String(i.path ?? "a skill file")}`;
+  if (bare === "save_site") {
+    const files = Array.isArray(i.files) ? i.files.map((f) => (f as { path?: string }).path).filter(Boolean) : [];
+    return `Saving and checking the site${files.length ? ` (${files.join(", ")})` : ""}`;
+  }
+  if (bare === "check_page") return "Checking the page";
+  if (bare === "view_page") return "Looking at the page";
+  const words = bare.replace(/[_-]+/g, " ").trim();
+  const target = ["path", "url", "query", "name", "title"].map((k) => i[k]).find((v) => typeof v === "string") as string | undefined;
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}${target ? `: ${brief(target, 60)}` : ""}`;
+}
+
+/** A line from a tool result worth showing right away, such as where to open a saved page. */
+export function resultHighlight(output: unknown): string | null {
+  const texts: string[] = [];
+  const walk = (v: unknown, depth = 0) => {
+    if (depth > 4 || texts.length > 20) return;
+    if (typeof v === "string") texts.push(v);
+    else if (Array.isArray(v)) v.forEach((x) => walk(x, depth + 1));
+    else if (v && typeof v === "object") Object.values(v).forEach((x) => walk(x, depth + 1));
+  };
+  walk(output);
+  for (const t of texts) {
+    const m = /To see it, open this file in a browser: (.+)/.exec(t);
+    if (m) return `Open it: ${m[1].trim()}`;
+  }
+  return null;
+}
 
 export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: string, io: TerminalIO): Promise<TurnResult> {
-  history.push({ role: "user", content: userText });
+  if (!d.resume) history.push({ role: "user", content: userText });
   let text = "";
   const usage = { input: 0, output: 0 };
   let shownAnything = false;
-  const modelName = (d.agent as { model: { modelId?: string } }).model.modelId ?? "the model";
+  const primaryName = (d.agent as { model: { modelId?: string } }).model.modelId ?? "the model";
+  const state: { switched: boolean; lastError?: unknown } = { switched: false };
+  const modelName = () => (state.switched && d.fallback ? d.fallback.modelId : primaryName);
+  const label = d.label ?? "";
+  const shown = new Set<string>();
+  if (label) io.write(label);
+  let atLabel = !!label; // only the label is on the current line
   for (let round = 0; round < MAX_APPROVAL_ROUNDS; round++) {
     let error: string | null = null;
+    state.lastError = undefined;
+    const roundStart = history.length;
+    let errorKind: ModelErrorKind | undefined;
     const logger = d.newLogger();
     const stall = new AbortController();
     const signal = d.abortSignal ? AbortSignal.any([d.abortSignal, stall.signal]) : stall.signal;
+    let lineOpen = atLabel;
+    // The waiting line: redrawn in place in a terminal, printed now and then otherwise.
+    let status = "";
+    const clearStatus = () => {
+      if (!status) return;
+      io.write(`\r\x1b[2K${atLabel ? label : ""}`);
+      status = "";
+    };
+    const showStatus = (s: string) => {
+      if (io.live) {
+        if (lineOpen && !atLabel && !status) { io.write("\n"); lineOpen = false; }
+        io.write(`\r\x1b[2K${atLabel ? label : ""}${style.dim(s)}`);
+        status = s;
+      } else {
+        newline();
+        io.write(style.dim(`  (${s})\n`));
+      }
+    };
+    const newline = () => { clearStatus(); if (lineOpen) { io.write("\n"); lineOpen = false; atLabel = false; } };
+    const say = (s: string) => { newline(); io.write(s); };
+    const model = retryingModel(d, state, {
+      retry: (e, n, of, wait, first) => {
+        const kind = modelErrorKind(e);
+        const why = kind === "limit" ? "hit a rate limit" : "is busy";
+        if (first) logger.event("model-retry", { model: modelName(), attempt: n, of, waitMs: wait, error: (e as Error)?.message?.split("\n")[0] ?? String(e) });
+        const msg = `${modelName()} ${why}. Trying again (${n} of ${of}) in ${Math.ceil(wait / 1000)}s… Ctrl+C stops`;
+        if (io.live) showStatus(msg); else if (first) say(style.dim(`  (${msg})\n`));
+        lastOutput = lastPart = Date.now();
+      },
+      switched: () => {
+        logger.event("model-retry", { model: d.fallback!.modelId, switchedFrom: primaryName });
+        say(style.yellow(`  ${primaryName} is still busy, so this answer continues on ${d.fallback!.modelId}.\n`));
+        d.fallback!.onSwitch?.();
+      },
+    });
+    let stepMessages: ModelMessage[] = [];
     const r = runAgent({
-      model: d.model, agent: d.agent, skills: d.skills, tools: d.tools, approvalRequired: d.approvalRequired,
+      model, agent: d.agent, skills: d.skills, preload: d.preload, tools: d.tools, approvalRequired: d.approvalRequired,
       messages: [...history], logger, approvalSecret: d.approvalSecret, isActionTool: d.isActionTool, abortSignal: signal,
+      maxRetries: 0,
+      onStepMessages: (m) => { stepMessages = m; },
     });
     const requests: { approvalId: string; toolName: string; input: unknown }[] = [];
-    let lineOpen = false;
-    const newline = () => { if (lineOpen) { io.write("\n"); lineOpen = false; } };
-    // Never wait in silence: say so while the model (or a retry after a rate limit) takes long.
+    // Never wait in silence: say so while the model takes long.
+    const started = Date.now();
     let lastOutput = Date.now();
     let lastPart = Date.now();
     const waitMs = d.waitNoticeMs ?? 15_000;
     const stallMs = d.stallMs ?? 180_000;
+    let thinking = false;
     const timer = setInterval(() => {
       if (Date.now() - lastPart >= stallMs && !stall.signal.aborted) stall.abort();
-      if (Date.now() - lastOutput < waitMs) return;
-      newline();
-      io.write(style.dim(`  (still waiting for ${modelName}… Ctrl+C stops)\n`));
+      const quiet = Date.now() - lastOutput;
+      if (io.live) {
+        if (quiet < 1_500 || (status && !status.startsWith("working") && !status.startsWith("thinking") && quiet < waitMs)) return;
+        showStatus(`${thinking ? "thinking" : "working"}… ${Math.round((Date.now() - lastPart) / 1000)}s${quiet >= waitMs ? ` (waiting for ${modelName()}, Ctrl+C stops)` : ""}`);
+        return;
+      }
+      if (quiet < waitMs) return;
+      showStatus(`still waiting for ${modelName()}… Ctrl+C stops`);
       lastOutput = Date.now();
     }, Math.min(waitMs, 1_000));
-    const stalledMessage = () => `No answer from ${modelName} for ${Math.round(stallMs / 1000)} seconds, so this message was stopped. The service may be overloaded or your free quota used up: try again in a minute, or another model with agent-builder edit <agent> --model provider:model`;
-    let thinkingShown = false;
+    const stalledMessage = () => `No answer from ${modelName()} for ${Math.round(stallMs / 1000)} seconds, so this message was stopped. The service may be overloaded or your free quota used up: try again in a minute, or another model with agent-builder edit <agent> --model provider:model`;
     let finishReason = "";
     try {
       for await (const part of r.stream) {
-        lastOutput = lastPart = Date.now();
+        lastPart = Date.now();
         switch (part.type) {
           case "text-delta":
             if (!part.text) break;
+            clearStatus();
             io.write(part.text);
+            lastOutput = Date.now();
             shownAnything = true;
+            thinking = false;
             lineOpen = !part.text.endsWith("\n");
+            atLabel = false;
             break;
           case "reasoning-start":
-            if (!thinkingShown) { newline(); io.write(style.dim("  (thinking…)\n")); thinkingShown = true; }
+            thinking = true;
+            if (!io.live && !shown.has("thinking")) { say(style.dim("  (thinking…)\n")); shown.add("thinking"); }
             break;
           case "finish-step":
             finishReason = part.finishReason;
@@ -128,20 +317,26 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
             break;
           case "tool-call":
             shownAnything = true;
-            newline();
-            io.write(style.dim(`  → ${part.toolName} ${brief(part.input)}\n`));
+            say(style.dim(d.details ? `  → ${part.toolName} ${brief(part.input)}\n` : `  · ${describeToolCall(part.toolName, part.input)}\n`));
+            lastOutput = Date.now();
             break;
-          case "tool-result":
-            io.write(style.dim(`  ✓ ${part.toolName}: ${brief(part.output, 120)}\n`));
+          case "tool-result": {
+            if (d.details) say(style.dim(`  ✓ ${part.toolName}: ${brief(part.output, 120)}\n`));
+            const h = resultHighlight(part.output);
+            if (h && !shown.has(h)) { shown.add(h); say(style.green(`  ${h}\n`)); }
+            lastOutput = Date.now();
             break;
+          }
           case "tool-error":
-            io.write(style.yellow(`  ✗ ${part.toolName}: ${brief(String(part.error), 200)}\n`));
+            say(style.yellow(`  ✗ ${d.details ? part.toolName : describeToolCall(part.toolName, part.input)}: ${brief(String(part.error), 200)}\n`));
+            lastOutput = Date.now();
             break;
           case "tool-approval-request":
             if (!part.isAutomatic) requests.push({ approvalId: part.approvalId, toolName: part.toolCall.toolName, input: part.toolCall.input });
             break;
           case "error":
-            error = explainModelError(part.error, d.agent as never);
+            error = explainModelError(state.lastError ?? part.error, d.agent as never);
+            errorKind = modelErrorKind(state.lastError ?? part.error);
             break;
         }
       }
@@ -152,30 +347,43 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
       usage.input += u.inputTokens ?? 0;
       usage.output += u.outputTokens ?? 0;
     } catch (e) {
-      error ??= stall.signal.aborted ? stalledMessage() : d.abortSignal?.aborted ? "Stopped." : explainModelError(e, d.agent as never); // keep the provider's own error over the SDK's follow-up one
+      if (!error) { // keep the provider's own error over the SDK's follow-up one
+        if (state.lastError) e = state.lastError;
+        error = stall.signal.aborted ? stalledMessage() : d.abortSignal?.aborted ? "Stopped." : explainModelError(e, d.agent as never);
+        errorKind = stall.signal.aborted || d.abortSignal?.aborted ? "stopped" : modelErrorKind(e);
+      }
     } finally {
       clearInterval(timer);
+      clearStatus();
     }
+    void started;
     if (!error && requests.length === 0 && !shownAnything && !text.trim()) {
-      error = finishReason === "content-filter" ? `${modelName} blocked this answer (a safety filter). Try rewording the message.`
-        : finishReason === "length" ? `${modelName} hit its output limit before answering. Try a shorter request, or another model.`
-        : `${modelName} sent back an empty answer${finishReason ? ` (finish reason: ${finishReason})` : ""}. Try again, or try another model with: agent-builder edit <agent> --model provider:model`;
+      errorKind = "empty";
+      error = finishReason === "content-filter" ? `${modelName()} blocked this answer (a safety filter). Try rewording the message.`
+        : finishReason === "length" ? `${modelName()} hit its output limit before answering. Try a shorter request, or another model.`
+        : `${modelName()} sent back an empty answer${finishReason ? ` (finish reason: ${finishReason})` : ""}. Try again, or try another model with: agent-builder edit <agent> --model provider:model`;
     }
     if (error) {
       logger.finish({ status: "error", steps: 0, inputTokens: usage.input, outputTokens: usage.output, error }); // no-op if the run already finished
       newline();
+      if (error === "Stopped.") errorKind = "stopped";
       io.write(error === "Stopped." ? style.yellow("Stopped.\n") : style.red(`Error: ${error}\n`));
-      return { text, error, usage };
+      // Keep what was already done (tool results included) so the next try carries on from there.
+      const done = stepMessages.filter((m) => !history.includes(m));
+      const resumable = (done.length > 0 || history.length > roundStart) && (errorKind === "busy" || errorKind === "limit" || errorKind === "stopped" || errorKind === "other");
+      if (resumable) history.push(...done);
+      return { text, error, errorKind, usage, resumable };
     }
     if (requests.length === 0) return { text, error: null, usage };
 
     const responses = [];
     for (const q of requests) {
-      const approved = await io.confirm(`${style.bold("Allow")} ${q.toolName} ${brief(q.input, 400)}?`);
+      const approved = await io.confirm(`${style.bold("Allow")} ${describeToolCall(q.toolName, q.input)} ${style.dim(`[${q.toolName}]`)} ${d.details ? brief(q.input, 4000) : approvalSummary(q.input)}?`);
       d.onDecision?.({ toolName: q.toolName, input: q.input, approved });
       responses.push({ type: "tool-approval-response" as const, approvalId: q.approvalId, approved });
     }
     history.push({ role: "tool", content: responses });
+    atLabel = false;
   }
   io.write(style.yellow("Stopped: too many approval rounds in one turn.\n"));
   return { text, error: "too many approval rounds", usage };

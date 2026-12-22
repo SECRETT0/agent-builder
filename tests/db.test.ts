@@ -106,3 +106,17 @@ describe("test cases and prices", () => {
     expect(repo.getPrices(db)).toEqual({});
   });
 });
+
+describe("runs left running", () => {
+  it("marks_old_running_runs_stopped_and_leaves_recent_ones", () => {
+    const a = repo.createAgent(db, agentInput);
+    const old = repo.startRun(db, { agentId: a.id, conversationId: null, model: "m" });
+    db.prepare("UPDATE runs SET started_at=? WHERE id=?").run(new Date(Date.now() - 3 * 3600_000).toISOString(), old.id);
+    const recent = repo.startRun(db, { agentId: a.id, conversationId: null, model: "m" });
+    expect(repo.closeStaleRuns(db)).toBe(1);
+    const runs = repo.listRuns(db);
+    expect(runs.find((r) => r.id === old.id)!.status).toBe("error");
+    expect(runs.find((r) => r.id === old.id)!.error).toMatch(/closed during this answer/);
+    expect(runs.find((r) => r.id === recent.id)!.status).toBe("running");
+  });
+});

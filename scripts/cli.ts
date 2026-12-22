@@ -2,6 +2,7 @@
  * Agent Builder: build and run agents from the terminal. Plain commands, no menus.
  *
  *   agent-builder new              create an agent (a few short questions)
+ *   agent-builder                  chat with your agent (setup on first run)
  *   agent-builder chat <agent>     chat with it; tools that change things ask first
  *   agent-builder help             every command
  *
@@ -43,46 +44,105 @@ const { catalogWizard, saveCatalogConnection, searchCatalog, catalogNeeds } = aw
 const { authorizeConnection, SignInRequiredError } = await import("../src/lib/oauth");
 const { browserCommand } = await import("../src/lib/cli/open-url");
 const { setupWizard, checkKey } = await import("../src/lib/cli/setup");
+const { skillsToPreload } = await import("../src/lib/main-skills");
+const { lighterModel } = await import("../src/lib/providers");
 const { MAIN_SKILLS, UPCOMING_MAIN_SKILL_FOLDERS, findMainSkill, mainSkillStatus, createAgentWithSkills, attachMainSkill } = await import("../src/lib/main-skills");
 const { runDoctor } = await import("../src/lib/doctor");
 const { SEED_AGENT_ID } = await import("../src/lib/seed");
 const { isSignedIn } = await import("../src/lib/oauth");
 
+// The SDK's own warnings go to the console mid-answer; they're for developers, not for chat.
+(globalThis as { AI_SDK_LOG_WARNINGS?: boolean }).AI_SDK_LOG_WARNINGS = false;
 installEgressGuard();
 const db = getDb();
+try { repo.closeStaleRuns(db); } catch { /* a read-only folder shouldn't stop the app */ }
 const ROOT = process.cwd(); // your home folder (see scripts/bootstrap.ts)
 const PKG = process.env.AGENT_BUILDER_PACKAGE!;
 const BIN = "agent-builder";
 
 // Readline is opened only when a command needs to ask something, so `serve` can hand stdin
-// to the MCP server untouched. Lines are read through the iterator, which buffers, so piped
-// answers (scripts, tests) are not lost between questions.
+// to the MCP server untouched. Piped lines (scripts, tests) are queued so none are lost.
+// In a terminal, nothing typed while the agent is answering is echoed or sent: it is held,
+// and put back on the next prompt to edit or send with Enter.
 let rl = null as readline.Interface | null;
-let lines: AsyncIterator<string> | null = null;
 class EndOfInput extends Error {}
+const queued: string[] = [];
+let held: string[] = [];
+let waiter: ((line: string | null) => void) | null = null;
+let inputEnded = false;
+let muted = false;
+const TTY = Boolean(stdin.isTTY && stdout.isTTY);
+// readline writes its echo through this; while an answer is streaming the echo is dropped.
+const rlOut = new Proxy(stdout, {
+  get(t, p) {
+    if (p === "write") return (chunk: unknown, ...rest: unknown[]) => (muted ? true : (t.write as (...a: unknown[]) => boolean)(chunk, ...rest));
+    const v = Reflect.get(t, p);
+    return typeof v === "function" ? v.bind(t) : v;
+  },
+});
+
+function openInput() {
+  if (rl) return rl;
+  rl = readline.createInterface({ input: stdin, output: TTY ? rlOut : stdout, terminal: TTY });
+  rl.on("line", (line) => {
+    if (waiter) { const w = waiter; waiter = null; w(line); return; }
+    if (TTY) { if (line.trim()) held.push(line); } else queued.push(line);
+  });
+  rl.on("close", () => { inputEnded = true; const w = waiter; waiter = null; w?.(null); });
+  rl.on("SIGINT", onInterrupt);
+  return rl;
+}
+
+/** While the agent answers: no echo, and typed lines are held for the next prompt. */
+function holdInput(on: boolean) {
+  if (!TTY) return;
+  if (on) { openInput(); muted = true; return; }
+  muted = false;
+}
 
 const io = {
   write: (s: string) => { stdout.write(s); },
-  ask: async (q: string) => {
-    if (!rl) {
-      rl = readline.createInterface({ input: stdin, output: stdout, terminal: stdin.isTTY });
-      lines = rl[Symbol.asyncIterator]();
-      rl.on("SIGINT", onInterrupt);
-    }
-    stdout.write(q);
-    const next = await lines!.next();
-    if (next.done) throw new EndOfInput();
-    if (!stdin.isTTY) stdout.write(`${next.value}\n`); // echo piped answers so transcripts read naturally
-    return next.value;
+  live: TTY,
+  ask: async (q: string, o: { prefill?: boolean } = {}) => {
+    const r = openInput();
+    const wasMuted = muted;
+    muted = false;
+    try { return await askLine(r, q, o.prefill ?? !wasMuted); } finally { muted = wasMuted; }
   },
   confirm: async (q: string) => {
     for (;;) {
-      const a = (await io.ask(`${q} [y/N] `)).trim().toLowerCase();
+      const a = (await io.ask(`${q} [y/N] `, { prefill: false })).trim().toLowerCase();
       if (a === "" || a === "n" || a === "no") return false;
       if (a === "y" || a === "yes") return true;
     }
   },
 };
+
+async function askLine(r: readline.Interface, q: string, prefillHeld: boolean): Promise<string> {
+  {
+    if (TTY && prefillHeld && held.length) stdout.write(style.dim("\n(What you typed while it was answering is below. Press Enter to send it, or edit it first.)"));
+    if (!TTY) {
+      stdout.write(q);
+      const next = queued.length ? queued.shift()! : inputEnded ? null : await new Promise<string | null>((res) => { waiter = res; });
+      if (next === null) throw new EndOfInput();
+      stdout.write(`${next}\n`); // echo piped answers so transcripts read naturally
+      return next;
+    }
+    const nl = q.lastIndexOf("\n");
+    if (nl >= 0) stdout.write(q.slice(0, nl + 1));
+    const partial = r.line;
+    if (partial && partial.trim()) held.push(partial);
+    if (partial) { muted = true; r.write(null, { ctrl: true, name: "e" }); r.write(null, { ctrl: true, name: "u" }); muted = false; } // clear what readline kept; it's in held now
+    const prefill = prefillHeld ? held.join(" ") : "";
+    if (prefillHeld) held = [];
+    r.setPrompt(q.slice(nl + 1));
+    r.prompt();
+    if (prefill) r.write(prefill);
+    const next = inputEnded ? null : await new Promise<string | null>((res) => { waiter = res; });
+    if (next === null) throw new EndOfInput();
+    return next;
+  }
+}
 
 // Runs still open when the program closes are marked as stopped, so `runs` never shows them as running forever.
 const openRuns = new Set<{ finish: (p: Parameters<typeof repo.finishRun>[2]) => void }>();
@@ -98,6 +158,29 @@ function onInterrupt() {
   process.exit(130);
 }
 process.on("SIGINT", onInterrupt);
+
+/** How this copy was started, so the hint matches: a global install or npx. */
+function startCommand() {
+  return onPath(BIN) && !(PKG ?? "").includes(`${path.sep}_npx${path.sep}`) ? BIN : "npx github:SECRETT0/agent-builder";
+}
+
+/** The agent to chat with when none is named: the only one, or a pick, most recently used first. */
+async function pickAgent() {
+  const all = repo.listAgents(db);
+  if (all.length === 0) return newAgent({});
+  if (all.length === 1) return all[0];
+  const lastUsed = new Map<string, string>();
+  for (const r of repo.listRuns(db, 500)) if (!lastUsed.has(r.agentId)) lastUsed.set(r.agentId, r.startedAt);
+  const sorted = [...all].sort((a, b) => (lastUsed.get(b.id) ?? "").localeCompare(lastUsed.get(a.id) ?? ""));
+  sorted.forEach((a, i) => say(`  ${i + 1}. ${style.bold(a.name)} ${style.dim(`${a.model.provider}:${a.model.modelId}`)}`));
+  for (;;) {
+    const a = (await io.ask(`Chat with which agent? [1] `)).trim();
+    const n = a === "" ? 1 : Number(a);
+    if (Number.isInteger(n) && n >= 1 && n <= sorted.length) return sorted[n - 1];
+    const byName = sorted.find((x) => x.name.toLowerCase().startsWith(a.toLowerCase()));
+    if (byName) return byName;
+  }
+}
 
 class UserError extends Error {}
 const fail = (msg: string): never => { throw new UserError(msg); };
@@ -223,6 +306,7 @@ async function setup() {
   if (seedAgent && seedProvider && !seedProvider.configured) repo.updateAgent(db, seedAgent.id, { ...seedAgent, model: { ...seedAgent.model, ...picked } });
   say(`${style.green("Ready:")} ${picked.provider}:${picked.modelId}`);
   const agent = await newAgent({ chosen: picked });
+  say(style.dim(`Next time, just run ${startCommand()} to chat.`));
   if (await io.confirm("Chat with it now?")) await chat(agent);
   return agent;
 }
@@ -266,16 +350,18 @@ function editUsage(name = "<agent>") {
 
 // ── Chat ──────────────────────────────────────────────────────────────────────
 
-async function chat(agent: ReturnType<typeof findAgent>) {
+async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boolean } = {}) {
   const secret = getApprovalSecret();
   assertOfflineAllowed(db, { provider: agent.model.provider, connectionIds: agent.connectionIds });
-  const model = getModel(agent.model);
+  let model = getModel(agent.model);
+  let current = { ...agent.model };
   const modelKey = `${agent.model.provider}:${agent.model.modelId}`;
+  let details = Boolean(opts.details);
   say(`\n${style.bold(agent.name)} ${style.dim(`${modelKey} · ${plural(agent.skills.length, "skill")} · ${plural(agent.connectionIds.length, "connection")}${isOffline(db) ? " · offline mode" : ""}`)}`);
   io.write(style.dim("Connecting… "));
   let runId: string | null = null;
   const newLogger = () => {
-    const run = repo.startRun(db, { agentId: agent.id, conversationId: null, model: modelKey });
+    const run = repo.startRun(db, { agentId: agent.id, conversationId: null, model: `${current.provider}:${current.modelId}` });
     runId = run.id;
     let finished = false;
     const logger = {
@@ -316,13 +402,61 @@ async function chat(agent: ReturnType<typeof findAgent>) {
     const p = e.payload as { connection?: string; changed?: string[]; added?: string[] };
     say(style.yellow(`Held back from ${p.connection ?? "a connection"} because they changed: ${[...(p.changed ?? []), ...(p.added ?? [])].join(", ")}. Check with: ${BIN} review "${p.connection}"`));
   }
-  say(style.dim("Type a message. /save-test [name] keeps this conversation as a test, /new starts over, /exit quits."));
+  say(style.dim("Type a message. /details shows tool inputs, /new starts over, /exit quits. Ctrl+C stops an answer."));
 
+  const preloadNames = skillsToPreload(agent.skills);
+  const preload = kit.skills.filter((sk) => preloadNames.includes(sk.name));
   const history: ModelMessage[] = [];
   const usage = { input: 0, output: 0 };
+  let resumable = false;
+  const lighter = () => {
+    const id = lighterModel(current.provider, current.modelId);
+    if (!id) return undefined;
+    try {
+      const m = getModel({ ...current, modelId: id });
+      return { model: m, modelId: id, onSwitch: () => { model = m; current = { ...current, modelId: id }; } };
+    } catch { return undefined; }
+  };
+  const runTurn = async (line: string, resume: boolean) => {
+    turnAbort = new AbortController();
+    holdInput(true);
+    try {
+      return await chatTurn({
+        model, agent: { ...agent, model: current }, skills: kit.skills, preload, tools: kit.tools, approvalRequired: kit.approvalRequired,
+        approvalSecret: secret, isActionTool: (n) => kit.actionTools.has(n), newLogger,
+        onDecision: (d) => appendApproval(db, secret, { runId, toolName: d.toolName, input: d.input, approved: d.approved }),
+        abortSignal: turnAbort.signal, fallback: lighter(), details, resume,
+        label: `${style.bold(agent.name)} › `,
+      }, history, line, io);
+    } finally { turnAbort = null; holdInput(false); }
+  };
+  /** Other providers the person has a key for: asked first, since it sends the chat elsewhere and may cost money. */
+  const offerOtherProvider = async () => {
+    const others = providerStatus().filter((p) => p.configured && !p.local && p.id !== current.provider && p.models.length && !isOffline(db));
+    for (const p of others.slice(0, 2)) {
+      const id = p.light ?? p.models[0];
+      if (!(await io.confirm(`Try this answer on ${p.label} (${id}) instead? It sends this conversation to ${p.label} and may cost money.`))) continue;
+      try {
+        model = getModel({ ...current, provider: p.id, modelId: id } as typeof current);
+        current = { ...current, provider: p.id, modelId: id } as typeof current;
+        say(style.dim(`Using ${p.id}:${id} for the rest of this chat. To keep it: ${BIN} edit "${agent.name}" --model ${p.id}:${id}`));
+        return true;
+      } catch (e) { say(style.red((e as Error).message)); }
+    }
+    return false;
+  };
+
   for (;;) {
     const line = (await io.ask(`\n${style.bold("you ›")} `)).trim();
+    if (!line && resumable) {
+      const r = await runTurn("", true);
+      usage.input += r.usage.input; usage.output += r.usage.output;
+      resumable = Boolean(r.resumable);
+      if (resumable) say(style.dim("Press Enter to try again from where it stopped."));
+      continue;
+    }
     if (!line) continue;
+    if (line === "/details") { details = !details; say(style.dim(details ? "Showing tool inputs and results." : "Showing tools in plain words.")); continue; }
     if (line === "/exit" || line === "/quit") return;
     if (line === "/new") { history.length = 0; usage.input = usage.output = 0; say(style.dim("Started a new conversation.")); continue; }
     if (line === "/help") { say(style.dim("/save-test [name]  /new  /exit. Tools that change things ask before they run.")); continue; }
@@ -333,17 +467,17 @@ async function chat(agent: ReturnType<typeof findAgent>) {
       } catch (e) { say(style.red((e as Error).message)); }
       continue;
     }
-    if (line.startsWith("/")) { say(style.dim("Commands: /save-test [name], /new, /exit")); continue; }
-    io.write(`${style.bold(agent.name)} › `);
-    turnAbort = new AbortController();
-    const r = await chatTurn({
-      model, agent, skills: kit.skills, tools: kit.tools, approvalRequired: kit.approvalRequired,
-      approvalSecret: secret, isActionTool: (n) => kit.actionTools.has(n), newLogger,
-      onDecision: (d) => appendApproval(db, secret, { runId, toolName: d.toolName, input: d.input, approved: d.approved }),
-      abortSignal: turnAbort.signal,
-    }, history, line, io).finally(() => { turnAbort = null; });
-    usage.input += r.usage.input;
-    usage.output += r.usage.output;
+    if (line.startsWith("/")) { say(style.dim("Commands: /details, /save-test [name], /new, /exit")); continue; }
+    // A message typed after a failed try replaces the unanswered one, so it isn't asked twice.
+    if (resumable) { resumable = false; if (history.at(-1)?.role === "user") history.pop(); }
+    let r = await runTurn(line, false);
+    usage.input += r.usage.input; usage.output += r.usage.output;
+    if ((r.errorKind === "busy" || r.errorKind === "limit") && (await offerOtherProvider())) {
+      r = await runTurn("", r.resumable || history.at(-1)?.role === "user");
+      usage.input += r.usage.input; usage.output += r.usage.output;
+    }
+    resumable = Boolean(r.resumable) || (r.errorKind === "busy" || r.errorKind === "limit");
+    if (resumable) say(style.dim("Press Enter to try again from where it stopped."));
   }
 }
 
@@ -472,7 +606,8 @@ ${style.bold("Agents")}
   new                                create an agent: a name and its main skills
   new ${MAIN_SKILLS.map((m) => m.id).join(",")} [--name X]   the same without questions
   new --custom                       choose model, microskills and connections yourself
-  chat <agent>                       chat (/save-test, /new, /exit inside)
+  (no command)                       chat with your agent; asks which if you have several
+  chat [agent] [--details]           chat (/details, /save-test, /new, /exit inside)
   agents                             list agents
   show <agent>                       model, skills, connections and each tool's permission
   edit <agent> --model p:m ...       change it (edit <agent> --help for all options)
@@ -531,7 +666,10 @@ try {
   switch (cmd) {
     case "":
       if (needsSetup()) await setup();
-      else help();
+      else {
+        say(style.dim(`(${BIN} help lists everything else)`));
+        await chat(await pickAgent(), { details: Boolean(flags.details) });
+      }
       break;
     case "setup":
       await setup();
@@ -573,7 +711,7 @@ try {
       break;
     }
     case "chat":
-      await chat(findAgent(arg));
+      await chat(arg ? findAgent(arg) : await pickAgent(), { details: Boolean(flags.details) });
       break;
     case "agents":
     case "list": {

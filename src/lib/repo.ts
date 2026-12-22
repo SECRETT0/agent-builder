@@ -378,3 +378,14 @@ export function listEgress(db: Db): EgressRow[] {
 export function clearEgress(db: Db) {
   db.prepare("DELETE FROM egress").run();
 }
+
+/**
+ * Runs left "running" by a closed or crashed session (including ones from versions before
+ * the close handler) are marked as stopped. A turn can't run this long, so nothing live is hit.
+ */
+export function closeStaleRuns(db: Db, olderThanMs = 30 * 60_000, at = new Date()): number {
+  const cutoff = new Date(at.getTime() - olderThanMs).toISOString();
+  return db.prepare(
+    "UPDATE runs SET status='error', error=?, finished_at=? WHERE status='running' AND started_at < ?",
+  ).run("Stopped: Agent Builder was closed during this answer.", at.toISOString(), cutoff).changes;
+}

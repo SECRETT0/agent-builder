@@ -50,3 +50,13 @@ describe("main skills", () => {
     expect(r.agent.maxSteps).toBeGreaterThanOrEqual(byId("research").maxSteps);
   });
 });
+
+describe("skills sent with the first request", () => {
+  it("preloads_one_or_two_main_skills_but_not_microskills_or_many", async () => {
+    const { skillsToPreload } = await import("@/lib/main-skills");
+    expect(skillsToPreload(["build-website"])).toEqual(["build-website"]);
+    expect(skillsToPreload(["build-website", "write-content"])).toEqual(["build-website", "write-content"]); // two main skills
+    expect(skillsToPreload(["build-website", "my-own-skill"])).toEqual(["build-website"]); // microskills keep load_skill
+    expect(skillsToPreload(["summarize-webpage", "plan-campaign", "write-content", "build-website"])).toEqual([]);
+  });
+});

@@ -35,7 +35,7 @@ describe("terminal chat turn", () => {
     const r = await chatTurn({ ...s.deps, model }, history, "read it", s.io);
     expect(r.text).toBe("Here it is.");
     const shown = s.out.join("");
-    expect(shown).toContain("read");
+    expect(shown.toLowerCase()).toContain("read");
     expect(shown).toContain("Here it is.");
     expect(history.at(0)).toEqual({ role: "user", content: "read it" });
     expect(history.length).toBeGreaterThan(1);
@@ -170,5 +170,122 @@ describe("a model that stops responding", () => {
     const r = await chatTurn({ ...s.deps, model, stallMs: 80, waitNoticeMs: 20 }, [], "hi", s.io);
     expect(r.error).toMatch(/no answer/i);
     expect(s.out.join("")).toMatch(/no answer/i);
+  });
+});
+
+describe("a busy model", () => {
+  const busy = () => Object.assign(new Error("This model is currently experiencing high demand. Spikes in demand are usually temporary."), { statusCode: 503, isRetryable: true, name: "AI_APICallError" });
+
+  it("says_each_retry_and_logs_it_then_succeeds", async () => {
+    const s = setup([]);
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      doStream: async () => {
+        if (calls++ < 2) throw busy();
+        return { stream: simulateReadableStream({ chunks: [
+          { type: "text-start", id: "t" }, { type: "text-delta", id: "t", delta: "Hi" }, { type: "text-end", id: "t" },
+          { type: "finish", finishReason: { unified: "stop", raw: undefined }, usage: { inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined }, outputTokens: { total: 1, text: 1, reasoning: undefined } } },
+        ] as never[] }) };
+      },
+    });
+    const logger = memoryLogger();
+    const r = await chatTurn({ ...s.deps, model, newLogger: () => logger, maxRetries: 3, retryDelayMs: 1 }, [], "hi", s.io);
+    expect(r.error).toBeNull();
+    const shown = s.out.join("");
+    expect(shown).toMatch(/busy/i);
+    expect(shown).toMatch(/trying again \(1 of 3\)/i);
+    expect(shown).toContain("Hi");
+    expect(logger.events.filter((e) => e.type === "model-retry")).toHaveLength(2);
+  });
+
+  it("gives_up_with_errorKind_busy", async () => {
+    const s = setup([]);
+    const model = new MockLanguageModelV4({ doStream: async () => { throw busy(); } });
+    const r = await chatTurn({ ...s.deps, model, maxRetries: 1, retryDelayMs: 1 }, [], "hi", s.io);
+    expect(r.errorKind).toBe("busy");
+    expect(r.error).toMatch(/busy/i);
+  });
+});
+
+describe("a lighter model to switch to", () => {
+  it("is_offered_for_busy_or_limited_models", async () => {
+    const { lighterModel } = await import("@/lib/providers");
+    expect(lighterModel("google", "gemini-3.8-flash")).toBe("gemini-3.5-flash-lite");
+    expect(lighterModel("google", "gemini-3.5-flash-lite")).toBeNull();
+    expect(lighterModel("ollama", "qwen3")).toBeNull();
+  });
+});
+
+describe("a turn that fails part way", () => {
+  const busy = () => Object.assign(new Error("high demand"), { statusCode: 503, isRetryable: true });
+  const finish = { type: "finish", finishReason: { unified: "stop", raw: undefined }, usage: { inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined }, outputTokens: { total: 1, text: 1, reasoning: undefined } } };
+  const toolStep = () => ({ stream: simulateReadableStream({ chunks: [
+    { type: "tool-call", toolCallId: "c1", toolName: "read", input: "{}" },
+    { ...finish, finishReason: { unified: "tool-calls", raw: undefined } },
+  ] as never[] }) });
+  const textStep = () => ({ stream: simulateReadableStream({ chunks: [
+    { type: "text-start", id: "t" }, { type: "text-delta", id: "t", delta: "Done." }, { type: "text-end", id: "t" }, finish,
+  ] as never[] }) });
+
+  it("continues_on_the_fallback_model_keeping_tool_results", async () => {
+    const s = setup([]);
+    let n = 0;
+    const primary = new MockLanguageModelV4({ doStream: async () => { if (n++ === 0) return toolStep() as never; throw busy(); } });
+    const seen: unknown[] = [];
+    const light = new MockLanguageModelV4({ doStream: async (o) => { seen.push(o.prompt); return textStep() as never; } });
+    let switched = false;
+    const r = await chatTurn({ ...s.deps, model: primary, maxRetries: 1, retryDelayMs: 1, fallback: { model: light, modelId: "lite", onSwitch: () => { switched = true; } } }, [], "go", s.io);
+    expect(r.error).toBeNull();
+    expect(switched).toBe(true);
+    expect(s.out.join("")).toMatch(/continues on lite/);
+    expect(JSON.stringify(seen[0])).toContain("file text"); // the tool result from before the switch
+  });
+
+  it("keeps_finished_steps_so_the_next_try_carries_on", async () => {
+    const s = setup([]);
+    let n = 0;
+    const model = new MockLanguageModelV4({ doStream: async () => { if (n++ === 0) return toolStep() as never; throw busy(); } });
+    const history: ModelMessage[] = [];
+    const r = await chatTurn({ ...s.deps, model, maxRetries: 0, retryDelayMs: 1 }, history, "go", s.io);
+    expect(r.error).toMatch(/busy/);
+    expect(r.errorKind).toBe("busy");
+    expect(r.resumable).toBe(true);
+    expect(history.map((m) => m.role)).toEqual(["user", "assistant", "tool"]);
+    const again = new MockLanguageModelV4({ doStream: async () => textStep() as never });
+    const r2 = await chatTurn({ ...s.deps, model: again, resume: true }, history, "", s.io);
+    expect(r2.error).toBeNull();
+    expect(history.filter((m) => m.role === "user")).toHaveLength(1);
+    expect(r2.text).toBe("Done.");
+  });
+});
+
+describe("plain words for tools", () => {
+  it("describes_skill_and_site_tools", async () => {
+    const { describeToolCall, resultHighlight } = await import("@/lib/cli/chat-session");
+    expect(describeToolCall("load_skill", { name: "build-website" })).toBe("Reading the build-website skill");
+    expect(describeToolCall("site-check__save_site", { files: [{ path: "index.html" }, { path: "styles.css" }] })).toBe("Saving and checking the site (index.html, styles.css)");
+    expect(describeToolCall("files__write_file", { path: "a.txt" })).toBe("Write file: a.txt");
+    expect(resultHighlight({ content: [{ type: "text", text: "Saved index.html.\nTo see it, open this file in a browser: C:\\Users\\l\\site\\index.html\n\nChecks" }] }))
+      .toBe("Open it: C:\\Users\\l\\site\\index.html");
+  });
+});
+
+describe("skills sent up front", () => {
+  it("puts_preloaded_instructions_in_the_prompt_and_lists_the_rest", async () => {
+    const { buildSystemPrompt } = await import("@/lib/agent-runtime");
+    const p = buildSystemPrompt("base", [{ name: "build-website", description: "d1" }, { name: "proofread", description: "d2" }], [{ name: "build-website", instructions: "# Build a website\nDo it." }]);
+    expect(p).toContain("# Build a website");
+    expect(p).toContain("- proofread: d2");
+    expect(p).not.toContain("- build-website: d1");
+  });
+});
+
+describe("approval questions", () => {
+  it("shorten_whole_files_but_keep_every_field", async () => {
+    const { approvalSummary } = await import("@/lib/cli/chat-session");
+    const s = approvalSummary({ page: "site/index.html", files: [{ path: "site/index.html", content: "<p>x</p>\n".repeat(50) }] });
+    expect(s).toContain("site/index.html");
+    expect(s).toMatch(/51 lines, 450 characters/);
+    expect(s.length).toBeLessThan(200);
   });
 });

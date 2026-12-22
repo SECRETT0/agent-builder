@@ -31,9 +31,7 @@ export const MAIN_SKILLS: MainSkill[] = [
     tryIt: "Make a one-page site for a bakery called Crumb, with opening hours and a contact form.",
     skills: ["build-website"],
     connectors: ["site-check", "files"],
-    instructions:
-      "When building websites, save and check pages with the site-check save_site tool, which writes all the files, checks them and returns screenshots in one call. " +
-      "Fix the problems it reports before saying the site is done.",
+    instructions: "", // the build-website skill says how to use save_site
     maxSteps: 40,
   },
   {
@@ -49,17 +47,26 @@ export const MAIN_SKILLS: MainSkill[] = [
   },
   {
     id: "writing", name: "Writing",
-    description: "Drafts emails and documents from notes, and proofreads text in your voice.",
-    tryIt: "Proofread examples/letter-with-typos.txt and save a corrected copy.",
-    skills: ["draft-email", "proofread"],
-    connectors: ["files"],
-    instructions: "When writing, keep the user's voice, explain changes briefly, and only save files when asked.",
-    maxSteps: 10,
+    description: "Writes and rewrites articles, blog posts, newsletters and web copy in your voice, then edits them.",
+    tryIt: "Turn my notes in notes.txt into a 700-word blog post.",
+    skills: ["write-content"],
+    connectors: ["text-check", "files"],
+    instructions: "",
+    maxSteps: 20,
+  },
+  {
+    id: "marketing-campaigns", name: "Marketing campaigns",
+    description: "Plans a campaign and writes everything it needs (emails, posts, ads, landing page), in the order it goes out.",
+    tryIt: "Plan a campaign to fill 20 places on my January pottery course. Budget £400.",
+    skills: ["plan-campaign"],
+    connectors: ["campaign-check", "files"],
+    instructions: "",
+    maxSteps: 40,
   },
 ];
 
 /** Skill folders that will become main skills but aren't offered yet; not listed as microskills. */
-export const UPCOMING_MAIN_SKILL_FOLDERS = ["deep-research", "write-content", "analyze-data", "plan-campaign"];
+export const UPCOMING_MAIN_SKILL_FOLDERS = ["deep-research", "analyze-data"];
 
 export const findMainSkill = (id: string) => MAIN_SKILLS.find((m) => m.id === id.trim().toLowerCase());
 
@@ -105,7 +112,7 @@ export function createAgentWithSkills(db: Db, o: { name: string; model: ModelCon
   const agent = repo.createAgent(db, {
     name,
     description: o.picks.map((m) => m.name).join(", "),
-    systemPrompt: [BASE, ...o.picks.map((m) => m.instructions)].join("\n\n"),
+    systemPrompt: [BASE, ...o.picks.map((m) => m.instructions)].filter(Boolean).join("\n\n"),
     model: o.model,
     skills: [...new Set(o.picks.flatMap((m) => m.skills))],
     connectionIds,
@@ -122,8 +129,19 @@ export function attachMainSkill(db: Db, agent: Agent, m: MainSkill, folders: { n
     ...agent,
     skills: [...new Set([...agent.skills, ...m.skills])],
     connectionIds: [...new Set([...agent.connectionIds, ...connectionIds])],
-    systemPrompt: agent.systemPrompt.includes(m.instructions) ? agent.systemPrompt : `${agent.systemPrompt}\n\n${m.instructions}`,
+    systemPrompt: !m.instructions || agent.systemPrompt.includes(m.instructions) ? agent.systemPrompt : `${agent.systemPrompt}\n\n${m.instructions}`,
     maxSteps: Math.max(agent.maxSteps, m.maxSteps),
   });
   return { agent: saved, created };
+}
+
+/**
+ * Skills whose full instructions go in the system prompt: those of the agent's main skills, when
+ * it has one or two of them. Saves the load_skill round trip (and wrong guesses about how to
+ * open skill files). Microskills, and agents with many main skills, keep load_skill.
+ */
+export function skillsToPreload(agentSkills: string[]): string[] {
+  const mains = MAIN_SKILLS.filter((m) => m.skills.some((s) => agentSkills.includes(s)));
+  if (mains.length === 0 || mains.length > 2) return [];
+  return [...new Set(mains.flatMap((m) => m.skills))].filter((s) => agentSkills.includes(s));
 }

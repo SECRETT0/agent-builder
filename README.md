@@ -39,7 +39,7 @@ In the new terminal:
 npx github:SECRETT0/agent-builder
 ```
 
-The first time, it asks which AI model you want, opens the page where you get a key, checks the key and saves it, then asks you to name your agent and pick its skills, and starts a chat. That's the whole setup. Later, run any command the same way, e.g. `npx github:SECRETT0/agent-builder chat "My agent"`.
+The first time, it asks which AI model you want, opens the page where you get a key, checks the key and saves it, then asks you to name your agent and pick its skills, and starts a chat. That's the whole setup. After that, the same one command opens a chat with your agent (it asks which if you have several). Other commands go after it, e.g. `npx github:SECRETT0/agent-builder doctor`.
 
 To type just `agent-builder`, install it once: `npm install -g github:SECRETT0/agent-builder`. The rest of this page writes commands that way.
 
@@ -58,21 +58,25 @@ You still need either an API key from a model provider (Google Gemini and Groq h
 ## Quick start
 
 ```bash
-agent-builder new                 # name your agent and pick its skills
-agent-builder chat "My agent"     # talk to it
+agent-builder                     # chat with your agent (setup on the first run)
+agent-builder new                 # another agent: name it and pick its skills
+agent-builder chat "My agent"     # chat with a particular one
 ```
 
 **Main skills** are what you pick. Each brings the connectors it needs, so there's nothing else to set up:
 
 | Main skill | What it does |
 |---|---|
-| `website-building` | Builds a small site in `./sandbox`, checks it in a browser and fixes it (arriving shortly) |
+| `website-building` | Builds a small site in `./sandbox`, checks it in a browser and fixes it |
 | `research` | Searches the web (Exa, no account needed), reads pages and writes a sourced brief |
-| `writing` | Drafts emails and documents from notes, and proofreads in your voice |
+| `writing` | Writes and rewrites articles, blog posts, newsletters and web copy in your voice, then edits them |
+| `marketing-campaigns` | Plans a campaign and writes everything it needs, in the order it goes out |
 
-Deep research, data analysis with spreadsheets and marketing campaigns are being built. **Microskills** are the small single-task skills (proofread, meeting-notes, todo-list, …); add any of them, or another main skill, with `agent-builder edit "My agent" --add-skill <name>`. `agent-builder skills` lists both. Without questions: `agent-builder new research,writing --name Helper`. To choose the model, microskills and connections yourself: `agent-builder new --custom`.
+Deep research and data analysis with spreadsheets are being built. **Microskills** are the small single-task skills (proofread, meeting-notes, todo-list, …); add any of them, or another main skill, with `agent-builder edit "My agent" --add-skill <name>`. `agent-builder skills` lists both. Without questions: `agent-builder new research,writing --name Helper`. To choose the model, microskills and connections yourself: `agent-builder new --custom`.
 
-In a chat, anything that changes files or data stops and asks `Allow filesystem__write_file {...}? [y/N]`. Type `/save-test` to keep the conversation as a test, `/new` to start over, `/exit` to quit.
+In a chat, anything that changes files or data stops and asks `Allow Write file: notes.txt [files__write_file] {...}? [y/N]`. Tools are shown in plain words; `/details` (or `chat --details`) shows their inputs and results. Type `/save-test` to keep the conversation as a test, `/new` to start over, `/exit` to quit. Ctrl+C stops an answer.
+
+What you type while the agent is answering isn't sent: it waits on the next prompt for you to send or edit. When a model is busy or rate-limited, the chat says so, counts down and tries again, then carries on with the provider's lighter model (for example `gemini-3.5-flash-lite`) without losing what was already done. If that's busy too, it offers another provider you have a key for, asking first since that sends the chat to another company and may cost money, and Enter tries again from where it stopped.
 
 Change an agent with options instead of menus:
 
