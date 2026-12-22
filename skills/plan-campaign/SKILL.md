@@ -9,7 +9,7 @@ metadata:
 
 The user should be able to open one document on the morning something is due, copy it, and send it. They get **two documents and a folder of pictures**: `plan.md`, `copy.md`, `images/`. Nothing else; working notes stay with you.
 
-Tools may appear with a prefix, for example `campaign_check__check_ads`. Read this skill's extra files with `read_skill_file`.
+Read all the user's files in one step. Think the campaign through before you save anything, then save both documents, and make all the pictures, in as few steps as you can. Tools may have a prefix, such as `campaign_check__check_ads`.
 
 ## 1. Facts
 
@@ -23,22 +23,26 @@ Work backwards from one goal with a number and a date: how many people each sour
 
 ## 3. Message
 
-Read `references/message.md`. Pick one main audience and the moment they need this. Settle one promise a competitor couldn't make as truthfully, and three different ways into it. Test: put a competitor's name in it; if it's still true, sharpen it.
+Pick one main audience and the moment they need this. List the facts about the offer and ask "so what?" of each until you reach something a person would say to a friend: "fixed price" → "no surprise on the bill". Cross out what every competitor could say too. What's left that this audience cares about most is the promise.
+
+Find three ways into it that differ in kind: the problem, the result, the objection said out loud, the comparison with what they do now, the detail that makes it believable, the occasion, a real customer's words.
 
 ## 4. Plan
 
-Read `references/channels.md`. **The warmest people come first and get the most**: current buyers and whoever they'd bring, past customers, members, testers, the email list, partners. They get their own messages at the start *and* at the launch, and a reason to pass it on. Then the fewest other channels that reach the audience, and paid ads last.
+**The warmest people come first and get the most**: current buyers and whoever they'd bring, past customers, members, testers, the email list, partners. They get their own messages at the start *and* at the launch, and a reason to pass it on. Then the fewest other channels that reach the audience, and paid ads last: Google search for things people already look for, Facebook and Instagram for things they want when they see them and for local reach, LinkedIn for buyers by job when an order is worth a lot, partners and local press for trust on a small budget. Marketing email usually needs consent; the user must confirm they have it.
 
 Check the plan against reality:
 - **Hours**: add up the work each week. Two volunteers can't make three posts a day.
 - **Money**: does each paid channel pay for itself at the price you expect? Test with a small part, decide on a set date, then spend. Keep some for the final stretch, when the goal falls due.
 - **Dates**: check every weekday against its date, and what else happens then.
 
-Set checkpoints: "by 1 February 150 sold; if not, do this".
+Set checkpoints: "by 1 February 150 sold; if not, do this". Don't plan a test that can't tell anything: at a 2% booking rate it takes about 1,100 visitors per version to see even a doubling. Below that, compare clicks, and only large differences.
+
+`plan.md` holds, in this order: the campaign in one line; what they must confirm or supply first; the goal and the low, middle and high sums; who it's for and the promise; a dated table of what goes out, who does it and how long it takes; the money, with go-on and stop rules; the checkpoints; what you left out and why.
 
 ## 5. Copy
 
-Write `copy.md` **in the order things go out**, following `templates/copy.md`. Each item has its date, where it goes, its picture, and the text ready to paste. No codes, character counts, angle names or other notes to yourself. Links short, and tracked only where it's worth measuring.
+Write `copy.md` **in the order things go out**: the blanks to fill at the top, then a heading per week, an item per send ("Wed 6 January: email to the list"), then ads, what people get after they act, replies, the slow and nearly-full versions, and the page text. Each item has its date, where it goes, its picture, and the text ready to paste. No codes, character counts, angle names or other notes to yourself. Links short, and tracked only where it's worth measuring.
 
 Cover the whole journey, as far as the channels go:
 - personal message to the warmest people, and one they can forward
@@ -64,7 +68,7 @@ Without `save_image`, describe each picture in a line.
 
 ## 7. Check
 
-1. `check_ads`, all texts with limits in one call. Fix by rewriting, not chopping.
+1. `check_ads`, all texts with limits in one call: Google headlines (30 characters) and descriptions (90), Meta primary text (about 125 before it's cut off) and headline (40), email subject (50) and preview (90), and so on. Fix by rewriting, not chopping.
 2. `check_text` on `copy.md`, with the user's files as `sources`: it lists numbers and quotes that aren't theirs. Your own dates and sums are fine; anything else goes.
 3. Read it all in a row as the person receiving it. Rewrite the two weakest, and anything that says the same thing twice.
 4. Could they start tomorrow with only these two documents?

@@ -9,7 +9,7 @@ metadata:
 
 Language models are bad at arithmetic and good at sounding sure. So one rule stands above the others: **every number comes from a query, never from your head**, not even a percentage or a difference. The second danger is a right sum on wrong data, which is why you check the data before you use it.
 
-Tools may appear with a prefix, for example `workbench__query_data`. Read this skill's extra files with `read_skill_file`. If you have no tool that can compute (`query_data`, SQL, Python), say so and stop.
+Tools may have a prefix, such as `data_check__query_data`. Send independent queries together in one step; the user is waiting. If you have no tool that can compute (`query_data`, SQL, Python), say so and stop.
 
 ## 1. Know the question
 
@@ -19,7 +19,7 @@ Define the measures in words before calculating: revenue with or without refunds
 
 ## 2. Look before you calculate
 
-Run `profile_data` on all the files. Then look at 10 real rows with `query_data`. Answer in writing:
+Your first step is `profile_data` on all the files, together with a `query_data` for 10 real rows. Settle for yourself:
 
 - **What is one row?** An order, a line of an order, a customer, a day? Most wrong totals come from getting this wrong.
 - **What does the "Check before analysing" list say?** Decide on each item: duplicates, total lines, missing values, spellings, odd dates, extreme values, half-finished months, mixed currencies.
@@ -33,11 +33,9 @@ Before splitting anything, get the overall row count and total after cleaning. E
 
 ## 4. Analyse
 
-Read `references/analysis.md` for query patterns and traps. In general:
-
 - **Always show the main measure over time**, month by month, even if nobody asked. It is what the reader expects first, and it shows jumps and gaps that totals hide.
 - Compare: a number means little without last year, the average, the target or the other groups.
-- **Explain changes in amounts, not in words.** When something rose or fell, split the change into its causes so that the parts add up to the whole: the mix changed (+7.9), a few extreme cases (+4.2), like-for-like got better (-1.4). "Mainly because of X" without its share isn't an explanation. The recipe is in the reference file.
+- **Explain changes in amounts, not in words.** When something rose or fell, split the change into its causes so that the parts add up to the whole: the mix changed (+7.9), a few extreme cases (+4.2), like-for-like got better (-1.4). "Mainly because of X" without its share isn't an explanation.
 - **Before judging people, shops or products, make them comparable**: same type of work, extreme cases taken out, and each one's own trend over time. Then answer directly: is anyone different, and by how much?
 - Check whether the side measures moved too (quality, satisfaction, refunds), inside each group and not only overall.
 - Use rates as well as counts, and say out of how many. Treat groups under about 30 rows as anecdotes.
@@ -46,6 +44,22 @@ Read `references/analysis.md` for query patterns and traps. In general:
 - Try to break your main finding: leave out the largest item, use another period, split by one more group. If it falls apart, that is the finding.
 - Data like this shows that things go together, not that one causes the other. Say "went with", and name another possible explanation.
 
+**Queries** are SQLite: names in double quotes, text in single quotes, dates as yyyy-mm-dd text. Start each one with the same cleaned rows, so that all numbers rest on the same data:
+
+```sql
+WITH clean AS (SELECT DISTINCT "Order ID" id, "Date" day, trim(lower("Region")) region, "Amount" amount FROM "sales" WHERE "Status" = 'paid')
+SELECT region, count(*) orders, sum(amount) revenue, round(100.0 * sum(amount) / sum(sum(amount)) OVER (), 1) share_pct
+FROM clean GROUP BY 1 ORDER BY revenue DESC
+```
+
+- Month: `substr(day, 1, 7)`. Rate: `100.0 * avg(status = 'refunded')`. Also `median(x)`, `percentile(x, 0.9)`.
+- **Why a total changed**: each group's change is its part; the parts add up. Then orders × average order.
+- **Why an average changed**: take extreme rows out first (their part is the change with them minus the change without). On the rest, *mix* = sum over types of (share now − share before) × average before, and *like for like* = sum of (average now − average before) × share now.
+- **Comparing people fairly**: each one's average per type, weighted with the same overall mix for all.
+- **Who stays**: the share still there after 3, 6 and 12 months, by plan and joining period, counting only people who joined long enough ago to have reached that point.
+- **Against last year**: the same days in both years. Never a half-finished month against a full one.
+- Two rates differ for real only if the gap is well over about 1/√n of each (100 rows: ±10 points).
+
 **Then go one step past the question, to the decision.** The reader will choose something, so work out what the choice turns on:
 - What would have happened anyway? Compare with that, not with nothing.
 - Where is the break-even: how many, at what margin, for how long? Show a small table of how the answer changes with the assumption you're least sure of.
@@ -53,7 +67,7 @@ Read `references/analysis.md` for query patterns and traps. In general:
 
 ## 5. Write it up
 
-Write for the person who has to decide, not for another analyst. `report.md` follows `templates/report.md`: the answer first, then at most five findings in order of importance. Each is a sentence with a number, then what it means, what drove it and what to do. Tables where the reader will compare figures. No SQL, file names or column names in the text. Round for people (about 3 figures) and the same way throughout. If you left rows out of a figure, say so beside it. If they need to look at particular rows, list those in the report.
+Write for the person who has to decide, not for another analyst. `report.md` has the main finding as its title, then the answer with what to do, at most five findings in order of importance, the decision table, what you cleaned or left out, and what the data can't say. Each finding is a sentence with a number, then what it means, what drove it and what to do. Tables where the reader will compare figures. No SQL, file names or column names in the text. Round for people (about 3 figures) and the same way throughout. If you left rows out of a figure, say so beside it. If they need to look at particular rows, list those in the report.
 
 If the reader has to convince someone else, add the one or two sentences they can say to that person.
 
@@ -63,7 +77,7 @@ If the reader has to convince someone else, add the one or two sentences they ca
 
 ## 6. Check
 
-1. Save the evidence as `working/figures.md`, following `templates/figures.md`: one row for every number the answer and findings rest on, with the query that returns it. Run `check_figures`, and fix every mismatch. This file is for you; don't refer the reader to it.
+1. Save the evidence as `working/figures.md`, a table with the columns `ID | Value | Query` (`| F1 | £12,345 | `, then the query in backticks): one row for every number the answer and findings rest on. Run `check_figures`, and fix every mismatch. This file is for you; don't refer the reader to it.
 2. Do the breakdowns add up to the control totals?
 3. Is any number surprising? Surprising means probably wrong, so look at the rows behind it before you believe it.
 4. Reread the answer: does it say more than the data shows?

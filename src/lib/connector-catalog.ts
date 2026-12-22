@@ -51,6 +51,14 @@ export interface CatalogEntry {
   suggestedSandbox?: Pick<SandboxOptions, "network"> & Partial<Pick<SandboxOptions, "writablePaths">>;
 }
 
+// ---------- Agent Builder's own tools for its main skills: one program, a different set of tools each ----------
+const workbench = (set: string, fonts = false) => ({
+  category: "Developer" as const, maintainer: "vendor" as const, transport: "stdio" as const, auth: "none" as const, command: "node",
+  args: ["${module:tsx}/dist/cli.mjs", "${AGENT_BUILDER_PACKAGE}/scripts/workbench.ts", "{path}", "--for", set, ...(fonts ? ["--allow-network"] : [])],
+  params: [{ key: "path", label: "Folder", default: "./sandbox" }],
+  docs: "https://github.com/SECRETT0/agent-builder/blob/main/docs/main-skills.md",
+});
+
 // ---------- Google: official servers, one per product, all set up the same way ----------
 const G = "https://www.googleapis.com/auth/";
 const google = (id: string, name: string, api: string, scopes: string[], description: string, productApi: string | null): CatalogEntry => ({
@@ -361,13 +369,24 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
     docs: "https://github.com/modelcontextprotocol/servers",
   },
   {
-    id: "site-check", name: "Site check", category: "Developer", maintainer: "vendor",
+    ...workbench("website", true), id: "site-check", name: "Site check",
     description: "Saves a website you're building, opens it in Chrome or Edge on this computer, and reports faults with screenshots.",
-    transport: "stdio", command: "node",
-    args: ["${module:tsx}/dist/cli.mjs", "${AGENT_BUILDER_PACKAGE}/scripts/workbench.ts", "{path}", "--for", "website", "--allow-network"], auth: "none",
-    params: [{ key: "path", label: "Folder", default: "./sandbox" }],
     note: "Part of Agent Builder. Needs Google Chrome, Microsoft Edge or Chromium installed; without one, sites are saved but not checked. The only thing it fetches is Google Fonts, when a page uses them.",
-    docs: "https://github.com/SECRETT0/agent-builder",
+  },
+  {
+    ...workbench("writing"), id: "text-check", name: "Text check",
+    description: "Checks a draft for length, stock phrases, repetition, and numbers or quotes that aren't in your notes.",
+    note: "Part of Agent Builder. Works offline.",
+  },
+  {
+    ...workbench("data"), id: "data-check", name: "Data tools",
+    description: "Profiles and queries spreadsheets and data files exactly, draws charts, writes Excel files and rechecks a report's numbers.",
+    note: "Part of Agent Builder. Works offline.",
+  },
+  {
+    ...workbench("campaign", true), id: "campaign-check", name: "Campaign tools",
+    description: "Measures ads and emails against each platform's length limits, and turns layouts into pictures and posters.",
+    note: "Part of Agent Builder. Pictures need Google Chrome, Microsoft Edge or Chromium installed. The only thing it fetches is Google Fonts, when a picture uses them.",
   },
   {
     id: "memory", name: "Memory", category: "Local", maintainer: "vendor",

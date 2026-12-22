@@ -7,58 +7,51 @@ metadata:
 
 # Write content
 
-Weak writing is mostly weak thinking: no point, no reader in mind, no detail. Professionals separate the jobs. They decide what to say, draft, then edit in passes, from structure down to commas. Doing it all at once gives smooth, empty text.
+Weak writing is mostly weak thinking: no point, no reader in mind, no detail. Decide what to say, draft, then edit in passes. Do the deciding quickly and to yourself; the user should see the piece, not your notes. If they gave you files, read them all in one step. If you can save files, save the finished piece in one; otherwise give it in the chat.
 
-Tools may appear with a prefix, for example `workbench__check_text`. Read this skill's extra files with `read_skill_file`.
+## 1. Decide
 
-## 1. Settle four things
-
-Write them down before drafting (`templates/plan.md` has the form):
-- **Reader**: one real sort of person, and what they already know and doubt.
+- **Reader**: one real sort of person, what they already know and doubt.
 - **Point**: the one sentence they should repeat to someone else. It must be possible to disagree with it, or at least not to have known it. "Remote work has pros and cons" isn't a point.
-- **Result**: what they do, think or feel afterwards.
-- **Form**: where it appears, the length, and what the user asked for. Read `references/formats.md` for the form you're writing.
+- **Material**: the user's facts, quotes and examples are all you may state as fact about them, their company or their customers. **Never invent anecdotes, quotes, customers, figures or studies.** If a spot needs one, write `[your example: a time when …]`, or build the piece on what there is. Look for the particulars: the number, the name, the moment, the thing that surprised someone.
+- **Voice**: if there are samples, copy their habits (sentence length, how formal, favourite words, humour, how they open), not your own.
 
-Ask the user only if the subject or the reader is unknown. If their own view or experience is the piece, ask for it in one or two questions, because you can't supply it.
+Ask only if the subject or reader is unknown, or if their own experience is the piece and they gave none.
 
-## 2. Collect the material
+**Outline as claims**: one full sentence per section that says something. Read only those lines. Do they make the case in order? Is anything there from habit?
 
-Save the user's facts, notes, quotes and examples to `notes.md` next to the draft. This is all you may state as fact about them, their company or their customers.
+**Opening**: think of five that work differently (the point stated flat, a scene from the material, a surprising fact, the reader's problem in their words, a claim with its exception). Use the one that would keep this reader. Skip background and definitions.
 
-- Never invent anecdotes, quotes, customers, figures or studies. If a spot needs one, write `[your example: a time when …]` and list it at the end, or build the piece on what you have.
-- Look for the particulars: the number, the name, the moment, the objection, the thing that surprised someone. If there are none, the piece will be generic whatever you do, so tell the user which one detail would help most.
-- If the user gave samples of their writing, note five habits: sentence length, how formal, favourite words, humour, how they open. Write in that voice, not in yours.
+## 2. Draft
 
-## 3. Outline as claims
-
-One line per section, each a full sentence that says something. Read only those lines: do they make the case in order? Is anything missing, said twice, or there from habit? Rearranging now is cheap.
-
-Then write **five openings** that work differently: the point stated flat, a scene from the material, a surprising fact, the reader's problem in their words, a claim with its exception. Choose the one that would keep this reader. Skip background and definitions; start where it gets interesting.
-
-## 4. Draft
-
-- One idea per paragraph, its main sentence usually first.
-- After each general statement, the particular: for example, a number, what it looked like.
+- One idea per paragraph, its main sentence usually first. After each general statement, the particular.
 - Plain words. Verbs that do the work. People doing things, instead of "the implementation of".
-- Say what you mean without announcing it, hedging it, or summing it up again.
 - Stop when it's finished. The last line gives the reader something to do or keep, not a summary.
 
-## 5. Edit in passes
+What each form needs (the user's own instructions win):
+- **Article, blog post** (600 to 1,500 words): the title makes a promise the piece keeps; the point within 100 words; subheadings are statements; answer the strongest objection.
+- **Newsletter** (200 to 600): one main item, written to one person, one link that matters. Subject about 50 characters.
+- **Web copy** (as short as possible): what it is and for whom, what changes for the reader, how it works, what it costs, what to do.
+- **Case study** (400 to 900): the customer is the main character. What was at stake, what they tried, what was done and why, what changed with figures and period, what was hard.
+- **Guide**: what they'll have at the end, what they need, numbered steps with one action each, what they should see, the usual mistake at the step where it happens.
+- **Speech** (about 130 words a minute): short sentences, concrete images, repetition allowed, no list of thanks at the start. Numbers people can hear: "nearly half".
+- **Social post**: the first line must stand alone. One useful idea, given in the post itself. Few or no hashtags.
+- **Report, memo**: conclusion and request at the top, then reasons, risks, options turned down.
+- **Press release** (300 to 500): the news in the first sentence, details in falling importance, a quote that says what a fact can't.
 
-Read `references/editing.md`. One pass per job, in this order, because there's no use polishing a paragraph you'll cut:
-1. **Structure**: does it deliver the point? Cut or move whole sections.
-2. **Substance**: every paragraph earns its place with something specific. Every fact is in the notes.
-3. **Sentences**: shorten, sharpen, vary the rhythm. Read it as if aloud.
-4. **Correctness**: names, figures, spelling, consistency.
+## 3. Edit, one job at a time
 
-Aim to cut at least a tenth of the first draft, unless a set length needs it.
+1. **Structure**: is the best material buried? Does the piece really start in its second paragraph? Do two sections make the same point? Cut and move.
+2. **Substance**: what does the reader have after each paragraph that they didn't before? Could this sentence appear in any article on the subject? Then replace it with something only this author could say.
+3. **Sentences**: shorten, vary the length. Cut warm-ups ("It's worth noting"), reflex threes ("fast, simple and secure"), "not just X, it's Y", questions you answer yourself, and hedges, except where the doubt is real; then say exactly what is uncertain. Go easy on dashes, bold and bullets. "We are committed to quality service" says nothing; "we answer the phone within three rings" does.
+4. **Correctness**: names, figures, dates and links as in the material.
 
-## 6. Check
+Aim to cut a tenth of the draft, unless a set length needs it. When you rewrite someone's text, keep every fact and opinion and their odd but clear phrasing; say so if you removed something.
 
-Run `check_text` on the saved draft, with `max_words` if there is a limit and `sources` set to your notes file. Fix invented numbers and quotes without exception. Treat the rest as an editor's pencil marks: fix what is right, keep what is deliberate. Don't chase a score or swap one stock phrase for another; say the thing itself. Run it again after your changes.
+## 4. Check once
 
-Then read it once more as the reader from step 1. Where would they stop? Fix that place.
+If you have `check_text` (it may have a prefix), run it on the saved file, with `max_words` if there's a limit and `sources` set to the user's files. Fix invented numbers and quotes without exception. Treat the rest as pencil marks: fix what's right, keep what's deliberate, and don't chase a score. Then read it once more as the reader. Where would they stop? Fix that place.
 
-## 7. Hand over
+## 5. Hand over
 
-Give the piece, or say where it's saved. Then, briefly: the point you chose, any placeholders to fill, and one choice they may want to change. Offer two alternative titles if it has a title. No commentary on how good it is.
+The piece, or where it's saved. Then briefly: the point you chose, placeholders to fill, and one choice they may want to change. Two other titles if it has a title. No comment on how good it is.

@@ -98,10 +98,11 @@ describe("tool sets", () => {
     for (const t of tools) expect(t.annotations?.readOnlyHint, t.name).toBe(!t.name.startsWith("save_"));
   });
 
-  it("site_check_entry_points_at_files_that_exist", () => {
-    const args = expandArgs(catalogConnection(findConnector("site-check")!).args ?? []);
+  it.each(["site-check", "text-check", "data-check", "campaign-check"])("%s_points_at_files_and_a_tool_set_that_exist", (id) => {
+    const args = expandArgs(catalogConnection(findConnector(id)!).args ?? []);
     expect(fs.existsSync(args[0])).toBe(true);
     expect(fs.existsSync(args[1])).toBe(true);
     expect(args.join(" ")).not.toContain("${");
+    expect(Object.keys(TOOL_SETS)).toContain(args[args.indexOf("--for") + 1]);
   });
 });

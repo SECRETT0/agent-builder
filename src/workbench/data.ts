@@ -226,6 +226,8 @@ export class Workbook {
 
   query(sql: string, max = 200): { columns: string[]; rows: Cell[][]; more: boolean } {
     if (/\brecursive\b/i.test(sql)) throw new Error("Recursive queries are not allowed");
+    // Not a PRAGMA: one could switch the read-only setting off.
+    if (!/^\s*(select|with)\b/i.test(sql.replace(/^(\s*--[^\n]*\n)+/, ""))) throw new Error("Only SELECT queries are allowed");
     const st = this.db.prepare(sql);
     if (!st.reader) throw new Error("Only SELECT queries are allowed");
     const columns = st.columns().map((c) => c.name);

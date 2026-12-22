@@ -120,6 +120,10 @@ To add another provider: install its AI SDK package, add an entry to `PROVIDERS`
 
 ## Skills
 
+### Main skills
+
+Website building, deep research, writing, data analysis and marketing campaigns. Each comes with tools that check the work: in a browser, against your notes, or by recomputing the numbers. What they do, how they were tested and where they fall short: [docs/main-skills.md](docs/main-skills.md).
+
 ### Microskills
 
 Small single-task skills. Attach any of these with `agent-builder edit <agent> --add-skill <name>`, or pick them in `new --custom`. They work with the filesystem connection, and `sandbox/examples/` has a file to try each one on.
