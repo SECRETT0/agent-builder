@@ -104,6 +104,34 @@ Put secrets in `.env.local` and reference them as `${VAR}` in env values or head
 
 Then open an agent, tick the connection and set each tool's **Enabled** and **Ask first** toggles. Tools are prefixed with the connection name, e.g. `filesystem__write_file`.
 
+## Connectors
+
+`src/lib/connector-catalog.ts` is a list of ready-made MCP connectors, kept as plain data. Each entry says what it does, who maintains it, what it needs from you, and where its documentation is.
+
+| Category | Connector (what it needs) |
+|---|---|
+| Google | `google-sheets` (your own app, then sign in), `google-docs` (your own app, then sign in), `google-slides` (your own app, then sign in), `google-drive` (your own app, then sign in), `gmail` (your own app, then sign in), `google-calendar` (your own app, then sign in), `google-tasks` (your own app, then sign in), `google-contacts` (your own app, then sign in) |
+| Microsoft | `outlook` (Microsoft sign-in), `outlook-calendar` (Microsoft sign-in), `excel` (Microsoft sign-in), `onedrive` (Microsoft sign-in), `microsoft-todo` (Microsoft sign-in), `microsoft-teams` (Microsoft sign-in), `microsoft-learn` (nothing) |
+| Websites | `webflow` (sign in), `wix` (sign in), `framer` (sign in), `wordpress-com` (sign in), `squarespace` (sign in), `lovable` (sign in), `duda` (sign in), `hostinger` (sign in), `netlify` (sign in), `godaddy` (nothing), `shopify-dev` (nothing) |
+| Work | `notion` (sign in), `linear` (sign in), `atlassian` (sign in), `clickup` (sign in), `todoist` (sign in), `airtable` (sign in), `miro` (sign in), `calendly` (sign in), `monday` (key), `asana` (your own app, then sign in), `slack` (your own app, then sign in), `dropbox` (your own app, then sign in), `box` (your own app, then sign in), `zapier` (key) |
+| Marketing | `hubspot` (your own app, then sign in), `intercom` (sign in), `intercom-eu` (sign in), `canva` (your own app, then sign in), `typeform` (sign in), `jotform` (sign in), `buffer` (sign in), `resend` (sign in), `ahrefs` (sign in) |
+| Payments | `stripe` (sign in), `square` (sign in) |
+| Developer | `github` (key), `gitlab` (sign in), `sentry` (sign in), `cloudflare` (sign in), `posthog` (sign in), `huggingface` (nothing), `context7` (nothing), `deepwiki` (nothing), `playwright` (nothing), `chrome-devtools` (nothing) |
+| Data | `supabase` (sign in), `neon` (sign in), `prisma` (sign in), `sql-database` (key), `mongodb` (key) |
+| Search | `exa` (nothing), `tavily` (key), `firecrawl` (nothing), `brave-search` (key) |
+| Local | `files` (nothing), `memory` (nothing) |
+
+- **Sign in**: a login page opens in your browser and returns to `http://localhost:41733/oauth/callback`. Nothing else to set up.
+- **Your own app, then sign in**: the service only accepts registered apps, so you create one there first (its steps are in the entry) and enter its client ID and secret. Google works this way; one Google app covers all eight Google connectors.
+- **Microsoft sign-in**: the Microsoft 365 connectors use a community server by Softeria. Run the `--login` command in the entry's steps once. Microsoft's own mail server needs a company tenant, an administrator and Copilot billing, so it isn't listed.
+- **Key**: paste a key or token; it is moved to `.env.local`.
+
+A connector becomes an ordinary connection, so tool pinning, approvals and offline mode apply to it. Servers started with `npx` are pinned to an exact version and run without the OS sandbox unless you turn it on.
+
+**What's tested.** All the connectors that run on your computer were started and listed their tools, without a real account. The sign-in was tested against a local stand-in: registration, your own app, refresh, revocation, timeouts and forged callbacks. The real Notion and Linear servers accepted the app and offered their login page, and GitHub's server answered. **No hosted service was signed in to with a real account.** Their addresses and rules come from the official MCP registry and vendor documentation, December 2026, and a service may still refuse an app it doesn't know.
+
+**Left out on purpose.** Figma and Vercel only let in apps they have approved or that publish an identity document online, which this project doesn't yet. Shopify's store server is available on request only. PayPal's published addresses disagree with each other.
+
 ## Architecture
 
 ```
@@ -112,6 +140,8 @@ src/lib/
   db.ts, repo.ts    SQLite schema (better-sqlite3) and plain query functions
   skills.ts         SKILL.md parsing, validation, list/read/write on disk
   mcp.ts            MCP client: connect (stdio | HTTP), list tools, test, process-wide pool
+  connector-catalog.ts  Ready-made connectors as data, and catalogConnection() to turn one into a connection
+  oauth.ts          Browser sign-in for hosted servers; oauth-provider.ts and oauth-store.ts keep and refresh tokens
   mcp-tools.ts      MCP tools -> AI SDK dynamic tools, per-agent toggles, approval list
   tool-policy.ts    Default policy: tools not annotated read-only ask first
   agent-runtime.ts  System prompt, skill tools, and the agent loop (runAgent)
@@ -178,7 +208,7 @@ Agent Builder has no login. Anyone who can reach it can run your agents with you
 - **Approval depends on how a server labels its tools, so the labels are pinned.** Tools that a server marks `readOnlyHint: true` run without asking. The first time Agent Builder sees a connection's tools it records a SHA-256 fingerprint of each one (name, description, input schema, annotations). If a server later changes any of that, or adds a tool, the tool is withheld from every agent until you review the before/after on the Connections page and accept it. This stops a server from quietly relabelling a writing tool as read-only or slipping instructions into a description. Pinning can't catch a server that lies from the start, so for servers you don't fully trust, tick "Ask first" on every tool.
 - **No telemetry, and an offline mode you can check.** Agent Builder sends no telemetry, and the npm scripts set `NEXT_TELEMETRY_DISABLED=1` for Next.js. The Privacy page lists every host the server has sent a request to (model providers and HTTP connections go through `fetch`, which is wrapped at startup). Turn on **offline mode** there and agents refuse to run unless the model is Ollama on this computer, HTTP connections point at this computer, and every stdio connection runs in the sandbox with network off; any other outbound `fetch` from the server is refused. Limits: the guard can't see child processes (that's what the sandbox is for) or code using `node:http` directly, and `next dev` itself asks registry.npmjs.org for newer Next.js versions (you'll see it in the list; `npm run build && npm start` doesn't do this).
 - **Approvals are logged in a tamper-evident chain.** Each approve or deny is stored with an HMAC over the entry and the previous entry's hash, keyed by the approval secret. The Privacy page verifies the chain and shows the first broken entry if anything was edited, removed or reordered. Someone who can read `data/.approval-secret` (or `TOOL_APPROVAL_SECRET`) can rebuild the whole chain, so this detects tampering by anyone else, not by you or by malware running as you.
-- **Secrets stay out of the database.** Provider keys live in `.env.local`. If you paste a token into a connection's env or headers (anything named like `*_TOKEN`, `*_KEY`, `Authorization`, or shaped like `sk-…`, `ghp_…`, `Bearer …`), it is moved to `.env.local` on save as `AB_<CONNECTION>_<KIND>_<NAME>` and the connection stores only the `${VAR}` reference. Older databases are cleaned the same way at startup. `.env.local` is still a plaintext file (mode 600), not an OS keychain. `data/` and `.env*.local` are git-ignored.
+- **Secrets stay out of the database.** Provider keys live in `.env.local`. If you paste a token into a connection's env or headers (anything named like `*_TOKEN`, `*_KEY`, `Authorization`, or shaped like `sk-…`, `ghp_…`, `Bearer …`), it is moved to `.env.local` on save as `AB_<CONNECTION>_<KIND>_<NAME>` and the connection stores only the `${VAR}` reference. Older databases are cleaned the same way at startup. `.env.local` is still a plaintext file (mode 600), not an OS keychain. Sign-in tokens for hosted servers are in `data/oauth/`, also plaintext with mode 600, one file per connection and only ever sent to the address they were issued for. `data/` and `.env*.local` are git-ignored.
 
 ## Known limitations
 
