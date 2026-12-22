@@ -39,7 +39,7 @@ In the new terminal:
 npx github:SECRETT0/agent-builder
 ```
 
-The first time, it asks which AI model you want, opens the page where you get a key, checks the key and saves it, then offers a ready-made agent and starts a chat. That's the whole setup. Later, run any command the same way, e.g. `npx github:SECRETT0/agent-builder chat researcher`.
+The first time, it asks which AI model you want, opens the page where you get a key, checks the key and saves it, then asks you to name your agent and pick its skills, and starts a chat. That's the whole setup. Later, run any command the same way, e.g. `npx github:SECRETT0/agent-builder chat "My agent"`.
 
 To type just `agent-builder`, install it once: `npm install -g github:SECRETT0/agent-builder`. The rest of this page writes commands that way.
 
@@ -58,20 +58,19 @@ You still need either an API key from a model provider (Google Gemini and Groq h
 ## Quick start
 
 ```bash
-agent-builder new researcher      # a ready-made agent, or `new` to pick or build your own
-agent-builder chat researcher     # talk to it
+agent-builder new                 # name your agent and pick its skills
+agent-builder chat "My agent"     # talk to it
 ```
 
-Ready-made agents come with their skills and connectors attached:
+**Main skills** are what you pick. Each brings the connectors it needs, so there's nothing else to set up:
 
-| Template | What it does |
+| Main skill | What it does |
 |---|---|
-| `researcher` | Searches the web (Exa, no account needed), reads pages and writes a sourced brief |
-| `writing-assistant` | Drafts emails from bullet points and proofreads files |
-| `organizer` | Meeting notes to action items, a to-do list, tidying a folder |
-| `website-builder` | Builds a small site in `./sandbox`, checks it in a browser and fixes it (needs the build-website skill, coming in a separate change) |
+| `website-building` | Builds a small site in `./sandbox`, checks it in a browser and fixes it (arriving shortly) |
+| `research` | Searches the web (Exa, no account needed), reads pages and writes a sourced brief |
+| `writing` | Drafts emails and documents from notes, and proofreads in your voice |
 
-They use the model you set up; change it with `edit --model`.
+Deep research, data analysis with spreadsheets and marketing campaigns are being built. **Microskills** are the small single-task skills (proofread, meeting-notes, todo-list, …); add any of them, or another main skill, with `agent-builder edit "My agent" --add-skill <name>`. `agent-builder skills` lists both. Without questions: `agent-builder new research,writing --name Helper`. To choose the model, microskills and connections yourself: `agent-builder new --custom`.
 
 In a chat, anything that changes files or data stops and asks `Allow filesystem__write_file {...}? [y/N]`. Type `/save-test` to keep the conversation as a test, `/new` to start over, `/exit` to quit.
 
@@ -121,9 +120,9 @@ To add another provider: install its AI SDK package, add an entry to `PROVIDERS`
 
 ## Skills
 
-### Bundled skills
+### Microskills
 
-Attach any of these with `agent-builder edit <agent> --add-skill <name>`, or pick them in `new`. They work with the filesystem connection, and `sandbox/examples/` has a file to try each one on.
+Small single-task skills. Attach any of these with `agent-builder edit <agent> --add-skill <name>`, or pick them in `new --custom`. They work with the filesystem connection, and `sandbox/examples/` has a file to try each one on.
 
 | Skill | What it does | Try it on |
 |---|---|---|
@@ -245,7 +244,7 @@ src/lib/
   cli/chat-session.ts   One chat turn in the terminal: streaming, y/n approvals
   cli/wizard.ts         `new` and `connect` questions, `edit` options, tool permissions
   cli/setup.ts          First-run setup: pick a provider, check and save its key
-  agent-templates.ts    Ready-made agents
+  main-skills.ts        Main skills: skill folders plus the connectors they need
   doctor.ts             Setup checks and fixes
   home.ts               Where your data lives; bundled skills copied in and updated if you haven't edited them
   types.ts              Agent, Connection, Run shapes

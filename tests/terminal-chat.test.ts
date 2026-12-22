@@ -101,3 +101,14 @@ describe("terminal chat with the real filesystem server", () => {
     }
   });
 });
+
+describe("a connection that can't start", () => {
+  it("is_left_out_with_a_note_instead_of_stopping_the_chat", async () => {
+    const broken = repo.createConnection(db, { name: "broken", transport: "stdio", command: "definitely-not-a-program-xyz", args: [], env: {}, url: "", headers: {} });
+    const agent = repo.getAgent(db, SEED_AGENT_ID)!;
+    const withBroken = { ...agent, connectionIds: [...agent.connectionIds, broken.id] };
+    const kit = await assembleAgentTools(db, withBroken, memoryLogger());
+    expect(Object.keys(kit.tools)).toContain("filesystem__read_text_file");
+    expect(kit.unavailable).toMatchObject([{ name: "broken" }]);
+  }, 60_000);
+});

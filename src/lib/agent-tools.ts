@@ -15,6 +15,8 @@ export interface AgentToolkit {
   approvalRequired: string[];
   /** MCP tools not declared read-only: they count as actions for the claim check. */
   actionTools: Set<string>;
+  /** Attached servers that couldn't be reached this time, left out of the tools. */
+  unavailable: { name: string; error: string }[];
 }
 
 /**
@@ -29,6 +31,8 @@ export async function assembleAgentTools(db: Database.Database, agent: Agent, lo
   if (missing.length) logger.event("error", { message: `Skipped missing or invalid skills: ${missing.join(", ")}` });
 
   const attached = [];
+  // A server that won't start is left out for this chat rather than stopping it.
+  const unavailable: { name: string; error: string }[] = [];
   for (const cid of agent.connectionIds) {
     const connection = repo.getConnection(db, cid);
     if (!connection) continue;
@@ -49,7 +53,10 @@ export async function assembleAgentTools(db: Database.Database, agent: Agent, lo
       attached.push({ connection: { ...connection, tools: trust.trusted }, client });
     } catch (e) {
       await dropPooledClient(cid);
-      throw new Error(`Could not connect to MCP server "${connection.name}": ${(e as Error).message}`);
+      const error = (e as Error).message;
+      repo.recordConnectionTest(db, connection.id, { error });
+      logger.event("error", { message: `Could not connect to MCP server "${connection.name}": ${error}` });
+      unavailable.push({ name: connection.name, error });
     }
   }
   const mcp = buildMcpTools(attached, agent.toolSettings);
@@ -59,5 +66,5 @@ export async function assembleAgentTools(db: Database.Database, agent: Agent, lo
     ),
   );
   const tools = { ...buildSkillTools(skillsDir, skills.map((s) => s.name)), ...mcp.tools };
-  return { skills, tools, approvalRequired: mcp.approvalRequired, actionTools };
+  return { skills, tools, approvalRequired: mcp.approvalRequired, actionTools, unavailable };
 }

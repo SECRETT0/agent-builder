@@ -43,7 +43,7 @@ const { catalogWizard, saveCatalogConnection, searchCatalog, catalogNeeds } = aw
 const { authorizeConnection, SignInRequiredError } = await import("../src/lib/oauth");
 const { browserCommand } = await import("../src/lib/cli/open-url");
 const { setupWizard, checkKey } = await import("../src/lib/cli/setup");
-const { AGENT_TEMPLATES, findTemplate, templateStatus, createFromTemplate } = await import("../src/lib/agent-templates");
+const { MAIN_SKILLS, findMainSkill, mainSkillStatus, createAgentWithSkills, attachMainSkill } = await import("../src/lib/main-skills");
 const { runDoctor } = await import("../src/lib/doctor");
 const { SEED_AGENT_ID } = await import("../src/lib/seed");
 const { isSignedIn } = await import("../src/lib/oauth");
@@ -154,35 +154,51 @@ async function defaultModel() {
   return null;
 }
 
-async function makeFromTemplate(id: string, chosen?: { provider: string; modelId: string } | null) {
-  const t = findTemplate(id) ?? fail(`No ready-made agent "${id}". Choose from: ${AGENT_TEMPLATES.map((x) => x.id).join(", ")}`);
-  const model = (chosen ? { ...chosen, temperature: 0.3 } : await defaultModel()) as Awaited<ReturnType<typeof defaultModel>> ?? fail(`Set up a model first: ${BIN} setup`);
-  const { agent, created } = createFromTemplate(db, t, model, skillList());
-  say(`\n${style.green("Created")} ${style.bold(agent.name)} ${style.dim(`(${agent.model.provider}:${agent.model.modelId}, skills: ${agent.skills.join(", ")})`)}`);
-  for (const c of created) await testAndTrust(c, true);
-  say(style.dim(`Try: "${t.tryIt}"`));
-  say(style.dim(`Change the model: ${BIN} edit "${agent.name}" --model provider:model`));
-  return agent;
+const COMING_SOON = "More main skills are on the way: deep research, data analysis with spreadsheets, and marketing campaigns.";
+
+/** Main skills that can be picked now, and the names of ones still waiting for their files. */
+function mainSkillsNow() {
+  const folders = skillList();
+  return {
+    ready: MAIN_SKILLS.filter((m) => mainSkillStatus(m, folders).available),
+    waiting: MAIN_SKILLS.filter((m) => !mainSkillStatus(m, folders).available),
+  };
 }
 
-async function newAgent(template?: string, chosen?: { provider: string; modelId: string } | null) {
-  if (template) return makeFromTemplate(template, chosen);
-  const skills = skillList();
-  const ready = AGENT_TEMPLATES.filter((t) => templateStatus(t, skills).available);
-  if (ready.length) {
-    say(`\n${style.bold("Start from a ready-made agent?")}`);
-    ready.forEach((t, i) => say(`  ${style.dim(`${i + 1}.`)} ${t.name} ${style.dim(`- ${t.description}`)}`));
-    say(`  ${style.dim(`${ready.length + 1}.`)} Build my own`);
+async function newAgent(o: { name?: string; skills?: string; custom?: boolean; chosen?: { provider: string; modelId: string } | null } = {}) {
+  const folders = skillList();
+  if (o.custom) {
+    const agent = await createAgentWizard(io, { db, providers: providerStatus(), localModels: localModels as never, skills: folders });
+    say(`\n${style.green("Created")} ${style.bold(agent.name)}.`);
+    say(style.dim(`Chat: ${BIN} chat "${agent.name}"   Change it: ${BIN} edit "${agent.name}" --help`));
+    return agent;
+  }
+  const model = (o.chosen ? { ...o.chosen, temperature: 0.3 } : await defaultModel()) as Awaited<ReturnType<typeof defaultModel>> ?? fail(`Set up a model first: ${BIN} setup`);
+  const { ready, waiting } = mainSkillsNow();
+
+  let picks: typeof MAIN_SKILLS = [];
+  let name = o.name;
+  if (o.skills) {
+    picks = o.skills.split(",").map((id) => findMainSkill(id) ?? fail(`No main skill "${id}". Main skills: ${MAIN_SKILLS.map((m) => m.id).join(", ")}`));
+  } else {
+    name ??= (await io.ask(`\n${style.bold("Name your agent")} [My agent]: `)).trim() || "My agent";
+    say(`\n${style.bold("Which skills should it have?")} ${style.dim("(numbers like 1,2, or blank for none)")}`);
+    ready.forEach((m, i) => say(`  ${style.dim(`${i + 1}.`)} ${m.name} ${style.dim(`- ${m.description}`)}`));
+    if (waiting.length) say(style.dim(`  Coming soon: ${waiting.map((m) => m.name).join(", ")}`));
+    say(style.dim(`  ${COMING_SOON}`));
     for (;;) {
-      const a = (await io.ask(`Choose [${ready.length + 1}]: `)).trim();
-      const n = a === "" ? ready.length + 1 : Number(a);
-      if (Number.isInteger(n) && n >= 1 && n <= ready.length) return makeFromTemplate(ready[n - 1].id, chosen);
-      if (n === ready.length + 1) break;
+      const a = (await io.ask("Skills: ")).trim();
+      if (!a) break;
+      const nums = a.split(/[\s,]+/).map(Number);
+      if (nums.every((n) => Number.isInteger(n) && n >= 1 && n <= ready.length)) { picks = [...new Set(nums)].map((n) => ready[n - 1]); break; }
+      say(`  Use numbers from 1 to ${ready.length}.`);
     }
   }
-  const agent = await createAgentWizard(io, { db, providers: providerStatus(), localModels: localModels as never, skills });
-  say(`\n${style.green("Created")} ${style.bold(agent.name)}.`);
-  say(style.dim(`Chat: ${BIN} chat "${agent.name}"   Change it: ${BIN} edit "${agent.name}" --help`));
+  const { agent, created } = createAgentWithSkills(db, { name: name ?? "My agent", model, picks, folders });
+  say(`\n${style.green("Created")} ${style.bold(agent.name)} ${style.dim(`(${agent.model.provider}:${agent.model.modelId}${picks.length ? ` · ${picks.map((m) => m.name).join(", ")}` : ""})`)}`);
+  for (const c of created) await testAndTrust(c, true);
+  if (picks[0]) say(style.dim(`Try: "${picks[0].tryIt}"`));
+  say(style.dim(`Add skills later: ${BIN} edit "${agent.name}" --add-skill <name>   (see ${BIN} skills)`));
   return agent;
 }
 
@@ -200,7 +216,7 @@ async function setup() {
   const seedProvider = seedAgent && providerStatus().find((p) => p.id === seedAgent.model.provider);
   if (seedAgent && seedProvider && !seedProvider.configured) repo.updateAgent(db, seedAgent.id, { ...seedAgent, model: { ...seedAgent.model, ...picked } });
   say(`${style.green("Ready:")} ${picked.provider}:${picked.modelId}`);
-  const agent = await newAgent(undefined, picked);
+  const agent = await newAgent({ chosen: picked });
   if (await io.confirm("Chat with it now?")) await chat(agent);
   return agent;
 }
@@ -274,6 +290,10 @@ async function chat(agent: ReturnType<typeof findAgent>) {
   const withheld = repo.getRunEvents(db, runId!).filter((e) => e.type === "tool-definition-changed");
   const mcpTools = Object.keys(kit.tools).filter((n) => n !== "load_skill" && n !== "read_skill_file");
   say(style.dim(`${plural(mcpTools.length, "tool")} ready (${kit.approvalRequired.length} ask first).`));
+  for (const u of kit.unavailable) {
+    say(style.yellow(`Couldn't start "${u.name}", so its tools are left out of this chat: ${u.error.split("\n")[0]}`));
+    say(style.dim(`  Check it with: ${BIN} test "${u.name}"   (or ${BIN} doctor)`));
+  }
   for (const e of withheld) {
     const p = e.payload as { connection?: string; changed?: string[]; added?: string[] };
     say(style.yellow(`Held back from ${p.connection ?? "a connection"} because they changed: ${[...(p.changed ?? []), ...(p.added ?? [])].join(", ")}. Check with: ${BIN} review "${p.connection}"`));
@@ -431,7 +451,9 @@ ${agents.length ? style.dim(`Your agents: ${agents.map((a) => a.name).join(", ")
 
 ${style.bold("Agents")}
   setup                              pick a model and save its key (runs by itself the first time)
-  new [template]                     create an agent, or a ready-made one: ${AGENT_TEMPLATES.map((t) => t.id).join(", ")}
+  new                                create an agent: a name and its main skills
+  new ${MAIN_SKILLS.map((m) => m.id).join(",")} [--name X]   the same without questions
+  new --custom                       choose model, microskills and connections yourself
   chat <agent>                       chat (/save-test, /new, /exit inside)
   agents                             list agents
   show <agent>                       model, skills, connections and each tool's permission
@@ -443,7 +465,7 @@ ${style.bold("Agents")}
   serve <agent> [--config]           run the agent as an MCP server (stdio), or print the config
 
 ${style.bold("Skills")}
-  skills                             list skills in skills/
+  skills                             main skills and microskills
   skills new <name>                  start a SKILL.md
 
 ${style.bold("Connections (MCP servers)")}
@@ -528,7 +550,7 @@ try {
 
     case "new": {
       if (needsSetup()) { await setup(); break; }
-      const a = await newAgent(arg);
+      const a = await newAgent({ name: typeof flags.name === "string" ? flags.name : undefined, skills: typeof flags.skills === "string" ? flags.skills : positional.join(",") || undefined, custom: Boolean(flags.custom) });
       if (await io.confirm("Chat with it now?")) await chat(a);
       break;
     }
@@ -547,7 +569,21 @@ try {
       break;
     case "edit": {
       if (flags.help || !Object.keys(flags).length) { editUsage(positional[0]); break; }
-      const saved = applyAgentEdits(db, findAgent(positional[0]), flags, skillList());
+      let target = findAgent(positional[0]);
+      if (typeof flags["add-skill"] === "string") {
+        const rest: string[] = [];
+        for (const id of flags["add-skill"].split(",").map((x) => x.trim()).filter(Boolean)) {
+          const m = findMainSkill(id);
+          if (!m) { rest.push(id); continue; }
+          const r = attachMainSkill(db, target, m, skillList());
+          target = r.agent;
+          say(`${style.green("Added")} ${m.name}${r.created.length ? style.dim(` with ${r.created.map((c) => c.name).join(", ")}`) : ""}.`);
+          for (const c of r.created) await testAndTrust(c, true);
+        }
+        if (rest.length) flags["add-skill"] = rest.join(","); else delete flags["add-skill"];
+      }
+      if (!Object.keys(flags).length) break;
+      const saved = applyAgentEdits(db, target, flags, skillList());
       say(`${style.green("Saved")} ${saved.name}.`);
       if (positional.length > 1) say(style.yellow(`Ignored "${positional.slice(1).join(" ")}". Put names with spaces in quotes.`));
       break;
@@ -612,8 +648,16 @@ try {
         break;
       }
       const { skills, invalid } = listSkills(defaultSkillsDir());
-      for (const s of skills) say(`${style.bold(s.name)} ${style.dim(`- ${s.description}`)}`);
-      for (const s of invalid) say(style.yellow(`${s.folder}: ${s.error}`));
+      const { ready, waiting } = mainSkillsNow();
+      say(style.bold("Main skills"));
+      for (const m of ready) say(`  ${m.id.padEnd(18)} ${m.name} ${style.dim(`- ${m.description}`)}`);
+      for (const m of waiting) say(style.dim(`  ${m.id.padEnd(18)} ${m.name} - coming soon`));
+      say(style.dim(`  ${COMING_SOON}`));
+      const inMain = new Set(MAIN_SKILLS.flatMap((m) => m.skills));
+      say(`\n${style.bold("Microskills")} ${style.dim("(small single tasks)")}`);
+      for (const sk of skills.filter((x) => !MAIN_SKILLS.some((m) => m.skills.length === 1 && m.skills[0] === x.name))) say(`  ${sk.name.padEnd(18)} ${style.dim(sk.description.length > 100 ? `${sk.description.slice(0, 99)}…` : sk.description)}${inMain.has(sk.name) ? style.dim(" (part of a main skill)") : ""}`);
+      for (const sk of invalid) say(style.yellow(`  ${sk.folder}: ${sk.error}`));
+      say(style.dim(`\nAdd one to an agent: ${BIN} edit <agent> --add-skill <name>`));
       break;
     }
 
