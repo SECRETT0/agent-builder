@@ -29,6 +29,9 @@ describe("looks for the site kit", () => {
     expect(own).toContain("family=Figtree");
     expect(own).not.toContain("My+Own");
     const linked = page(themeCss("office"), "").replace("<style>", '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans"><style>');
-    expect(linkFonts(linked)).toBe(linked);
+    const done = linkFonts(linked);
+    expect(done.match(/fonts\.googleapis\.com\/css2/g)).toHaveLength(1);
+    expect(done).toContain('<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>');
+    expect(linkFonts(done)).toBe(done);
   });
 });

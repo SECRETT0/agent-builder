@@ -243,6 +243,8 @@ function inspectDesign(): string[] {
   if (plainNumber) out.push(`${plainNumber} can't be tapped to call. Make it a link: <a href="tel:${plainNumber.replace(/[^\d+]/g, "")}">`);
   const brand = document.querySelector("header a, header .brand")?.textContent?.trim() ?? "", name = document.title.split(/\s[|–—-]\s|,|:/)[0].trim();
   if (brand && name.length > brand.length && name.toLowerCase().startsWith(brand.toLowerCase()) && !document.body.innerText.toLowerCase().includes(name.toLowerCase())) out.push(`The full name "${name}" is only in the tab title; the page itself says "${brand}". Write the full name in the header`);
+  const bare = [...document.querySelectorAll("main h2")].map((h) => (h.textContent ?? "").trim()).filter((t) => /^(?:our |the )?(?:(?:services?|prices?|pricing|rates|lessons?|menu|about|contact|book(?:ings?)?|visit|find|hours|opening hours|location|details|information|get in touch|faqs?|products?|workshop)(?: us| me| now| a \w+)?(?: ?(?:&|and|,) ?)?)+$/i.test(t));
+  if (bare.length > 2) out.push(`These headings are only labels: "${bare.slice(0, 5).join('", "')}". Rewrite two of them to say something about this business, with its own facts, such as "Same day for £25, three days for the works"`);
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (walk.nextNode()) if (/^\s*\||\|\s*$/.test(walk.currentNode.nodeValue ?? "") && walk.currentNode.parentElement?.getClientRects().length) { out.push('There is a loose "|" between items. Take it out and use spacing'); break; }
   return out;
@@ -355,6 +357,8 @@ function inspectPhone() {
   const text = [...document.querySelectorAll("p, li, dd, td")].filter((e) => (e.textContent ?? "").trim().length > 80 && e.getClientRects().length);
   const small = text.filter((e) => parseFloat(getComputedStyle(e).fontSize) < 15.5);
   if (small.length) improve.push(`${small.length} running-text block${small.length > 1 ? "s are" : " is"} under 16px on a phone (smallest ${Math.min(...small.map((e) => parseFloat(getComputedStyle(e).fontSize)))}px)`);
+  const squeezed = [...document.querySelectorAll<HTMLElement>("body *")].find((e) => { const own = [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue ?? "").join("").trim(); const b = e.getBoundingClientRect(); return own.length > 40 && b.width > 20 && b.width < 110 && b.height > 100; });
+  if (squeezed) improve.push(`On a phone this text is squeezed into a column ${Math.round(squeezed.getBoundingClientRect().width)}px wide: "${(squeezed.textContent ?? "").trim().slice(0, 40)}…". Give it the full width there`);
   const labels = [...document.querySelectorAll("svg text")].map((e) => { const m = (e as SVGGraphicsElement).getScreenCTM(); return parseFloat(getComputedStyle(e).fontSize) * (m ? Math.hypot(m.a, m.b) : 1); }).filter((n) => n > 0);
   if (labels.length && Math.min(...labels) < 11) improve.push(`The labels in a drawing shrink to ${Math.round(Math.min(...labels))}px on a phone, too small to read. Build it from HTML and CSS instead of SVG, so the text keeps its size`);
   const h1 = document.querySelector("h1");

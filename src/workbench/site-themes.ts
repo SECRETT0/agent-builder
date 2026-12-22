@@ -3,7 +3,7 @@
  * all; then the look is picked from the words on the page, so it never falls back to defaults.
  * `edge` is a strip along the bottom of the hero that belongs to the trade.
  */
-export interface Theme { words: RegExp; head: string; text: string; vars: string }
+export interface Theme { words: RegExp; head: string; text: string; vars: string; /** Shown until the web font arrives. */ like?: string }
 
 const EDGE = {
   stripes: "--edge: repeating-linear-gradient(-45deg, var(--accent) 0 1rem, var(--deep) 1rem 2rem); --edge-h: 0.9rem;",
@@ -20,21 +20,21 @@ const look = (paper: string, tint: string, deep: string, main: string, onMain: s
   `--paper: ${paper}; --tint: ${tint}; --deep: ${deep}; --on-deep: ${paper}; --main: ${main}; --on-main: ${onMain}; --accent: ${accent}; --on-accent: ${onAccent}; ${rest}`;
 
 export const THEMES: Record<string, Theme> = {
-  workshop: { words: /\b(repairs?|garage|mechanics?|bikes?|cycles?|plumb\w*|electrician|builders?|roof\w*|joiner\w*|carpent\w*|mot|tyres?|locksmith|tools?|removals)\b/gi, head: "Barlow Condensed", text: "Barlow",
+  workshop: { words: /\b(repairs?|garage|mechanics?|bikes?|cycles?|plumb\w*|electrician|builders?|roof\w*|joiner\w*|carpent\w*|mot|tyres?|locksmith|tools?|removals)\b/gi, head: "Barlow Condensed", text: "Barlow", like: '"Arial Narrow", Arial',
     vars: look("#f7f6f1", "#e6e4da", "#1b2226", "#f2b705", "#1b2226", "#a8320c", "#ffffff", `--weight: 700; --caps: uppercase; --radius: 2px; ${EDGE.stripes}`) },
   bakery: { words: /\b(baker\w*|bread|sourdough|loa(?:f|ves)|pastr\w*|cakes?|buns?|patisserie|dough)\b/gi, head: "Bricolage Grotesque", text: "Figtree",
     vars: look("#fffaf0", "#f6e7cb", "#3a2014", "#7a3417", "#fff6e6", "#f0ad2e", "#2a160c", `--weight: 800; --caps: none; --radius: 8px; ${EDGE.scallops}`) },
-  cafe: { words: /\b(caf[eé]s?|coffee|restaurants?|bistro|pizz\w*|kitchen|menus?|brunch|lunch\w*|diner|espresso|takeaway|food)\b/gi, head: "Zilla Slab", text: "Work Sans",
+  cafe: { words: /\b(caf[eé]s?|coffee|restaurants?|bistro|pizz\w*|kitchen|menus?|brunch|lunch\w*|diner|espresso|takeaway|food)\b/gi, head: "Zilla Slab", text: "Work Sans", like: 'Rockwell, Georgia',
     vars: look("#fbf7f0", "#e9e0d0", "#1d2a26", "#1f5547", "#fdf8ee", "#f4a259", "#1d2a26", `--weight: 700; --caps: none; --radius: 3px; ${EDGE.checks}`) },
-  music: { words: /\b(pianos?|music\w*|lessons?|violins?|guitars?|singing|choir|tuning|tuner|orchestra|pianist|dance|ballet)\b/gi, head: "Newsreader", text: "Libre Franklin",
+  music: { words: /\b(pianos?|music\w*|lessons?|violins?|guitars?|singing|choir|tuning|tuner|orchestra|pianist|dance|ballet)\b/gi, head: "Newsreader", text: "Libre Franklin", like: 'Georgia',
     vars: look("#fbf8f2", "#ece5d8", "#1c1715", "#5b1a2b", "#fdf6ec", "#d9a441", "#1c1715", `--weight: 600; --caps: none; --radius: 2px; --rule: 1.5px; ${EDGE.keys}`) },
-  garden: { words: /\b(garden\w*|plants?|florist\w*|flowers?|landscap\w*|farms?|trees?|nursery|allotments?|dogs?|cats?|pets?|groom\w*|kennels?|walk\w*)\b/gi, head: "Fraunces", text: "Nunito Sans",
+  garden: { words: /\b(garden\w*|plants?|florist\w*|flowers?|landscap\w*|farms?|trees?|nursery|allotments?|dogs?|cats?|pets?|groom\w*|kennels?|walk\w*)\b/gi, head: "Fraunces", text: "Nunito Sans", like: 'Georgia',
     vars: look("#fafbf3", "#e4ecd4", "#1e2d20", "#2f5d3a", "#fafbf3", "#f2c14e", "#1e2d20", `--weight: 600; --caps: none; --radius: 14px; ${EDGE.hills}`) },
   care: { words: /\b(clinic\w*|physio\w*|therap\w*|massage|dent\w*|doctors?|care|carers?|health\w*|yoga|counsell\w*|midwi\w*|osteopath\w*|childmind\w*|optician\w*|wellbeing)\b/gi, head: "Lexend", text: "Source Sans 3",
     vars: look("#f8fbfb", "#dcebea", "#12303a", "#14505c", "#f8fbfb", "#ffb59e", "#12303a", "--weight: 600; --caps: none; --radius: 18px; --edge: none; --edge-h: 0rem;") },
   shop: { words: /\b(shops?|stores?|boutique|gifts?|books?|bookshop|clothes|clothing|vintage|jewell\w*|toys?|ceramics?|pottery|studio|gallery|salon|hair\w*|barbers?|tattoos?)\b/gi, head: "Syne", text: "Instrument Sans",
     vars: look("#fdfbf7", "#e8e3f1", "#231a35", "#3b2a63", "#fdfbf7", "#ff7a59", "#231a35", `--weight: 700; --caps: none; --radius: 0px; ${EDGE.awning}`) },
-  venue: { words: /\b(festivals?|gigs?|concerts?|theatres?|cinema|events?|tickets?|nights?|club|bands?|venue|shows?|party|pub|bar)\b/gi, head: "Anton", text: "Work Sans",
+  venue: { words: /\b(festivals?|gigs?|concerts?|theatres?|cinema|events?|tickets?|nights?|club|bands?|venue|shows?|party|pub|bar)\b/gi, head: "Anton", text: "Work Sans", like: 'Impact, "Arial Narrow"',
     vars: look("#f6f3ff", "#dcd6f5", "#17122b", "#17122b", "#f6f3ff", "#ffd23f", "#17122b", `--weight: 400; --caps: uppercase; --tracking: 0.005em; --radius: 0px; ${EDGE.bulbs}`) },
   office: { words: /\b(account\w*|consult\w*|solicitors?|legal|architect\w*|survey\w*|software|apps?|invoic\w*|agency|tax|engineer\w*|finance|insurance|freelance\w*)\b/gi, head: "IBM Plex Sans", text: "IBM Plex Sans",
     vars: look("#f8f9fa", "#e2e8ee", "#131c29", "#16356b", "#f8f9fa", "#ffcf33", "#131c29", `--weight: 600; --caps: none; --radius: 3px; ${EDGE.ruler}`) },
@@ -55,14 +55,17 @@ export function pickTheme(html: string): string {
 
 export const themeCss = (name: string): string => {
   const t = THEMES[name];
-  return `/* look: ${name} */\n:root { ${t.vars} --head: "${t.head}", sans-serif; --text: "${t.text}", sans-serif; }`;
+  return `/* look: ${name} */\n:root { ${t.vars} --head: "${t.head}", ${t.like ? `${t.like}, ` : ""}sans-serif; --text: "${t.text}", sans-serif; }`;
 };
 
 /** Load the fonts the page ends up using, if it forgot to. */
 export function linkFonts(html: string): string {
   const last = (name: string) => [...html.matchAll(new RegExp(`--${name}:\\s*["']?([^"',;}]+)`, "g"))].at(-1)?.[1].trim();
   const need = [...new Set([last("head"), last("text")])].filter((f): f is string => f !== undefined && f in FONTS && !html.includes(`family=${f.replace(/ /g, "+")}`) && !new RegExp(`@font-face[^}]*${f}`).test(html));
-  if (!need.length || !/<\/head>/i.test(html)) return html;
+  if (!/<\/head>/i.test(html)) return html;
+  // Connect to the font servers early, so the right letters show sooner.
+  if (!/rel=["']preconnect/i.test(html) && (need.length || html.includes("fonts.googleapis.com"))) html = html.replace(/<head\b[^>]*>/i, (m) => `${m}\n<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>`);
+  if (!need.length) return html;
   const href = `https://fonts.googleapis.com/css2?${need.map((f) => `family=${f.replace(/ /g, "+")}${FONTS[f] ? `:wght@${FONTS[f]}` : ""}`).join("&amp;")}&amp;display=swap`;
   return html.replace(/<\/head>/i, () => `<link rel="stylesheet" href="${href}">\n</head>`);
 }

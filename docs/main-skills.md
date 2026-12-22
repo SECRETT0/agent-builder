@@ -26,6 +26,7 @@ node --import tsx scripts/workbench.ts ./sandbox --run check_page '{"path":"site
 - Pages open in your own Chrome, Edge or Chromium, in the background. A page can't reach the internet: every request is answered from the site's folder or blocked. With `--allow-network` (set for `site-check` and `campaign-check`), Google Fonts are fetched too.
 - `save_site` replaces the marker `/* site-kit: look */` in a page with a starting stylesheet and form script (`src/workbench/site-kit.ts`, looks in `site-themes.ts`), so a light model only picks one of nine looks and the parts. Without a look, it picks one from the words on the page, and it adds the Google Fonts link. The result is one ordinary file. The cost is that two businesses in the same trade look related unless you ask for something else.
 - A form that sends nothing is connected to the page's email address when `save_site` saves a page made with the kit, and is reported otherwise. The model also lists the facts in your request, and the report names those missing from the page; it only looks for the words, so read the page yourself.
+- The kit's script reads the page: it adds a Book button to each price that is also in the form's list, refuses past dates and days written as closed, shows the details back, and keeps Call and the main button in reach on phones. It opens the visitor's email app; nothing is sent by the page itself.
 - If the browser isn't found, set `WORKBENCH_BROWSER` to its full path in the connection's environment. Without a browser, websites are saved but not checked, and pictures can't be made.
 - Queries are read-only and run on a copy in memory, so your file is never changed. They have no time limit; a careless join of two large tables can run for a long time.
 
@@ -37,7 +38,7 @@ Each skill was compared with **the same model without it**, on the same briefs. 
 
 | Skill | Result against the same model without a skill |
 |---|---|
-| `build-website` | Won 2 of 2, both clearly. That version read four extra files first. The present one-file version was then run on 2 briefs with a smaller model and left no serious faults, and scored the same as it in a blind comparison by one judge (5.8 out of 10 each, 3 briefs, small model). With the starting stylesheet it scored 7.0, winning 2 of 3. The bakery brief, with almost no facts given, came second. |
+| `build-website` | Won 2 of 2, both clearly. That version read four extra files first. The present one-file version was then run on 2 briefs with a smaller model and left no serious faults, and scored the same as it in a blind comparison by one judge (5.8 out of 10 each, 3 briefs, small model). With the starting stylesheet it scored 7.0, winning 2 of 3. The bakery brief, with almost no facts given, came second. Later, a bike shop page by a small Claude model scored 80.3 against 79.9 for a page by Claude Code with Sonnet 5.6, from one blind judge: a tie. |
 | `write-content` | Won 2 of 2, one clearly. Since shortened to one file, not compared again. |
 | `plan-campaign` | Lost 5 of 5 in two rounds, then rewritten: won 3 of 3, all slightly. Since folded into one file, not compared again. |
 | `analyze-data` | Lost 4 of 5 in two rounds. Rewritten; the new version hasn't been compared yet. |
