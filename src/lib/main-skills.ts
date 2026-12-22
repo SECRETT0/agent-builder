@@ -46,6 +46,24 @@ export const MAIN_SKILLS: MainSkill[] = [
     maxSteps: 20,
   },
   {
+    id: "deep-research", name: "Deep research",
+    description: "Researches a question across many sources and writes a cited report that ends in a recommendation.",
+    tryIt: "Should we replace our 14 year old gas boiler or get a heat pump? 1930s semi in Leeds. Report with sources, please.",
+    skills: ["deep-research"],
+    connectors: ["exa", "files"],
+    instructions: "",
+    maxSteps: 100, // reports took 74 to 84 tool calls in testing
+  },
+  {
+    id: "data-analysis", name: "Data analysis",
+    description: "Cleans and analyses spreadsheets and data files, then writes a short report, charts and an Excel file whose numbers can be rechecked.",
+    tryIt: "orders.csv is our order export. How are we doing, and which channel should we focus on? A report and an Excel file, please.",
+    skills: ["analyze-data"],
+    connectors: ["data-check", "files"],
+    instructions: "",
+    maxSteps: 40,
+  },
+  {
     id: "writing", name: "Writing",
     description: "Writes and rewrites articles, blog posts, newsletters and web copy in your voice, then edits them.",
     tryIt: "Turn my notes in notes.txt into a 700-word blog post.",
@@ -66,7 +84,7 @@ export const MAIN_SKILLS: MainSkill[] = [
 ];
 
 /** Skill folders that will become main skills but aren't offered yet; not listed as microskills. */
-export const UPCOMING_MAIN_SKILL_FOLDERS = ["deep-research", "analyze-data"];
+export const UPCOMING_MAIN_SKILL_FOLDERS: string[] = [];
 
 export const findMainSkill = (id: string) => MAIN_SKILLS.find((m) => m.id === id.trim().toLowerCase());
 

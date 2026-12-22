@@ -373,3 +373,17 @@ describe("a site that isn't finished", () => {
     expect(s.out.join("")).toMatch(/Check this: .*still lists pages to write: about\.html, book\.html/);
   });
 });
+
+describe("the step limit", () => {
+  it("pauses_with_a_note_and_can_carry_on", async () => {
+    const s = setup([]);
+    const history: ModelMessage[] = [];
+    const model = scriptedModel([{ toolCall: { name: "read", input: {} } }, { toolCall: { name: "read", input: {} } }, { text: "Report done." }]);
+    const r = await chatTurn({ ...s.deps, model, agent: { ...s.deps.agent, maxSteps: 2 } }, history, "go", s.io);
+    expect(r.errorKind).toBe("steps");
+    expect(r.resumable).toBe(true);
+    expect(s.out.join("")).toMatch(/Paused after 2 steps/);
+    const r2 = await chatTurn({ ...s.deps, model, agent: { ...s.deps.agent, maxSteps: 2 }, resume: true }, history, "", s.io);
+    expect(r2.text).toBe("Report done.");
+  });
+});

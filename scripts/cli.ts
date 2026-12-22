@@ -489,7 +489,7 @@ async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boole
       usage.input += r.usage.input; usage.output += r.usage.output;
     }
     resumable = Boolean(r.resumable) || busy(r) || r.errorKind === "stopped";
-    if (resumable) say(style.dim(r.errorKind === "stopped" ? "Press Enter to carry on from where it stopped, or type something else." : "Press Enter to try again from where it stopped."));
+    if (resumable && r.errorKind !== "steps") say(style.dim(r.errorKind === "stopped" ? "Press Enter to carry on from where it stopped, or type something else." : "Press Enter to try again from where it stopped."));
   };
 
   for (;;) {

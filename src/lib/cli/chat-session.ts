@@ -84,7 +84,7 @@ export const style = {
  * Turn the errors beginners hit most into what to do next: a used-up free quota or rate
  * limit, a model the key can't use, a refused key. Anything else is shown as the provider said it.
  */
-export type ModelErrorKind = "busy" | "limit" | "key" | "model" | "stopped" | "empty" | "other";
+export type ModelErrorKind = "busy" | "limit" | "key" | "model" | "stopped" | "empty" | "steps" | "other";
 
 export function modelErrorKind(e: unknown): ModelErrorKind {
   const err = e as { message?: string; statusCode?: number; lastError?: unknown };
@@ -432,6 +432,13 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
       const resumable = (done.length > 0 || history.length > roundStart) && (errorKind === "busy" || errorKind === "limit" || errorKind === "stopped" || errorKind === "other");
       if (resumable) history.push(...done);
       return { text, error, errorKind, usage, resumable };
+    }
+    if (requests.length === 0 && finishReason === "tool-calls") {
+      // The loop stopped at the agent's step limit while the model still wanted tools.
+      const max = (d.agent as { maxSteps?: number }).maxSteps;
+      newline();
+      io.write(style.yellow(`Paused after ${max ?? "the"} steps, this agent's limit for one message. Press Enter to carry on, or raise it with: agent-builder edit <agent> --max-steps 100\n`));
+      return { text, error: null, errorKind: "steps", usage, resumable: true };
     }
     if (requests.length === 0) {
       const w = falseSaveWarning(text, turnOutcomes, d)

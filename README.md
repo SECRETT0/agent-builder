@@ -71,8 +71,8 @@ agent-builder chat "My agent"     # chat with a particular one
 | `research` | Searches the web (Exa, no account needed), reads pages and writes a sourced brief |
 | `writing` | Writes and rewrites articles, blog posts, newsletters and web copy in your voice, then edits them |
 | `marketing-campaigns` | Plans a campaign and writes everything it needs, in the order it goes out |
-
-Deep research and data analysis with spreadsheets are being built. **Microskills** are the small single-task skills (proofread, meeting-notes, todo-list, …); add any of them, or another main skill, with `agent-builder edit "My agent" --add-skill <name>`. `agent-builder skills` lists both. Without questions: `agent-builder new research,writing --name Helper`. To choose the model, microskills and connections yourself: `agent-builder new --custom`.
+| `deep-research` | Researches a question across many sources and writes a cited report ending in a recommendation (long: up to 100 steps) |
+| `data-analysis` | Analyses CSV, Excel or JSON files and writes a report, charts and an Excel file whose numbers can be rechecked | **Microskills** are the small single-task skills (proofread, meeting-notes, todo-list, …); add any of them, or another main skill, with `agent-builder edit "My agent" --add-skill <name>`. `agent-builder skills` lists both. Without questions: `agent-builder new research,writing --name Helper`. To choose the model, microskills and connections yourself: `agent-builder new --custom`.
 
 In a chat, anything that changes files or data stops and asks `Allow Write file: notes.txt [files__write_file] {...}? [y/N]`. Tools are shown in plain words; `/details` (or `chat --details`) shows their inputs and results. Type `/save-test` to keep the conversation as a test, `/new` to start over, `/exit` to quit. Ctrl+C stops an answer.
 
