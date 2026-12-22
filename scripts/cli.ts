@@ -253,7 +253,6 @@ async function defaultModel() {
   return null;
 }
 
-const COMING_SOON = "More main skills are on the way: deep research, data analysis with spreadsheets, and marketing campaigns.";
 
 /** Main skills that can be picked now, and the names of ones still waiting for their files. */
 function mainSkillsNow() {
@@ -284,7 +283,6 @@ async function newAgent(o: { name?: string; skills?: string; custom?: boolean; c
     say(`\n${style.bold("Which skills should it have?")} ${style.dim("(numbers like 1,2, or blank for none)")}`);
     ready.forEach((m, i) => say(`  ${style.dim(`${i + 1}.`)} ${m.name} ${style.dim(`- ${m.description}`)}`));
     if (waiting.length) say(style.dim(`  Coming soon: ${waiting.map((m) => m.name).join(", ")}`));
-    say(style.dim(`  ${COMING_SOON}`));
     for (;;) {
       const a = (await io.ask("Skills: ")).trim();
       if (!a) break;
@@ -845,12 +843,11 @@ try {
       const { skills, invalid } = listSkills(defaultSkillsDir());
       const { ready, waiting } = mainSkillsNow();
       say(style.bold("Main skills"));
-      for (const m of ready) say(`  ${m.id.padEnd(18)} ${m.name} ${style.dim(`- ${m.description}`)}`);
-      for (const m of waiting) say(style.dim(`  ${m.id.padEnd(18)} ${m.name} - coming soon`));
-      say(style.dim(`  ${COMING_SOON}`));
+      for (const m of ready) say(`  ${m.id.padEnd(20)} ${m.name} ${style.dim(`- ${m.description}`)}`);
+      for (const m of waiting) say(style.dim(`  ${m.id.padEnd(20)} ${m.name} - coming soon`));
       const inMain = new Set(MAIN_SKILLS.flatMap((m) => m.skills));
       say(`\n${style.bold("Microskills")} ${style.dim("(small single tasks)")}`);
-      for (const sk of skills.filter((x) => !UPCOMING_MAIN_SKILL_FOLDERS.includes(x.name) && !MAIN_SKILLS.some((m) => m.skills.length === 1 && m.skills[0] === x.name))) say(`  ${sk.name.padEnd(18)} ${style.dim(sk.description.length > 100 ? `${sk.description.slice(0, 99)}…` : sk.description)}${inMain.has(sk.name) ? style.dim(" (part of a main skill)") : ""}`);
+      for (const sk of skills.filter((x) => !UPCOMING_MAIN_SKILL_FOLDERS.includes(x.name) && !MAIN_SKILLS.some((m) => m.skills.length === 1 && m.skills[0] === x.name))) say(`  ${sk.name.padEnd(20)} ${style.dim(sk.description.length > 100 ? `${sk.description.slice(0, 99)}…` : sk.description)}${inMain.has(sk.name) ? style.dim(" (part of a main skill)") : ""}`);
       for (const sk of invalid) say(style.yellow(`  ${sk.folder}: ${sk.error}`));
       say(style.dim(`\nAdd one to an agent: ${BIN} edit <agent> --add-skill <name>`));
       break;
