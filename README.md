@@ -10,13 +10,36 @@ There is no website or app. You clone this repository, and everything (creating 
 
 ## Start
 
-You need [Node.js](https://nodejs.org) 24 or newer (22 works, with an npm warning about the bundled file server), and [Git](https://git-scm.com/downloads). Then, in any terminal:
+### 1. Install Node.js and Git (once)
+
+Agent Builder runs on [Node.js](https://nodejs.org) 24 or newer (22 works, with an npm warning about the bundled file server) and is downloaded with [Git](https://git-scm.com/downloads).
+
+**Windows:** open **Command Prompt** (press the Windows key, type `cmd`, press Enter) and run:
+
+```
+winget install OpenJS.NodeJS.LTS
+winget install Git.Git
+```
+
+No winget? Download the LTS installer from https://nodejs.org and Git from https://git-scm.com/download/win, and keep the default options.
+
+**Mac:** install Node.js LTS from https://nodejs.org. Git comes with the Xcode command line tools: run `xcode-select --install` in Terminal.
+
+**Linux:** install Node.js from https://nodejs.org/en/download (or your distribution's `nodejs` package, if it's 22 or newer) and `git` from your package manager.
+
+**Then close the terminal and open a new one**, so it finds the new programs. Check with `node --version` (it should say v24 or higher) and `git --version`.
+
+On Windows, use **Command Prompt** rather than PowerShell: PowerShell's default security setting can block `npx` with an error about running scripts. If you prefer PowerShell, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
+
+### 2. Run it
+
+In the new terminal:
 
 ```bash
 npx github:SECRETT0/agent-builder
 ```
 
-The first time, it asks which AI model you want, opens the page where you get a key, checks the key and saves it, then offers a ready-made agent and starts a chat. That's the whole setup. Each later `npx github:SECRETT0/agent-builder <command>` runs the latest version.
+The first time, it asks which AI model you want, opens the page where you get a key, checks the key and saves it, then offers a ready-made agent and starts a chat. That's the whole setup. Later, run any command the same way, e.g. `npx github:SECRETT0/agent-builder chat researcher`.
 
 To type just `agent-builder`, install it once: `npm install -g github:SECRETT0/agent-builder`. The rest of this page writes commands that way.
 
