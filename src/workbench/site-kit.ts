@@ -1,4 +1,5 @@
 import { KIT_SCRIPT } from "./site-kit-script";
+import { expandScenes } from "./site-scenes";
 import { linkFonts, pickTheme, themeCss, THEMES } from "./site-themes";
 
 /**
@@ -26,18 +27,18 @@ ul, ol { padding: 0; list-style: none; }
 h1, h2, h3, .brand { font-family: var(--head); font-weight: var(--weight); } .btn { font-family: var(--text); font-weight: 700; } * + h3 { margin-top: 1.5rem; } .tiles h3:first-child, li h3:first-child { margin-top: 0; }
 h1, h2, h3, .prices b { font-variant-numeric: lining-nums; } h1, h2, h3 { line-height: 1.06; letter-spacing: var(--tracking); text-transform: var(--caps); text-wrap: balance; overflow-wrap: break-word; }
 h1 { font-size: var(--t-xxl); line-height: 1; } h2 { font-size: var(--t-xl); } h3 { font-size: var(--t-l); }
-p { max-width: 62ch; text-wrap: pretty; } p + p:not([class]) { margin-top: 0.8rem; } img, svg { display: block; max-width: 100%; height: auto; } a { color: inherit; text-underline-offset: 0.2em; }
+[hidden] { display: none !important; } p { max-width: 62ch; text-wrap: pretty; } p + p:not([class]) { margin-top: 0.8rem; } img, svg { display: block; max-width: 100%; height: auto; } a { color: inherit; text-underline-offset: 0.2em; }
 :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
 .wrap { width: min(100% - 2 * var(--side), 74rem); margin-inline: auto; }
 /* The next rules are deliberately stronger than a plain ".wrap { … }", which would otherwise undo the page's margins and spacing. */
 div.wrap { max-width: 74rem; padding-inline: 0; }
 section.wrap, header.wrap, footer.wrap, main > div.wrap { width: 100%; max-width: none; margin: 0; padding-inline: max(var(--side), (100% - 74rem) / 2); }
 main > section.wrap, main > div.wrap { padding-block: var(--gap); }
-div.wrap.narrow { max-width: 46rem; } section.narrow { max-width: none; padding-inline: max(var(--side), (100% - 46rem) / 2); }
+div.wrap.narrow > *, section.narrow > .wrap > *, section.narrow > :not(.wrap) { max-width: 46rem; } section.narrow:not(:has(> .wrap)) { padding-inline: max(var(--side), (100% - 74rem) / 2); }
 main > section > .wrap > * + section { padding-block: var(--gap) 0; }
 .skip { position: absolute; left: -999rem; } .skip:focus { left: 1rem; top: 1rem; z-index: 9; padding: 0.75rem 1rem; background: var(--deep); color: var(--on-deep); }
 section { padding-block: var(--gap); }
-section h2 + *, .lead { margin-top: 1.1rem; } .lead { font-size: var(--t-l); line-height: 1.45; } .small { font-size: 1rem; color: var(--muted); }
+section h1 + *, section h2 + *, .lead { margin-top: 1.1rem; } .lead { font-size: var(--t-l); line-height: 1.45; } .small { font-size: 1rem; color: var(--muted); }
 /* With no background chosen anywhere, give every other section a tint. */
 main:not(:has(> section:is(.tint, .deep, .main):not(.hero))) > section:nth-of-type(odd):not(.hero) { --bg: var(--tint); background: var(--bg); }
 .stack > * + * { margin-top: 1.25rem; }
@@ -60,7 +61,7 @@ main:not(:has(> section:is(.tint, .deep, .main):not(.hero))) > section:nth-of-ty
 @media (min-width: 60rem) { .hero .wrap, .hero.wrap { grid-template-columns: 1.25fr 0.75fr; align-items: center; } .hero.wide .wrap, .hero .wrap:has(> :only-child), .hero.wrap:has(> :only-child), .hero .wrap:has(> h1), .hero.wrap:has(> h1) { grid-template-columns: 1fr; } .hero.flip .wrap { grid-template-columns: 0.85fr 1.15fr; } .hero.flip .wrap > :first-child { order: 2; } .split { grid-template-columns: 0.8fr 1.2fr; align-items: start; } }
 .hero.wide h1 { font-size: clamp(2.75rem, 1rem + 8vw, 7.5rem); line-height: 1.04; } .hero.wide .lead { max-width: 50ch; } .hero.wide h1 { max-width: 14ch; } .hero .wrap:has(> h1), .hero.wrap:has(> h1) { gap: 0; justify-items: start; } .hero .wrap > h1 { max-width: 16ch; }
 @media (min-width: 60rem) { .hero.wide .wrap > :first-child:not(:only-child) { display: grid; grid-template-columns: 1.4fr 0.6fr; gap: 0 3rem; align-items: end; } .hero.wide .wrap > :first-child:not(:only-child) h1 { grid-column: 1 / -1; } }
-.narrow { max-width: 46rem; } .narrow h2 { font-size: clamp(2.1rem, 1.5rem + 2.4vw, 3.6rem); }
+body[data-page]:not([data-page="index"]) .hero.wide h1 { font-size: clamp(2.6rem, 1.5rem + 4.4vw, 5rem); max-width: 18ch; } .narrow h2 { font-size: clamp(2.1rem, 1.5rem + 2.4vw, 3.6rem); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1.5rem 2.5rem; }
 .facts > * { min-width: 0; padding-top: 0.9rem; border-top: var(--rule) solid currentColor; } .facts b { display: block; font: var(--weight) var(--t-xl)/1.05 var(--head); }
 .sheet { position: relative; padding: clamp(1.25rem, 3.5vw, 2.5rem); border: var(--rule) solid var(--ink); border-radius: var(--radius); } .sheet > h2, .sheet > h3 { margin-bottom: 0.75rem; }
@@ -78,6 +79,36 @@ main:not(:has(> section:is(.tint, .deep, .main):not(.hero))) > section:nth-of-ty
 @media (min-width: 60rem) { .hero:not(.wide) .wrap:has(.has-pick) { grid-template-columns: 1.08fr 0.92fr; } }
 .prices .pick { grid-column: 3; grid-row: 1 / span 2; align-self: center; padding: 0.6rem 1rem; border: 2px solid currentColor; border-radius: var(--radius); font-weight: 700; line-height: 1.2; text-decoration: none; } .prices .pick:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 @media (max-width: 30rem) { .prices .has-pick { column-gap: 0.9rem; } .prices .pick { padding-inline: 0.8rem; } }
+.scene { position: relative; overflow: hidden; aspect-ratio: 16 / 10; min-width: 0; background: var(--main); border-radius: var(--radius); } .scene > svg { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; }
+.scene.band { width: 100%; aspect-ratio: auto; height: clamp(13rem, 32vw, 27rem); border-radius: 0; }
+.hero.over { isolation: isolate; color: var(--ink); background: var(--bg); --muted: color-mix(in srgb, var(--ink) 80%, var(--bg)); min-height: min(46rem, 88vh); display: grid; align-items: center; --ink: var(--on-deep); --bg: var(--deep); } .hero.over:has(> .scene[data-sky="pale"]) { --ink: var(--deep); --bg: var(--paper); }
+.hero.over > .scene { position: absolute; inset: 0; z-index: -1; aspect-ratio: auto; height: auto; border-radius: 0; } .hero.over > .scene::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--bg) 88%, transparent), color-mix(in srgb, var(--bg) 62%, transparent) 42%, transparent 68%); -webkit-mask: linear-gradient(#000 66%, #0000 96%); mask: linear-gradient(#000 66%, #0000 96%); }
+.hero.over .wrap { grid-template-columns: 1fr; } .hero.over .wrap > * { max-width: 36rem; }
+.hero.over::after { display: none; } .hero.over:not(.wrap) { padding-bottom: var(--gap); }
+@media (max-width: 47.99rem) { .hero.over:not(.wrap) { align-items: start; padding-top: 2.5rem; padding-bottom: 19rem; min-height: 0; } .hero.over > .scene > svg { inset: auto auto 0 -95%; width: 225%; height: 82%; } .hero.over > .scene::after { background: linear-gradient(var(--bg) 25%, color-mix(in srgb, var(--bg) 78%, transparent) 62%, transparent 76%); -webkit-mask: none; mask: none; } }
+.scene + * { margin-top: 1.75rem; } :is(.rows, .split, .hero.over, .tiles) .scene + *, .hero .wrap > .scene + * { margin-top: 0; } main > .scene + * { margin-top: 0; }
+.hero .wrap:has(> .scene.band) { grid-template-columns: 1fr; gap: 2rem; }
+body[data-page]:not([data-page="index"]) .hero { --edge: none; --edge-h: 0rem; }
+p + :is(h2, h3, ul, ol, dl, table, form, .sheet, .facts, .steps, .prices, .tiles, .rows) { margin-top: 1.75rem; } p + h2 { margin-top: 2.5rem; }
+.rows { display: grid; gap: clamp(3rem, 7vw, 6rem); } .rows > * { display: grid; gap: 1.25rem clamp(1.5rem, 5vw, 4.5rem); min-width: 0; } .rows > * > * { min-width: 0; }
+@media (min-width: 50rem) { .rows > * { grid-template-columns: 1.25fr 1fr; align-items: center; } .rows > :nth-child(even) > :first-child { order: 2; } .rows > :nth-child(even) { grid-template-columns: 1fr 1.25fr; } }
+.rows + * { margin-top: 2.5rem; } .prices strong { text-align: right; } .prices strong small { display: block; margin-top: 0.3rem; font: 400 1.0625rem/1 var(--text); letter-spacing: 0; }
+.rows h2 + *, .rows h3 + * { margin-top: 0.8rem; } .rows .btn { margin-top: 1.25rem; }
+.spec { margin-top: 1.1rem; } .spec div { display: grid; grid-template-columns: minmax(6rem, 0.6fr) 1fr; gap: 0 1rem; padding-block: 0.5rem; border-bottom: 1px solid var(--line); } .spec dt { color: var(--muted); } .spec dd { font-weight: 600; }
+.letter { max-width: 40rem; font-size: var(--t-l); line-height: 1.55; } .letter p + p { margin-top: 1.1em; } .letter p:first-of-type::first-letter { float: left; font: var(--weight) 3.6em/0.8 var(--head); padding: 0.06em 0.12em 0 0; color: color-mix(in srgb, var(--accent) 45%, var(--ink)); }
+@media (min-width: 60rem) { .stick { position: sticky; top: 1.5rem; } }
+form[data-filter] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 16rem)); align-items: end; margin-bottom: clamp(2rem, 4vw, 3rem); } form[data-filter] .found { grid-column: 1 / -1; font-weight: 600; }
+label.tick { display: flex; align-items: center; gap: 0.75rem; min-height: 3rem; font-weight: 400; } input[type="checkbox"], input[type="radio"] { width: 1.5rem; min-height: 1.5rem; height: 1.5rem; flex: none; padding: 0; accent-color: var(--main); } label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { display: flex; align-items: center; gap: 0.75rem; min-height: 3rem; font-weight: 400; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; } fieldset, form .full { grid-column: 1 / -1; } legend { padding: 0; font-weight: 600; }
+.sum { grid-column: 1 / -1; padding: 1.1rem 1.25rem; border: var(--rule) solid currentColor; border-radius: var(--radius); } .sum div { display: flex; justify-content: space-between; gap: 1.5rem; padding-block: 0.3rem; } .sum .total { margin-top: 0.3rem; border-top: 1px solid var(--line); font: var(--weight) var(--t-l)/1.6 var(--head); } .sum .wrong { font-weight: 700; }
+.top nav a[aria-current="page"] { text-decoration: underline; text-decoration-thickness: 0.18em; text-underline-offset: 0.45em; text-decoration-color: var(--accent); }
+.menu { display: none; font: 700 1rem/1 var(--text); padding: 0.85rem 1rem; border: 2px solid currentColor; border-radius: var(--radius); background: none; color: inherit; cursor: pointer; }
+@media (max-width: 47.99rem) { .has-menu .menu { display: block; } .has-menu nav { display: none; } .has-menu.open nav { display: grid; } .has-menu nav a { padding-block: 0.8rem; border-top: 1px solid var(--line); font-size: var(--t-l); } .has-menu .btn { display: none; } }
+@media (prefers-reduced-motion: no-preference) { .btn, .pick, .top nav a { transition: background-color 0.15s, transform 0.15s; } .btn:hover { transform: translateY(-2px); } @supports (animation-timeline: view()) { main > section:not(.hero) > .wrap > *, .rows > * { animation: kit-rise linear both; animation-timeline: view(); animation-range: entry 0% entry 55%; } } }
+@keyframes kit-rise { from { transform: translateY(2.5rem); } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+.tiles .scene { margin-bottom: 1.25rem; aspect-ratio: 5 / 4; } .tiles .scene + * { margin-top: 0; } .tiles > article { display: flex; flex-direction: column; } .tiles > article > .btn { margin-top: auto; align-self: start; } .tiles > article > .spec { margin-bottom: 1.5rem; }
+:is(section.main, section.deep, .foot) { background-image: var(--grain, none); }
 .steps { counter-reset: s; display: grid; gap: 1.5rem; } .steps li { counter-increment: s; position: relative; padding-left: 4rem; min-height: 3rem; } .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; font: var(--weight) var(--t-xl)/1 var(--head); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 2rem; } .tiles > * { min-width: 0; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } th, td { padding: 0.65rem 0; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: top; } td:last-child { text-align: right; } .today > * { font-weight: 700; border-bottom: var(--rule) solid var(--ink); }
@@ -99,6 +130,10 @@ a[href^="tel:"]:not(.btn), a[href^="sms:"]:not(.btn), a[href^="mailto:"]:not(.bt
 const JS = KIT_SCRIPT;
 const JS_START = JS.slice(0, 40);
 
+/** Does this text contain the kit's stylesheet? */
+export const isKit = (source: string): boolean => source.includes(CSS.slice(0, 40));
+export const KIT_JS = JS;
+
 /** The page's code without the kit's own script, to see what the page itself does. */
 export const withoutKit = (source: string): string => source.split(JS).join("");
 /** Does the page itself send its forms somewhere, or open an email with their contents? */
@@ -108,11 +143,12 @@ export const sendsForms = (source: string): boolean => /<form\b[^>]*\baction\s*=
  * Light models use the kit's styles but write their own form script, often one that sends
  * nothing and says it did. Unless the page really sends its forms, let the kit handle them.
  */
-function connectForms(html: string): string {
-  if (!/<form\b/i.test(html) || !html.includes(CSS.slice(0, 40)) || sendsForms(html)) return html;
+/** `shared`: the kit's stylesheet and script are in the site's own files, not in this page. */
+export function connectForms(html: string, shared = false): string {
+  if (!/<form\b/i.test(html) || !(shared || isKit(html)) || sendsForms(html)) return html;
   const email = html.match(/mailto:([^"'?\s<>]+@[^"'?\s<>]+)/i)?.[1] ?? html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, "").match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/)?.[0] ?? "";
-  const done = html.replace(/<form\b(?![^>]*\b(?:data-email|action|role)\s*=)/gi, `<form data-email="${email}"`).replace(/(<form\b[^>]*\bdata-email\s*=\s*)(?:""|'')/gi, `$1"${email}"`);
-  if (done.includes(JS_START)) return done;
+  const done = html.replace(/<form\b(?![^>]*\b(?:data-email|data-filter|action|role)\s*=)/gi, `<form data-email="${email}"`).replace(/(<form\b[^>]*\bdata-email\s*=\s*)(?:""|'')/gi, `$1"${email}"`);
+  if (shared || done.includes(JS_START)) return done;
   return /<\/body>/i.test(done) ? done.replace(/<\/body>/i, () => `<script>${JS}</script>\n</body>`) : `${done}\n<script>${JS}</script>`;
 }
 
@@ -125,12 +161,13 @@ export const hasMarker = (source: string): boolean => MARK.test(source);
  * the forms and load the fonts. "site-kit: bakery" names a look; without one, and without the
  * page's own colours and fonts, the look is picked from what the page says.
  */
-export function expandKit(content: string): string {
+export function expandKit(raw: string): string {
+  const content = /data-scene/.test(raw) ? expandScenes(raw) : raw;
   const styles = content.replace(new RegExp(`(<script\\b[^>]*>\\s*)${MARK.source}`, "gi"), (_, open: string) => open + JS);
   const done = styles.replace(new RegExp(MARK.source, "g"), (_, named?: string) => {
     const own = /--paper\s*:/.test(content) && /--head\s*:/.test(content);
     const look = named && named in THEMES ? named : own ? null : pickTheme(content);
     return look ? CSS.replace("/* end of site-kit */", () => `${themeCss(look)}\n/* end of site-kit */`) : CSS;
   });
-  return done.includes(CSS.slice(0, 40)) ? linkFonts(connectForms(done)) : connectForms(done);
+  return isKit(done) ? linkFonts(connectForms(done)) : connectForms(done);
 }

@@ -12,6 +12,72 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
   var phoneText = phone && (phone.textContent.match(/\+?[\d(][\d ()-]{6,}\d/) || [phone.getAttribute("href").replace(/^\w+:/, "")])[0];
   var texts = phone && /^sms:/.test(phone.getAttribute("href"));
 
+  // A menu button on phones when there are too many links for one row.
+  var top = document.querySelector("header.top"), nav = top && top.querySelector("nav");
+  if (nav && nav.querySelectorAll("a").length > 3 && !top.querySelector("button")) {
+    var menu = make("button", "menu", "Menu"); menu.type = "button"; if (!nav.id) nav.id = "site-menu";
+    var open = function (on) { top.classList.toggle("open", on); menu.setAttribute("aria-expanded", String(on)); menu.textContent = on ? "Close" : "Menu"; };
+    menu.setAttribute("aria-controls", nav.id); nav.parentNode.insertBefore(menu, nav); top.classList.add("has-menu"); open(false);
+    menu.addEventListener("click", function () { open(!top.classList.contains("open")); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && top.classList.contains("open")) { open(false); menu.focus(); } });
+    nav.addEventListener("click", function (e) { if (e.target.closest("a")) open(false); });
+  }
+
+  // "£145 a night": the price large, the unit small.
+  all(".prices strong").forEach(function (e) { var m = !e.children.length && e.textContent.trim().match(/^([\u00a3$\u20ac]\s?[\d,.]+)\s*((?:a|per|each|\/).{1,24})$/); if (m) { e.textContent = m[1] + " "; e.append(make("small", "", m[2])); } });
+
+  // Filters: <form data-filter="#list"> compares each field with data-<field name> on the items.
+  all("form[data-filter]").forEach(function (form) {
+    var box = document.querySelector(form.dataset.filter); if (!box) return;
+    var fields = all("input[name], select[name]", form), items = all("*", box).filter(function (e) { return fields.some(function (f) { return e.hasAttribute("data-" + f.name); }); });
+    var found = make("p", "found"); found.setAttribute("role", "status"); form.append(found);
+    var apply = function () {
+      var n = 0;
+      items.forEach(function (item) {
+        var ok = fields.every(function (f) {
+          if ((f.type === "checkbox" || f.type === "radio") && !f.checked) return true;
+          var want = f.type === "checkbox" ? "yes" : f.value.trim().toLowerCase(), has = (item.getAttribute("data-" + f.name) || "").toLowerCase();
+          if (!want || want === "any" || want === "all" || (want === "no" && f.tagName === "SELECT")) return true;
+          if (f.type === "checkbox" && has === "" && item.hasAttribute("data-" + f.name)) return true;
+          if (/^\d/.test(want) && /^\d+(\.\d+)?$/.test(has)) return parseFloat(has) >= parseFloat(want);
+          return has.split(/[\s,]+/).indexOf(want) >= 0 || has === want;
+        });
+        item.hidden = !ok; if (ok) n++;
+      });
+      found.textContent = n ? "Showing " + n + " of " + items.length : "Nothing fits all of that. Try changing one of your choices.";
+    };
+    form.addEventListener("submit", function (e) { e.preventDefault(); }); form.addEventListener("input", apply); form.addEventListener("change", apply); form.addEventListener("reset", function () { setTimeout(apply); }); apply();
+  });
+
+  // Whole months they are closed: "Closed throughout January", "closed from November to February".
+  var months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"], shutMonths = {};
+  var month = "(?:" + months.join("|") + ")", monthList = month + "(?:\\s*(?:,|&|and|to|until|-|\u2013|\u2014)+\\s*" + month + ")*";
+  function markMonths(text) {
+    var m, last = null, range = false, re = new RegExp("(" + month + ")|(\\bto\\b|\\buntil\\b|-|\u2013|\u2014)", "gi");
+    while ((m = re.exec(text))) {
+      if (m[2]) { range = true; continue; }
+      var k = months.findIndex(function (n) { return n.toLowerCase() === m[1].toLowerCase(); });
+      if (range && last !== null) for (var i = last; i !== k; i = (i + 1) % 12) shutMonths[i] = true;
+      shutMonths[k] = true; last = k; range = false;
+    }
+  }
+  all("[data-closed]").forEach(function (e) { markMonths(e.dataset.closed); });
+  document.body.innerText.split("\n").forEach(function (line) {
+    var m = line.match(new RegExp("\\bclosed\\s+(?:(?:throughout|through|during|in|for|all|every|the|whole|month|of|each|from)\\s+){0,4}(" + monthList + ")\\b(?!\\s*\\d)", "i")) || line.match(new RegExp("(?:^|[.,]\\s*)(" + monthList + ")\\s*[:\u2013-]\\s*closed\\b", "i"));
+    if (m) markMonths(m[1]);
+  });
+  // "October to March" rather than six names.
+  var shutText = months.map(function (_, i) {
+    if (!shutMonths[i] || shutMonths[(i + 11) % 12]) return "";
+    var n = 1; while (n < 12 && shutMonths[(i + n) % 12]) n++;
+    var end = months[(i + n - 1) % 12]; return n > 2 ? months[i] + " to " + end : n === 2 ? months[i] + " and " + end : months[i];
+  }).filter(Boolean).join(", ");
+  if (Object.keys(shutMonths).length > 11) { shutMonths = {}; shutText = ""; }
+  function noon(v) { return new Date(v + "T12:00"); }
+  function iso(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  function plus(v, n) { var d = noon(v); d.setDate(d.getDate() + n); return iso(d); }
+  function money(t) { var m = /([\u00a3$\u20ac])\s?(\d[\d,]*(?:\.\d\d)?)/.exec(t || ""); return m && { sign: m[1], n: parseFloat(m[2].replace(/,/g, "")) }; }
+
   // Opening hours: mark today, and find the days they are closed.
   all("[data-day]").forEach(function (row) { if (row.dataset.day.split(" ").indexOf(String(new Date().getDay())) >= 0) row.classList.add("today"); });
   var names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], closed = {};
@@ -42,21 +108,86 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
     return copy.textContent.trim().replace(/\s+/g, " ").replace(/[:*]+$/, "");
   }
 
-  all("form[data-email]").forEach(function (form, n) {
+  // Staying overnight: two dates, a place to sleep with a price a night, and extras.
+  function stayOf(form) {
+    var dates = all('input[type="date"]', form), pick = function (re) { return dates.filter(function (f) { return re.test(f.name + " " + f.id + " " + labelOf(f)); })[0]; };
+    if (dates.length < 2) return null;
+    var from = pick(/arriv|check.?in|start|from|first/i) || dates[0], to = pick(/leav|depart|check.?out|until|end|last/i) || dates[1];
+    return from === to ? null : { from: from, to: to };
+  }
+  var numbers = ["zero", "one", "two", "three", "four", "five", "six", "seven"];
+  function minNights(form) {
+    var said = document.body.innerText.match(/(?:minimum|at least)(?: stay)?(?: is| of|:)?\s+(\w+)[ -]nights?|\b(\w+)[ -]nights?(?: stay)? minimum/i), word = said && (said[1] || said[2]).toLowerCase();
+    return parseInt(form.dataset.minNights, 10) || (word && (parseInt(word, 10) || numbers.indexOf(word))) || 1;
+  }
+  function planStay(form, stay) {
+    var least = Math.max(1, minNights(form)), today = iso(new Date());
+    var place = all("select", form).filter(function (s) { return all("option", s).some(function (o) { return o.dataset.price || money(o.textContent); }); })[0];
+    var people = all("input, select", form).filter(function (f) { return f.type !== "checkbox" && f.type !== "radio" && f !== place && /guest|people|adult|child|party|how many|sleeping/i.test(f.name + " " + labelOf(f)); });
+    var sum = make("div", "sum"), last = form.querySelector('.btn, button[type="submit"], button:not([type])'); sum.setAttribute("role", "status");
+    if (last && last.parentNode === form) form.insertBefore(sum, last); else form.append(sum);
+    var name = function (o) { return o.dataset.name || o.textContent.split(/[,:(\u2013\u2014]|\s-\s/)[0].trim(); };
+    stay.from.min = today; stay.to.min = plus(today, least);
+    var rules = "Minimum " + least + " night" + (least > 1 ? "s" : "") + (shutText ? ". Closed in " + shutText : "") + ".";
+    form.planTotal = "";
+    function update() {
+      var a = stay.from.value, b = stay.to.value, o = place && place.value ? place.selectedOptions[0] : null, wrong = null, field = null;
+      var fail = function (f, text) { if (!wrong) { wrong = text; field = f; } };
+      [stay.from, stay.to].concat(people, place ? [place] : [], all('input[type="checkbox"]', form)).forEach(function (f) { f.setCustomValidity(""); });
+      if (a) stay.to.min = plus(a < today ? today : a, least);
+      var nights = a && b ? Math.round((noon(b) - noon(a)) / 864e5) : 0;
+      if (a && a < today) fail(stay.from, "That arrival date has passed. Please choose a later one.");
+      if (a && shutMonths[noon(a).getMonth()]) fail(stay.from, "We're closed in " + months[noon(a).getMonth()] + ". Please choose other dates.");
+      if (a && b && nights < 1) fail(stay.to, "Please choose a day to leave that is after you arrive.");
+      if (a && b && nights > 0) {
+        for (var i = 0; i <= nights && i < 400; i++) { var m = noon(plus(a, i)).getMonth(); if (shutMonths[m]) { fail(stay.to, "Your stay runs into " + months[m] + ", when we're closed. Please leave before then."); break; } }
+        if (nights < least) fail(stay.to, "The shortest stay is " + least + " nights. Please choose a later day to leave.");
+        if (nights > 60) fail(stay.to, "That is " + nights + " nights. Please get in touch about long stays.");
+      }
+      var guests = people.reduce(function (s, f) { return s + (parseInt(f.value, 10) || 0); }, 0);
+      var said = o && (o.dataset.sleeps || (o.textContent.match(/(?:sleeps|up to|for|max\w*)\s+(\d+)/i) || [])[1]), room = parseInt(said, 10);
+      if (o && room && guests > room) fail(people[0], name(o) + " sleeps " + room + ". Please choose fewer guests" + (all("option", place).some(function (x) { return parseInt(x.dataset.sleeps || (x.textContent.match(/(?:sleeps|up to|for)\s+(\d+)/i) || [])[1], 10) >= guests; }) ? " or somewhere bigger." : "."));
+      var each = o && (o.dataset.price ? { sign: (money(document.body.innerText) || { sign: "" }).sign, n: parseFloat(o.dataset.price) } : money(o.textContent)), lines = [], total = 0;
+      var cash = function (n) { return each.sign + (n % 1 ? n.toFixed(2) : String(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ","); };
+      if (each && nights > 0) { total = each.n * nights; lines.push([name(o) + ", " + nights + " night" + (nights > 1 ? "s" : "") + " at " + cash(each.n), total]); }
+      all('input[type="checkbox"]', form).forEach(function (f) {
+        if (!f.checked) return;
+        var text = labelOf(f), only = f.dataset.only || (/\bonly\b/i.test(text) && place ? all("option", place).filter(function (x) { return x.value && text.toLowerCase().indexOf(name(x).toLowerCase()) >= 0; }).map(name).join(", ") : "");
+        if (only && o && only.toLowerCase().indexOf(name(o).toLowerCase()) < 0) fail(f, text.split(/[,:(]/)[0].trim() + ": only in " + only + ". Please untick it or change your choice.");
+        var p = f.dataset.price ? { n: parseFloat(f.dataset.price) } : money(text); if (!p || !each) return;
+        var per = f.dataset.per || (/(?:per|a|each) night/i.test(text) ? "night" : /(?:per|a|each) (?:person|guest)|\bpp\b|\beach\b/i.test(text) ? "person" : "stay");
+        if (per === "person" && !guests) return lines.push([text.split(/[,:(]/)[0].trim() + ": add the number of guests", null]);
+        var cost = p.n * (per === "night" ? Math.max(nights, 1) : /person|guest/.test(per) ? guests : 1);
+        total += cost; lines.push([text.split(/[,:(]/)[0].trim() + (/person|guest/.test(per) ? ", " + guests + " at " + cash(p.n) : ""), cost]);
+      });
+      sum.textContent = ""; form.planTotal = "";
+      if (wrong) { (field || stay.from).setCustomValidity(wrong); sum.append(make("p", "wrong", wrong)); return; }
+      if (!each || nights < 1) { sum.append(make("p", "", "Choose " + (place && !o ? "where to stay and " : "") + "your dates to see the price. " + rules)); return; }
+      lines.forEach(function (l) { var row = make("div"); row.append(make("span", "", l[0]), make("span", "", l[1] === null ? "" : cash(l[1]))); sum.append(row); });
+      var row = make("div", "total"); row.append(make("span", "", "Total"), make("span", "", cash(total))); sum.append(row);
+      form.planTotal = cash(total) + " for " + nights + " night" + (nights > 1 ? "s" : "");
+    }
+    form.addEventListener("input", update); form.addEventListener("change", update); update();
+  }
+
+  all("form[data-email]:not([data-filter])").forEach(function (form, n) {
     var address = (mail ? decodeURIComponent(mail.getAttribute("href").slice(7).split("?")[0]) : "").trim();
     var to = /@/.test(form.dataset.email) ? form.dataset.email : /@/.test(address) ? address : "";
     if (!form.id) form.id = "form-" + (n + 1);
 
+    var stay = stayOf(form);
     // No bookings in the past or on a closed day.
     all('input[type="date"]', form).forEach(function (f) {
-      if (/birth|born|dob|last|since/i.test(labelOf(f) + f.name)) return;
+      if (/birth|born|dob|last (?!night|day)|since/i.test(labelOf(f) + f.name)) return;
       var now = new Date(), two = function (x) { return (x < 10 ? "0" : "") + x; };
       if (!f.min) f.min = now.getFullYear() + "-" + two(now.getMonth() + 1) + "-" + two(now.getDate());
-      if (!closedDays.length) return;
-      var hint = make("span", "hint", "Closed " + closedText), check = function () {
-        var d = f.value ? new Date(f.value + "T12:00").getDay() : -1, shut = closedDays.indexOf(d) >= 0;
-        f.setCustomValidity(shut ? "We're closed on " + names[d] + "s. Please choose another day." : "");
-        hint.textContent = shut ? "We're closed on " + names[d] + "s. Please choose another day." : "Closed " + closedText;
+      if (stay || !(closedDays.length || shutText)) return;
+      var usual = "Closed " + (closedText && shutText ? closedText + ", and in " + shutText : closedText || "in " + shutText);
+      var hint = make("span", "hint", usual), check = function () {
+        var date = f.value ? noon(f.value) : null, d = date ? date.getDay() : -1, off = date && shutMonths[date.getMonth()], shut = !!off || closedDays.indexOf(d) >= 0;
+        var why = off ? "We're closed in " + months[date.getMonth()] + ". Please choose another month." : "We're closed on " + names[d] + "s. Please choose another day.";
+        f.setCustomValidity(shut ? why : "");
+        hint.textContent = shut ? why : usual;
         hint.classList.toggle("wrong", shut);
       };
       hint.id = form.id + "-closed"; f.setAttribute("aria-describedby", hint.id); hint.setAttribute("role", "status");
@@ -67,6 +198,13 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
     all('input[type="tel"]', form).forEach(function (f) {
       var check = function () { f.setCustomValidity(f.value && f.value.replace(/\D/g, "").length < 7 ? "Please give a full phone number, so we can reach you." : ""); };
       f.addEventListener("input", check); check();
+    });
+
+    if (stay) planStay(form, stay);
+
+    // "book.html?cabin=The Lantern" arrives with that one chosen.
+    new URLSearchParams(location.search).forEach(function (v) {
+      all("select option", form).forEach(function (o) { var a = plain(o.textContent), b = plain(v); if (o.value && b && ((" " + a + " ").indexOf(" " + b + " ") >= 0 || plain(o.value) === b)) { o.closest("select").value = o.value; o.closest("select").dispatchEvent(new Event("change", { bubbles: true })); } });
     });
 
     // A button beside each price that chooses that service in the form.
@@ -105,10 +243,11 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
       var lines = [], details = make("dl");
       all("input, select, textarea", form).forEach(function (f) {
         if (((f.type === "radio" || f.type === "checkbox") && !f.checked) || f.type === "hidden" || f.type === "submit" || !f.value.trim()) return;
-        var value = f.type === "date" ? new Date(f.value + "T12:00").toLocaleDateString(/-/.test(document.documentElement.lang) ? document.documentElement.lang : undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : f.tagName === "SELECT" ? f.selectedOptions[0].textContent.trim() : f.value.trim();
+        var value = f.type === "date" ? new Date(f.value + "T12:00").toLocaleDateString(/-/.test(document.documentElement.lang) ? document.documentElement.lang : undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : f.tagName === "SELECT" ? f.selectedOptions[0].textContent.trim() : f.type === "checkbox" && f.value === "on" ? "Yes" : f.value.trim();
         lines.push(labelOf(f) + ": " + value);
         var row = make("div"); row.append(make("dt", "", labelOf(f)), make("dd", "", value)); details.append(row);
       });
+      if (form.planTotal) { lines.push("Total shown: " + form.planTotal); var cost = make("div"); cost.append(make("dt", "", "Total"), make("dd", "", form.planTotal)); details.append(cost); }
       var help = make("p"); done.textContent = "";
       if (to) {
         done.append(make("p", "ready-title", "Now press send in your email app"));
@@ -123,8 +262,9 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
   });
 
   // On a phone, keep the ways to get in touch in reach once the first screen has gone.
-  var action = document.querySelector('main a.btn[href^="#"]'), form = document.querySelector("form");
+  var action = document.querySelector('main a.btn[href^="#"]'), form = document.querySelector("form:not([data-filter])");
   if (action && (action.getAttribute("href").length < 2 || !document.querySelector(action.getAttribute("href")))) action = null;
+  if (!action && !form) action = document.querySelector('header .btn[href$=".html"], header .btn[href*=".html?"]');
   if ((phone || action) && document.querySelector(".hero")) {
     var bar = make("div", "reach");
     if (phone) { var call = make("a", "btn" + (action ? " quiet" : ""), texts ? "Text us" : "Call"); call.href = phone.getAttribute("href"); call.setAttribute("aria-label", (texts ? "Text " : "Call ") + phoneText); bar.append(call); }

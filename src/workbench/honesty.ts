@@ -23,7 +23,7 @@ export function checkHonesty(source: string, visible: string, today = new Date()
   const broken: string[] = [];
   const own = withoutKit(source).replace(/<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/gi, "");
   // Contact and booking forms, not a search box or a filter. The kit handles those marked data-email.
-  const forms = [...own.matchAll(/<form\b([^>]*)>([\s\S]*?)(?:<\/form>|$)/gi)].filter((m) => !(own !== source && /data-email\s*=/i.test(m[1])) && !/role\s*=\s*["']?search/i.test(m[1]));
+  const forms = [...own.matchAll(/<form\b([^>]*)>([\s\S]*?)(?:<\/form>|$)/gi)].filter((m) => !(own !== source && /data-email\s*=/i.test(m[1])) && !/role\s*=\s*["']?search|data-filter/i.test(m[1]));
   if (forms.length && !sendsForms(source)) {
     const fake = uniq([...own.matchAll(SENT)].map((m) => m[0])).filter((t) => !/\b(?:not|isn(?:'|’)t|hasn(?:'|’)t|nothing|yet)\b/i.test(t));
     const admits = /\b(?:not|isn(?:'|’|\\')t|hasn(?:'|’|\\')t|nothing)\b[^.<\n]{0,30}\b(?:connected|sent|working|live|set up)\b/i.test(own);
@@ -43,16 +43,36 @@ const SMALL = new Set("the and for with from that this their your our are was we
 
 /** Facts from the request that aren't on the page: `gone` clearly, `partly` with some words missing. */
 export function missingFacts(facts: string[], visible: string): { gone: string[]; partly: string[] } {
-  const parts = (t: string) => t.toLowerCase().replace(/[’']/g, "").split(/[^\p{L}\p{N}£$€]+/u).filter(Boolean);
+  const NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+  const parts = (t: string) => t.toLowerCase().replace(/[’']/g, "").replace(/\b[a-z]+\b/g, (w) => (NUMBERS.indexOf(w) > 1 ? String(NUMBERS.indexOf(w)) : w)).split(/[^\p{L}\p{N}£$€]+/u).filter(Boolean);
   const page = parts(visible), text = page.join(" ");
   const has = (w: string) => (/\d/.test(w) ? page.includes(w) || text.includes(w.replace(/^[£$€]/, "")) : page.some((p) => p.startsWith(w.slice(0, Math.max(4, w.length - 3))) || (w.length <= 4 && p === w)));
   const gone: string[] = [], partly: string[] = [];
   for (const f of facts) {
+    if (/\b(?:colou?rs?|fonts?|logo|pages?|menu|filter|form|accessible|javascript|html)\b/i.test(f)) continue; // about the site, not for its text
     const words = parts(f).filter((w) => /\d/.test(w) || (w.length > 2 && !SMALL.has(w)));
     const absent = words.filter((w) => !has(w));
-    const plain = words.filter((w) => !/\d/.test(w)), lost = absent.filter((w) => !/\d/.test(w));
-    if (absent.length > lost.length || (lost.length && (plain.length <= 2 || lost.length > plain.length * 0.4))) gone.push(f);
-    else if (lost.length) partly.push(`${f} (not found: ${lost.join(", ")})`);
+    const soft = (w: string) => !/\d/.test(w) || !f.includes(w.replace(/\D/g, "")); // words, and numbers written as words
+    const plain = words.filter(soft), lost = absent.filter(soft);
+    if (absent.length > lost.length || (lost.length && (words.length > plain.length ? lost.length === plain.length : plain.length <= 2 || lost.length > plain.length * 0.4))) gone.push(f);
+    else if (lost.length) partly.push(`${f} (not found: ${lost.map((w) => (/^\d+$/.test(w) ? NUMBERS[Number(w)] : w)).join(", ")})`);
   }
   return { gone, partly };
+}
+
+/**
+ * Concrete things a page says that the list of facts doesn't cover: relatives, quotations,
+ * measurements, and what is provided. Invented detail is what light models add most, and the
+ * owner is the one who has to answer for it. Only meant as a list to compare, so it is short.
+ */
+const DETAILS: RegExp[] = [
+  /\b(?:grand(?:father|mother|dad|ma|pa|parents?)|great[- ]grand\w+|uncles?|aunts?|godfather|ancestors?)\b/gi,
+  /[“"][^“”"\n]{25,160}[”"]/g,
+  /\b(?:\d+(?:\.\d+)?|two|three|four|five|six|seven|eight|ten|twelve|twenty|thirty)[ -](?:metres?|meters?|feet|foot|ft|miles?|km|acres?|minutes?|mins|hours?|generations?|decades?|years?)\b/gi,
+  /\b(?:king|queen|double)[- ]?size(?:d)?\b|\b(?:champagne|prosecco|cider|hampers?|breakfast|binoculars|telescopes?|saunas?|log burners?|wood[- ]burn(?:er|ing stoves?)|copper|roll[- ]top|underfloor|skylights?|kitchenettes?|wi-?fi|parking|towels|robes|linen|toiletries|marshmallows|blankets?|hot chocolate|locally sourced|organic|vegan|gluten[- ]free|eco[- ]friendly|sustainabl[ey]|solar)\b/gi,
+  /\b(?:includes?|including|comes? with|complete with|equipped with|stocked with|we provide|provided)\b[^.!?\n]{4,60}/gi,
+];
+export function inventedDetails(visible: string, facts: string[]): string[] {
+  const known = facts.join("\n"), missing = (t: string) => { const m = missingFacts([t], known); return m.gone.length + m.partly.length > 0; };
+  return uniq(DETAILS.flatMap((re) => [...visible.matchAll(re)].map((m) => m[0]))).filter(missing).slice(0, 12);
 }

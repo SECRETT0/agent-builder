@@ -4,8 +4,8 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
-import { hasMarker } from "./site-kit";
-import { checkHonesty, missingFacts } from "./honesty";
+import { hasMarker, withoutKit } from "./site-kit";
+import { checkHonesty, inventedDetails, missingFacts } from "./honesty";
 import type { Root } from "./root";
 
 /**
@@ -13,7 +13,7 @@ import type { Root } from "./root";
  * The browser itself never touches the network: every request is answered here, from the
  * site's folder or, if allowed, from Google Fonts. Everything else is blocked and reported.
  */
-export interface PageOptions { allowNetwork: boolean; facts?: string[] }
+export interface PageOptions { allowNetwork: boolean; facts?: string[]; /** Facts the user gave, so that a page isn't asked to account for them. */ known?: string[]; /** Pages of this site that come later. */ unwritten?: string[] }
 
 const ORIGIN = "http://site.invalid";
 const FONT_HOSTS = new Set(["fonts.googleapis.com", "fonts.gstatic.com"]);
@@ -64,12 +64,16 @@ async function open(browser: Browser, root: Root, file: string, o: PageOptions, 
   });
   // tsx/esbuild wraps named functions in a __name() helper that doesn't exist inside the page.
   await context.addInitScript("globalThis.__name = (f) => f");
+  // In a form with a field called "children", form.children is that field.
+  await context.addInitScript('globalThis.kids = (e) => Object.getOwnPropertyDescriptor(Element.prototype, "children").get.call(e)');
   const page = await context.newPage();
   page.on("pageerror", (e) => traffic.errors.add(e.message.split("\n")[0]));
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) traffic.errors.add(m.text().split("\n")[0].slice(0, 200)); });
   page.on("dialog", (d) => void d.dismiss().catch(() => {}));
   await page.goto(`${ORIGIN}/${encodeURIComponent(path.basename(file))}`, { waitUntil: "load", timeout: 20_000 });
   await settle(page);
+  // The kit lets parts slide up as they scroll into view; measure and photograph them at rest.
+  await page.addStyleTag({ content: "main > section > .wrap > *, .rows > * { animation-name: none !important; }" });
   return { context, page, traffic };
 }
 
@@ -94,6 +98,9 @@ async function settle(page: Page) {
     await wait(150);
   });
 }
+
+/** Defined inside the page by open(). */
+declare function kids(e: Element): HTMLCollection;
 
 const VIEWS = { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
 
@@ -121,18 +128,22 @@ export async function checkPage(root: Root, given: string, o: PageOptions): Prom
     r.broken.push(...doc.broken); r.improve.push(...doc.improve); r.habits.push(...doc.habits); r.facts.push(...doc.facts);
     for (const l of doc.links) {
       const u = new URL(l, `${ORIGIN}/`);
-      if (u.origin === ORIGIN && u.pathname !== `/${encodeURIComponent(path.basename(file))}` && !resolveLocal(root, path.dirname(file), u.pathname)) r.broken.push(`Link to a page that doesn't exist: ${l}`);
+      if (u.origin === ORIGIN && u.pathname !== `/${encodeURIComponent(path.basename(file))}` && !o.unwritten?.includes(decodeURIComponent(u.pathname.slice(1))) && !resolveLocal(root, path.dirname(file), u.pathname)) r.broken.push(`Link to a page that doesn't exist: ${l}`);
     }
 
     // These work on a web server but not when the page is opened by double-clicking it.
     const source = siteText(root, file);
     const honest = checkHonesty(source, await d.page.evaluate(() => document.body.innerText));
-    r.broken.push(...honest.broken); r.claims.push(...honest.claims);
+    const known = o.known ?? o.facts ?? [], text = await d.page.evaluate(() => document.body.innerText);
+    const given = (c: string) => { const m = missingFacts([c], known.join("\n")); return !m.gone.length && !m.partly.length; };
+    r.broken.push(...honest.broken); r.claims.push(...honest.claims.filter((c) => !given(c)));
+    if (known.length) r.claims.push(...inventedDetails(text, known).filter((c) => !r.claims.includes(c)));
     if (hasMarker(source)) r.broken.push("The site-kit marker is still in the file, so the page has no styles. Only save_site puts them in: call it with one small edit to this file.");
     const shown = (await d.page.evaluate(() => document.body.innerText)).toLowerCase();
     const missing = missingFacts(o.facts ?? [], `${await d.page.title()}\n${await d.page.evaluate(() => document.body.innerText)}`);
     if (missing.partly.length) r.improve.push(`Facts that seem to be only partly on the page: ${missing.partly.join("; ")}. Fine if you said it in other words`);
     if (missing.gone.length) r.broken.push(`Facts from the user's request that aren't on the page: "${missing.gone.join('", "')}". Add each one where a visitor would look for it.`);
+    if (/scrollIntoView\(\s*\{[^}]*smooth|scrollTo\(\s*\{[^}]*smooth/.test(withoutKit(source)) && !/prefers-reduced-motion/.test(withoutKit(source).replace(/<style[\s\S]*?<\/style>/gi, ""))) r.improve.push("Your script scrolls smoothly even when the visitor asked for reduced motion. Delete that script: links already scroll smoothly in CSS, and only for those who want it");
     const hidden = [...new Set([...source.matchAll(/(?:mailto:|data-email=["'])([^"'?\s>]+@[^"'?\s>]+)/gi)].map((m) => m[1]))].filter((a) => !shown.includes(a.toLowerCase()));
     if (hidden.length) r.improve.push(`The email address ${hidden.join(", ")} is used but never written out. Show it as text too: many visitors have no email app set up.`);
     r.improve.push(...(await d.page.evaluate(inspectDesign)));
@@ -167,20 +178,24 @@ export async function checkPage(root: Root, given: string, o: PageOptions): Prom
         if (moving) r.improve.push(`${moving} animation${moving > 1 ? "s keep" : " keeps"} running when the visitor asked for reduced motion`);
       }
       // The kit's strip under the hero would stop axe from measuring any text in the hero.
-      if (/\/\* site-kit: colours/.test(source)) await page.addStyleTag({ content: ".hero::after { display: none !important; }" });
+      if (/\/\* site-kit: colours/.test(source)) await page.addStyleTag({ content: ".hero::after { display: none !important; } section, .foot { background-image: none !important; } .hero.over { background: var(--bg) !important; } .hero.over > .scene { display: none !important; }" });
       await page.evaluate(axe());
       const found = await page.evaluate(async () => {
-        const a = (window as unknown as { axe: { run(c: Document, o: object): Promise<{ violations: { id: string; help: string; impact: string; nodes: { target: unknown[]; any: { data?: { contrastRatio?: number; expectedContrastRatio?: string; fgColor?: string; bgColor?: string } }[] }[] }[]; incomplete: { id: string; nodes: unknown[] }[] }> } }).axe;
+        const a = (window as unknown as { axe: { run(c: Document, o: object): Promise<{ violations: { id: string; help: string; impact: string; nodes: { target: unknown[]; any: { data?: { messageKey?: string; contrastRatio?: number; expectedContrastRatio?: string; fgColor?: string; bgColor?: string } }[] }[] }[]; incomplete: { id: string; nodes: { target: unknown[]; any: { data?: { messageKey?: string } }[] }[] }[] }> } }).axe;
         const res = await a.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"], rules: { region: { enabled: false } } });
+        // axe calls text in exactly the background's colour "unsure"; nobody can read it.
+        const same = res.incomplete.filter((i) => i.id === "color-contrast").flatMap((i) => i.nodes).filter((x) => x.any?.[0]?.data?.messageKey === "equalRatio");
         return {
+          same: same.map((x) => x.target.join(" ")),
           v: res.violations.map((v) => ({ id: v.id, help: v.help, impact: v.impact, n: v.nodes.length, where: v.nodes.slice(0, 3).map((x) => { const c = x.any?.[0]?.data; return `${x.target.join(" ")}${v.id === "color-contrast" && c?.contrastRatio ? ` (${c.fgColor} on ${c.bgColor} is ${c.contrastRatio}:1, needs ${c.expectedContrastRatio})` : ""}`; }) })),
-          unsure: res.incomplete.filter((i) => i.id === "color-contrast").reduce((s, i) => s + i.nodes.length, 0),
+          unsure: res.incomplete.filter((i) => i.id === "color-contrast").reduce((s, i) => s + i.nodes.length, 0) - same.length,
         };
       });
       for (const v of found.v) {
         const line = `${v.help} (${v.n}×): ${v.where.join("; ")}`;
         seen.set(line, [...(seen.get(line) ?? []), label]);
       }
+      if (found.same.length) { const line = `Text that can't be seen, because it has the same colour as what is behind it: ${found.same.slice(0, 5).join(", ")}`; seen.set(line, [...(seen.get(line) ?? []), label]); }
       if (found.unsure && label === "desktop") r.facts.push(`${found.unsure} text elements sit on an image or gradient, so contrast couldn't be measured. Judge those from the screenshots.`);
       await context.close();
     }
@@ -218,10 +233,16 @@ function inspectDesign(): string[] {
     if (b.width >= 140 && b.height >= 90 && shapes > 0 && shapes < 7 && !svg.querySelector("text, image, pattern, use")) { out.push(`The drawing in the ${svg.closest("section")?.className || "page"} is only ${shapes} bare shapes and will look unfinished. Replace it with something that carries facts: the price list, the opening hours, or a labelled diagram`); break; }
   }
   for (const list of document.querySelectorAll("main ul, main ol")) {
-    const rows = [...list.children].map((li) => [...li.children].map((c) => c.getBoundingClientRect())).filter((c) => c.length >= 3 && Math.abs(c[0].top + c[0].height / 2 - (c[1].top + c[1].height / 2)) < 14);
+    const rows = [...kids(list)].map((li) => [...kids(li)].map((c) => c.getBoundingClientRect())).filter((c) => c.length >= 3 && Math.abs(c[0].top + c[0].height / 2 - (c[1].top + c[1].height / 2)) < 14);
     const spread = (xs: number[]) => Math.max(...xs) - Math.min(...xs);
     if (rows.length >= 3 && spread(rows.map((c) => c[1].left)) > 8 && spread(rows.map((c) => c[1].right)) > 8) { out.push("The middle column of the price list doesn't line up from row to row. Remove your own layout for it, so the kit's applies, or use a grid with fixed columns"); break; }
   }
+  // Bands of short text on the left with nothing beside it.
+  const hollow = [...document.querySelectorAll("main > section:not(.hero)")].filter((s) => {
+    const seen = [...s.querySelectorAll("h1, h2, h3, p, li, td, dd, input, select, svg, img, .btn")].filter((e) => !e.closest(".btn") || e.classList.contains("btn")).map((e) => { const r = document.createRange(); r.selectNodeContents(e); const b = /^(?:H\d|P)$/.test(e.tagName) ? r.getBoundingClientRect() : e.getBoundingClientRect(); return b.width ? b.right : 0; });
+    return seen.length > 0 && Math.max(...seen) < innerWidth * 0.62 && s.getBoundingClientRect().height < 700;
+  });
+  if (hollow.length > 1) out.push(`${hollow.length} sections are a little text on the left with nothing on the right: ${hollow.slice(0, 4).map((s) => `"${(s.querySelector("h2, h3")?.textContent ?? "").trim().slice(0, 30)}"`).join(", ")}. Join two of them side by side (split), give one a scene, or leave one out`);
   if (h1) {
     const lines = Math.round(h1.getBoundingClientRect().height / parseFloat(getComputedStyle(h1).lineHeight));
     if (lines > 4) out.push(`The headline runs to ${lines} lines on a desktop screen. Shorten it, or give it more width (hero wide)`);
@@ -230,7 +251,7 @@ function inspectDesign(): string[] {
   const edge = (e: Element, side: "top" | "bottom"): number => {
     const own = getComputedStyle(e), box = e.getBoundingClientRect();
     if (!e.children.length || parseFloat(own.borderTopWidth) > 0) return box[side];
-    const inside = [...e.children].filter((c) => { const r = c.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(c).position !== "absolute"; }).map((c) => edge(c, side));
+    const inside = [...kids(e)].filter((c) => { const r = c.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(c).position !== "absolute"; }).map((c) => edge(c, side));
     return inside.length ? (side === "top" ? Math.min(...inside) : Math.max(...inside)) : box[side];
   };
   const blocks = [...document.querySelectorAll("main > *, body > section, body > footer")].filter((b) => b.getBoundingClientRect().height > 40);
@@ -243,6 +264,8 @@ function inspectDesign(): string[] {
   if (plainNumber) out.push(`${plainNumber} can't be tapped to call. Make it a link: <a href="tel:${plainNumber.replace(/[^\d+]/g, "")}">`);
   const brand = document.querySelector("header a, header .brand")?.textContent?.trim() ?? "", name = document.title.split(/\s[|–—-]\s|,|:/)[0].trim();
   if (brand && name.length > brand.length && name.toLowerCase().startsWith(brand.toLowerCase()) && !document.body.innerText.toLowerCase().includes(name.toLowerCase())) out.push(`The full name "${name}" is only in the tab title; the page itself says "${brand}". Write the full name in the header`);
+  const toggle = [...document.querySelectorAll("header button")].find((b) => !b.hasAttribute("aria-expanded") && /menu|nav|toggle|☰/i.test(`${b.textContent} ${b.className} ${b.id} ${b.getAttribute("aria-label")}`));
+  if (toggle) out.push("Your menu button has no aria-expanded, so screen readers can't tell if it is open. Delete the button and its script: the kit adds a Menu button on phones that also closes with Escape");
   const bare = [...document.querySelectorAll("main h2")].map((h) => (h.textContent ?? "").trim()).filter((t) => /^(?:our |the )?(?:(?:services?|prices?|pricing|rates|lessons?|menu|about|contact|book(?:ings?)?|visit|find|hours|opening hours|location|details|information|get in touch|faqs?|products?|workshop)(?: us| me| now| a \w+)?(?: ?(?:&|and|,) ?)?)+$/i.test(t));
   if (bare.length > 2) out.push(`These headings are only labels: "${bare.slice(0, 5).join('", "')}". Rewrite two of them to say something about this business, with its own facts, such as "Same day for £25, three days for the works"`);
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -285,7 +308,7 @@ export function formatPageReport(given: string, r: PageReport): string {
     `Checked ${given} at 320, 390, 500, 768 and 1280 pixels wide.`,
     block("MUST FIX", r.broken),
     block("CLAIMS: compare with the user's own message. Delete each one they didn't give you", [
-      ...(r.claims.length ? [`Found: "${r.claims.slice(0, 12).join('", "')}"`] : []),
+      ...(r.claims.length ? [`Found: "${r.claims.slice(0, 16).join('", "')}"`] : []),
       "Reread the page's text too: what each service includes, promises, badges, history. If the user didn't say it, it goes",
     ]),
     block("SHOULD FIX", r.improve),
@@ -456,7 +479,7 @@ function inspectDocument() {
   if (eyebrow.length >= 3) habits.push(`${eyebrow.length} small spaced-out capital labels: ${list(eyebrow.map(own), 4)}. Most say nothing the heading doesn't`);
   const numbered = textual.filter((e) => /^0\d\W*$/.test(own(e)));
   if (numbered.length >= 3) habits.push("Sections or cards numbered 01, 02, 03 without being a real sequence?");
-  const cards = shown.filter((p) => { const k = [...p.children].filter((c) => c.getClientRects().length); if (k.length < 3 || k.length > 6) return false; const r = k.map((c) => c.getBoundingClientRect()); return k.every((c) => c.tagName === k[0].tagName && c.querySelector("h2,h3,h4") && c.querySelector("p")) && r.filter((x) => Math.abs(x.top - r[0].top) < 4 && Math.abs(x.width - r[0].width) < 3).length >= 3; });
+  const cards = shown.filter((p) => { const k = [...kids(p)].filter((c) => c.getClientRects().length); if (k.length < 3 || k.length > 6) return false; const r = k.map((c) => c.getBoundingClientRect()); return k.every((c) => c.tagName === k[0].tagName && c.querySelector("h2,h3,h4") && c.querySelector("p")) && r.filter((x) => Math.abs(x.top - r[0].top) < 4 && Math.abs(x.width - r[0].width) < 3).length >= 3; });
   if (cards.length) habits.push(`${cards.length} row${cards.length > 1 ? "s" : ""} of identical cards (heading plus sentence, same width). Are those points really equal, and is a card the best shape for them?`);
   const secs = [...document.querySelectorAll("main > section, body > section, main > div")].filter((e) => e.getClientRects().length);
   const mid = secs.filter((s) => { const h = s.querySelector("h1,h2"); return h && cs(h).textAlign === "center"; });

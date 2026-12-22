@@ -61,14 +61,14 @@ export function createWorkbenchServer(o: WorkbenchOptions): McpServer {
   });
 
   server.registerTool("save_site", {
-    description: "Save a website's files, then check the page in a real browser and return the faults plus desktop and phone screenshots, all in one call. Give whole files in `files`, or small changes in `edits`, both at the top level next to `page`. Prefer this to separate write, check and view calls.",
+    description: "Save a website's files, then check the page in a real browser and return the faults plus desktop and phone screenshots, all in one call. For several pages, save layout.html first, then one or two pages per call. Give whole files in `files`, or small changes in `edits`, both at the top level next to `page`. Prefer this to separate write, check and view calls.",
     // Models are told no other arguments exist. Accept them anyway, so siteInput() can say what's wrong.
     inputSchema: z.looseObject({
-      page: file("The .html file to check, such as site/index.html"),
-      files: z.array(z.object({ path: file("Where to save it, such as site/styles.css"), content: z.string().max(400_000) })).max(30).optional().describe("Complete files to write, replacing any with the same path"),
-      edits: z.array(z.object({ path: file("A file already saved"), find: z.string().min(1).max(20_000).describe("Exact text that appears once"), replace: z.string().max(100_000) })).max(60).optional(),
+      page: file("The .html file to check, such as site/index.html").optional(),
+      files: z.array(z.object({ path: z.string().max(500).optional().describe("Required. Where to save it, such as site/index.html"), content: z.string().max(400_000) })).max(30).optional().describe("Complete files to write, replacing any with the same path"),
+      edits: z.array(z.looseObject({ path: file("A file already saved"), find: z.string().max(20_000).optional().describe("Exact text that appears once"), replace: z.string().max(100_000).optional() })).max(60).optional().describe('Small changes: {"path": "site/index.html", "find": "old text", "replace": "new text"}'),
       facts: z.array(z.string().max(200)).max(60).optional().describe("Every fact in the user's request, a few words each, such as \"closed Sunday\", \"opened in 2019\", \"Full Service £140\". The report names those missing from the page"),
-    }).meta({ additionalProperties: false }), annotations: writes,
+    }).meta({ additionalProperties: false, required: ["page"] }), annotations: writes,
   }, async (input) => {
     const r = await saveSite(root, { ...o, ...siteInput(input) });
     return { content: [{ type: "text" as const, text: `${r.text}${r.shots.length ? `\nImages: ${r.shots.map((s, i) => `${i + 1}) ${s.label}`).join(", ")}.` : ""}` }, ...r.shots.map((s) => ({ type: "image" as const, data: s.jpeg.toString("base64"), mimeType: "image/jpeg" }))] };
