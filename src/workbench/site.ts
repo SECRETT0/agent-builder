@@ -3,6 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { checkPage, formatPageReport, viewPage, type PageOptions, type Shot } from "./page";
 import type { Root } from "./root";
+import { expandKit } from "./site-kit";
 
 export interface SiteFile { path: string; content: string }
 export interface SiteEdit { path: string; find: string; replace: string }
@@ -42,7 +43,8 @@ export function saveSiteFiles(root: Root, files: SiteFile[], edits: SiteEdit[]):
     if (count !== 1) throw new Error(`Nothing was saved. In ${e.path}, the text to find ${count ? `appears ${count} times; include more of the surrounding text` : "isn't there; it must match exactly"}: ${JSON.stringify(e.find.slice(0, 80))}`);
     pending.set(target, now.replace(e.find, () => e.replace));
   }
-  for (const [target, content] of pending) {
+  for (const [target, raw] of pending) {
+    const content = /\.(html|css)$/i.test(target) ? expandKit(raw) : raw;
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, content);
   }

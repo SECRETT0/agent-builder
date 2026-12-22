@@ -127,15 +127,24 @@ export async function checkPage(root: Root, given: string, o: PageOptions): Prom
     const source = siteText(root, file);
     const honest = checkHonesty(source, await d.page.evaluate(() => document.body.innerText));
     r.broken.push(...honest.broken); r.claims.push(...honest.claims);
+    if (/\/\*\s*site-kit\s*\*\//.test(source)) r.broken.push("The site-kit marker is still in the file, so the page has no styles. Only save_site puts them in: call it with one small edit to this file.");
+    const shown = (await d.page.evaluate(() => document.body.innerText)).toLowerCase();
+    const hidden = [...new Set([...source.matchAll(/(?:mailto:|data-email=["'])([^"'?\s>]+@[^"'?\s>]+)/gi)].map((m) => m[1]))].filter((a) => !shown.includes(a.toLowerCase()));
+    if (hidden.length) r.improve.push(`The email address ${hidden.join(", ")} is used but never written out. Show it as text too: many visitors have no email app set up.`);
+    r.improve.push(...(await d.page.evaluate(inspectDesign)));
     const rooted = [...source.matchAll(/\b(?:href|src|poster|action)\s*=\s*["']?(\/(?!\/)[^"'\s>]*)|url\(\s*["']?(\/(?!\/)[^"')\s]*)/gi)].map((m) => m[1] ?? m[2]);
     if (rooted.length) r.broken.push(`Addresses starting with "/" break when the page is opened as a file: ${[...new Set(rooted)].slice(0, 6).join(", ")}. Make them relative, such as "about.html" or "images/a.svg"; for the top of this page use "#".`);
 
     const widths: number[] = [];
-    for (const width of [1280, 768, 390, 320]) {
+    for (const width of [1280, 768, 500, 390, 320]) {
       await d.page.setViewportSize({ width, height: 800 });
       await d.page.waitForTimeout(120);
       const bad = await d.page.evaluate(findOverflow);
       if (bad) { widths.push(width); if (widths.length === 1 || width === 320) r.broken.push(`At ${width}px wide the page scrolls sideways by ${bad.by}px. Caused by: ${bad.who.join(", ") || "unknown"}`); }
+      if (width === 500 || width === 390) {
+        const cramped = await d.page.evaluate(findCramped);
+        if (cramped.length) r.improve.push(`At ${width}px wide the header is cramped: ${cramped.join(", ")}. Let it wrap on purpose, or drop something.`);
+      }
     }
     await d.context.close();
 
@@ -178,6 +187,49 @@ export async function checkPage(root: Root, given: string, o: PageOptions): Prom
   }
 }
 
+/** Signs of a page nobody designed, which light models tend to produce and not mention. */
+function inspectDesign(): string[] {
+  const out: string[] = [];
+  const h1 = document.querySelector("h1");
+  if (h1) {
+    const style = getComputedStyle(h1), size = parseFloat(style.fontSize), first = style.fontFamily.split(",")[0].replace(/["']/g, "").trim();
+    if (size < 40) out.push(`The headline is only ${Math.round(size)}px on a desktop screen. Make it 48px or more, so the page has a clear start`);
+    if (/^(arial|helvetica|helvetica neue|system-ui|-apple-system|blinkmacsystemfont|segoe ui|sans-serif|serif|times new roman|times|roboto|arial narrow)$/i.test(first)) out.push(`Headings use a default font (${first}). Choose a heading font that suits the subject`);
+  }
+  const clear = (c: string) => c === "transparent" || /, 0\)$/.test(c);
+  const page = getComputedStyle(document.body).backgroundColor;
+  const footer = document.querySelector("body > footer, main + footer, footer");
+  if (footer) {
+    const box = footer.getBoundingClientRect(), bg = getComputedStyle(footer).backgroundColor;
+    if (!clear(bg) && bg !== page && (box.left > 2 || box.right < document.documentElement.clientWidth - 2)) out.push("The footer has its own background but stops short of the edges of the page. Let the colour run the full width and put the text in an inner wrapper");
+  }
+  const wide = [...document.querySelectorAll("form input, form select")].filter((f) => f.getBoundingClientRect().width > 800);
+  if (wide.length) out.push(`${wide.length} form fields are over 800px wide. Put short fields side by side, or the form next to something`);
+  const colours = new Set([...document.querySelectorAll("body, header, section, footer, main > *, main > * > *")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > innerWidth * 0.9 && b.height > 150; }).map((e) => getComputedStyle(e).backgroundColor).filter((c) => !clear(c)));
+  if (colours.size < 2 && document.body.scrollHeight > 1200 && !document.querySelector("main img, main svg, main canvas")) out.push("The whole page is one flat background with no picture or drawn element. Give one section a strong colour, or build the signature element");
+  return out;
+}
+
+/** Short links and buttons in the header that wrap onto two lines or touch each other. */
+function findCramped(): string[] {
+  const header = document.querySelector("body > header, header");
+  if (!header) return [];
+  const items = [...header.querySelectorAll<HTMLElement>("a, button")].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && (e.textContent ?? "").trim() !== "" && b.top < 200; });
+  const name = (e: HTMLElement) => `"${(e.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 30)}"`;
+  const out: string[] = [];
+  for (const e of items) {
+    const range = document.createRange(); range.selectNodeContents(e);
+    const lines = new Set([...range.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.bottom / 8)));
+    if ((e.textContent ?? "").trim().length <= 24 && e.children.length === 0 && lines.size > 1) out.push(`${name(e)} breaks onto two lines`);
+  }
+  for (let i = 1; i < items.length; i++) {
+    const a = items[i - 1].getBoundingClientRect(), b = items[i].getBoundingClientRect();
+    const sameRow = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 8;
+    if (sameRow && b.left - a.right < 6 && b.left >= a.left) out.push(`${name(items[i - 1])} touches ${name(items[i])}`);
+  }
+  return out.slice(0, 4);
+}
+
 /** The page's HTML followed by its own stylesheets and scripts. */
 function siteText(root: Root, file: string): string {
   const html = fs.readFileSync(file, "utf8");
@@ -188,7 +240,7 @@ function siteText(root: Root, file: string): string {
 export function formatPageReport(given: string, r: PageReport): string {
   const block = (title: string, items: string[]) => (items.length ? `\n${title}\n${items.map((i) => `- ${i}`).join("\n")}\n` : "");
   return [
-    `Checked ${given} at 320, 390, 768 and 1280 pixels wide.`,
+    `Checked ${given} at 320, 390, 500, 768 and 1280 pixels wide.`,
     block("MUST FIX", r.broken),
     block("CLAIMS: compare with the user's own message. Delete each one they didn't give you", [
       ...(r.claims.length ? [`Found: "${r.claims.slice(0, 12).join('", "')}"`] : []),
@@ -265,7 +317,7 @@ function inspectPhone() {
   if (small.length) improve.push(`${small.length} running-text block${small.length > 1 ? "s are" : " is"} under 16px on a phone (smallest ${Math.min(...small.map((e) => parseFloat(getComputedStyle(e).fontSize)))}px)`);
   const h1 = document.querySelector("h1");
   if (h1) { const r = h1.getBoundingClientRect(); if (r.height > innerHeight * 0.55) improve.push(`The main heading fills ${Math.round((r.height / innerHeight) * 100)}% of a phone screen. Make it smaller there`); }
-  const act = [...document.querySelectorAll("main a, main button, header a, header button, body a, body button")].find((e) => { const s = getComputedStyle(e); const r = e.getBoundingClientRect(); return r.width > 60 && r.height >= 32 && (s.backgroundColor !== "rgba(0, 0, 0, 0)" || parseFloat(s.borderTopWidth) > 0) && r.bottom <= innerHeight; });
+  const act = [...document.querySelectorAll("main a, main button, header a, header button, body a, body button")].find((e) => { const s = getComputedStyle(e); const r = e.getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.width > 60 && r.height >= 32 && (s.backgroundColor !== "rgba(0, 0, 0, 0)" || parseFloat(s.borderTopWidth) > 0) && r.bottom <= innerHeight; });
   facts.push(act ? `First button on a phone's first screen: "${(act.textContent ?? "").trim().slice(0, 40)}"` : "No button-like link on a phone's first screen");
   const fixed = [...document.querySelectorAll("body *")].filter((e) => { const p = getComputedStyle(e).position; return (p === "fixed" || p === "sticky") && e.getBoundingClientRect().height > innerHeight * 0.25 && e.getBoundingClientRect().width > innerWidth * 0.5 && getComputedStyle(e).visibility !== "hidden" && getComputedStyle(e).pointerEvents !== "none"; });
   if (fixed.length) improve.push("Something fixed or sticky covers over a quarter of a phone screen");
@@ -296,7 +348,9 @@ function inspectDocument() {
 
   // Links and buttons
   const links = [...document.querySelectorAll<HTMLAnchorElement>("a")];
-  const dead = links.filter((a) => { const h = a.getAttribute("href"); return h === null || h === "" || h === "#" || /^javascript:/i.test(h); });
+  // The name at the top of a one-page site may link to "#", which goes back to the top.
+  const home = document.querySelector("header a[href]:not([href^='#main'])");
+  const dead = links.filter((a) => a !== home || a.getAttribute("href") !== "#").filter((a) => { const h = a.getAttribute("href"); return h === null || h === "" || h === "#" || /^javascript:/i.test(h); });
   if (dead.length) broken.push(`Links that go nowhere: ${list(dead.map((a) => a.textContent || a.getAttribute("aria-label") || "(no text)"))}`);
   const lost = links.filter((a) => { const h = a.getAttribute("href") ?? ""; if (!/^#./.test(h)) return false; try { return !document.getElementById(decodeURIComponent(h.slice(1))) && h !== "#top"; } catch { return true; } });
   if (lost.length) broken.push(`Links to a section that isn't on the page: ${[...new Set(lost.map((a) => a.getAttribute("href")))].slice(0, 6).join(", ")}`);

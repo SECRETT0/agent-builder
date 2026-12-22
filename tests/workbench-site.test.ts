@@ -84,6 +84,25 @@ describe("saving a site", () => {
     expect((await save({ page: "index.html", files: page("#", "h1{color:#111}") })).content[0].text).not.toMatch(/opened as a file/);
   }, 60_000);
 
+  it("swaps_the_kit_markers_for_the_stylesheet_and_script", () => {
+    const root = new Root(dir);
+    saveSiteFiles(root, [{ path: "a.html", content: "<style>\n/* site-kit */\n:root{--main:#123}</style><script>/* site-kit */</script>" }, { path: "b.html", content: "<style>p{}</style>" }], []);
+    const page = root.read("a.html");
+    expect(page).toMatch(/<style>[^]*\.prices li[^]*:root\{--main:#123\}<\/style><script>[^]*data-email[^]*<\/script>/);
+    expect(page).not.toMatch(/\/\* site-kit \*\//);
+    expect(page.match(/end of site-kit/g)).toHaveLength(1);
+    expect(root.read("b.html")).toBe("<style>p{}</style>");
+  });
+
+  it.skipIf(!browser)("points_out_a_plain_page_and_an_unwritten_email_address", async () => {
+    process.env.WORKBENCH_BROWSER = browser;
+    const page = (body: string, css = "") => [{ path: "index.html", content: `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width"><title>T</title><style>${css}</style></head><body>${body}</body></html>` }];
+    const plain = (await save({ page: "index.html", files: page('<header style="display:flex;width:150px"><a href="tel:1">0117 496 0123</a><a href="#f">Book a repair</a></header><h1>Hi</h1><a id="f" href="mailto:a@b.example">Email us</a><footer style="background:#123;color:#fff;margin:20px">x</footer>') })).content[0].text!;
+    for (const x of [/headline is only/, /default font/, /stops short of the edges/, /a@b\.example is used but never written out/, /500px wide the header is cramped/]) expect(plain).toMatch(x);
+    const kit = (await save({ page: "index.html", files: page('<header class="top"><div class="wrap"><a class="brand" href="#">Tidewater Cycles</a><nav><a href="#b">Book</a></nav><a class="btn" href="tel:1">0117 496 0123</a></div></header><main><section class="hero main"><div class="wrap"><h1>Bike repairs</h1></div></section><section id="b"><form class="wrap" data-email="a@b.example"><label>Name <input name="n"></label><button class="btn">Email us</button></form></section></main><footer class="foot"><div class="wrap">x</div></footer><script>/* site-kit */</script>', "/* site-kit */ :root{--head:Bungee,sans-serif}") })).content[0].text!;
+    expect(kit).not.toMatch(/MUST FIX|cramped|never written out|stops short|headline is only|default font/);
+  }, 60_000);
+
   it("keeps_the_files_and_says_so_when_no_browser_can_start", async () => {
     process.env.WORKBENCH_BROWSER = path.join(dir, "no-such-browser");
     const r = await save({ page: "index.html", files: [{ path: "index.html", content: "<h1>Hi</h1>" }] });

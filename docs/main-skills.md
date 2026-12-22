@@ -24,6 +24,7 @@ node --import tsx scripts/workbench.ts ./sandbox --run check_page '{"path":"site
 - It reads and writes only inside the folder you give it, and doesn't follow links out of it.
 - Tools whose names start with `save_` write files, so they ask you first.
 - Pages open in your own Chrome, Edge or Chromium, in the background. A page can't reach the internet: every request is answered from the site's folder or blocked. With `--allow-network` (set for `site-check` and `campaign-check`), Google Fonts are fetched too.
+- `save_site` replaces the marker `/* site-kit */` in a page with a starting stylesheet and form script (`src/workbench/site-kit.ts`), so a light model only picks colours, fonts and parts. The result is one ordinary file. The cost is some family resemblance between sites; ask for a different layout or signature element if yours feels familiar.
 - If the browser isn't found, set `WORKBENCH_BROWSER` to its full path in the connection's environment. Without a browser, websites are saved but not checked, and pictures can't be made.
 - Queries are read-only and run on a copy in memory, so your file is never changed. They have no time limit; a careless join of two large tables can run for a long time.
 
@@ -35,7 +36,7 @@ Each skill was compared with **the same model without it**, on the same briefs. 
 
 | Skill | Result against the same model without a skill |
 |---|---|
-| `build-website` | Won 2 of 2, both clearly. That version read four extra files first. The present one-file version was then run on 2 briefs with a smaller model and left no serious faults, but wasn't compared again. |
+| `build-website` | Won 2 of 2, both clearly. That version read four extra files first. The present one-file version was then run on 2 briefs with a smaller model and left no serious faults, and scored the same as it in a blind comparison by one judge (5.8 out of 10 each, 3 briefs, small model). With the starting stylesheet it scored 7.0, winning 2 of 3. The bakery brief, with almost no facts given, came second. |
 | `write-content` | Won 2 of 2, one clearly. Since shortened to one file, not compared again. |
 | `plan-campaign` | Lost 5 of 5 in two rounds, then rewritten: won 3 of 3, all slightly. Since folded into one file, not compared again. |
 | `analyze-data` | Lost 4 of 5 in two rounds. Rewritten; the new version hasn't been compared yet. |
