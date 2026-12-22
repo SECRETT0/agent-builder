@@ -35,27 +35,34 @@ Before splitting anything, get the overall row count and total after cleaning. E
 
 Read `references/analysis.md` for query patterns and traps. In general:
 
-- Start simple: overall, then over time, then by each group that matters.
+- **Always show the main measure over time**, month by month, even if nobody asked. It is what the reader expects first, and it shows jumps and gaps that totals hide.
 - Compare: a number means little without last year, the average, the target or the other groups.
-- Use rates as well as counts, and always state out of how many. Treat groups under about 30 rows as anecdotes and say so.
+- **Explain changes in amounts, not in words.** When something rose or fell, split the change into its causes so that the parts add up to the whole: the mix changed (+7.9), a few extreme cases (+4.2), like-for-like got better (-1.4). "Mainly because of X" without its share isn't an explanation. The recipe is in the reference file.
+- **Before judging people, shops or products, make them comparable**: same type of work, extreme cases taken out, and each one's own trend over time. Then answer directly: is anyone different, and by how much?
+- Check whether the side measures moved too (quality, satisfaction, refunds), inside each group and not only overall.
+- Use rates as well as counts, and say out of how many. Treat groups under about 30 rows as anecdotes.
 - Use the median when a few large values pull the average. Say which you used.
-- For a change, find out **what drove it**: which groups account for how much of the difference, and whether it is volume, price or mix.
+- Put a yearly price on a problem if you can: "at this rate, about £8,000 a year".
 - Try to break your main finding: leave out the largest item, use another period, split by one more group. If it falls apart, that is the finding.
 - Data like this shows that things go together, not that one causes the other. Say "went with", and name another possible explanation.
 
 ## 5. Write it up
 
-Write `report.md` following `templates/report.md`: the answer first, then at most five findings in order of importance, each a sentence with a number, what it means, and what to do about it. Round for people (about 3 figures), in line with the table below it.
+Write for the person who has to decide, not for another analyst. `report.md` follows `templates/report.md`: the answer first, then at most five findings in order of importance. Each is a sentence with a number, then what it means, what drove it and what to do. Two or three small tables at most. No SQL, no file names, no column names in the text. Round for people (about 3 figures) and the same way throughout.
 
-End with the **Figures** table. One row for every number in the text: an ID, the value as written, and in backticks the one query that returns it. This lets anyone check you, and lets the tool do so.
+If the reader has to convince someone else, add the one or two sentences they can say to that person.
 
-**Charts**: one per finding that is easier seen than read, usually one to three. `save_chart` draws them: `bar` to compare groups (sorted), `line` for change over time. The title states the finding; the subtitle gives measure, unit and period. For a line, make sure the query returns every period, also the empty ones.
+Put the evidence in a separate file, `figures.md`: one row for every number in the report, with an ID, the value as written, and in backticks the one query that returns it:
 
-**Excel**: if the user works in spreadsheets, save the result tables with `save_workbook`: a cleaned table and one sheet per summary. Never overwrite the user's file.
+`| F1 | £12,345 | ` followed by the query in backticks and ` |`. The template shows it. Include calculated numbers too (differences, shares, yearly rates). A row whose query is only `SELECT 100` proves nothing; if a number comes from no data, take it out of the text or say where it comes from.
+
+**Charts**: the main measure over time, and the most urgent finding. Usually two. `save_chart` draws them: `bar` to compare groups (sorted), `line` for change over time. The title states the finding; the subtitle gives measure, unit and period. For a line, make sure the query returns every period, also the empty ones.
+
+**Excel**, if asked for or if the user works in spreadsheets: `save_workbook` with one sheet per summary, first the one that answers the question, last the cleaned rows. Name columns for a reader ("Paid revenue", not `rev_paid`), and set `currency`, `money`, `percent` and `total`. Check that columns agree with each other: if you show revenue, orders and average, the first divided by the second must give the third. Never overwrite the user's file.
 
 ## 6. Check
 
-1. Run `check_figures` on the report. Fix every mismatch, and add a query for every number that has none.
+1. Run `check_figures` with the report and `figures.md`. Fix every mismatch, and add a query for every number that has none.
 2. Do the breakdowns add up to the control totals?
 3. Sanity: is any number surprising? Surprising means probably wrong, so look at the rows behind it before you believe it.
 4. Reread the answer: does it say more than the data shows?

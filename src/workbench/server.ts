@@ -2,10 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { checkCampaign, toAssets } from "./campaign";
+import { checkCampaign, copyDocument, toAssets } from "./campaign";
 import { chartSvg } from "./chart";
 import { checkFigures, parseDelimited, toMarkdown, Workbook, writeWorkbook } from "./data";
-import { checkPage, formatPageReport, viewPage } from "./page";
+import { checkPage, formatPageReport, pageImage, viewPage } from "./page";
 import { checkReport, checkSources } from "./research";
 import { Root } from "./root";
 import { checkText, formatTextReport } from "./text";
@@ -26,6 +26,10 @@ export function createWorkbenchServer(o: WorkbenchOptions): McpServer {
   const server = new McpServer({ name: "agent-builder-workbench", version: "1.0.0" });
   const reads = { readOnlyHint: true, openWorldHint: false };
   const writes = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
+  const readAssets = (p: string) => {
+    const [head = [], ...rows] = parseDelimited(root.read(p), ",");
+    return toAssets(rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""]))));
+  };
   const withData = <T,>(given: string[], f: (wb: Workbook) => T): T => {
     const wb = new Workbook(given.map((g) => root.existing(g)));
     try { return f(wb); } finally { wb.close(); }
@@ -70,9 +74,9 @@ export function createWorkbenchServer(o: WorkbenchOptions): McpServer {
   }, async ({ files: f, sql: s }) => text(withData(f, (wb) => toMarkdown(wb.query(s)))));
 
   server.registerTool("check_figures", {
-    description: "Recompute every number in an analysis report. Reruns the queries in the report's Figures table, reports any that don't match, and lists numbers in the text that have no query.",
-    inputSchema: { report: file("The report"), files }, annotations: reads,
-  }, async ({ report: r, files: f }) => report(withData(f, (wb) => checkFigures(root.read(r), wb))));
+    description: "Recompute every number in an analysis report. Reruns the queries in the Figures table (in the report or in a separate file), reports any that don't match, and lists numbers in the text that have no query.",
+    inputSchema: { report: file("The report"), figures: file("The file with the Figures table, if it isn't in the report").optional(), files }, annotations: reads,
+  }, async ({ report: r, figures, files: f }) => report(withData(f, (wb) => checkFigures(root.read(r), wb, figures ? root.read(figures) : undefined))));
 
   server.registerTool("save_chart", {
     description: "Save a clean bar or line chart as an SVG file, drawn from a query. First column is the label, the rest are numbers.",
@@ -87,19 +91,37 @@ export function createWorkbenchServer(o: WorkbenchOptions): McpServer {
 
   server.registerTool("save_workbook", {
     description: "Save query results as an Excel file, one sheet per query. A last sheet lists the queries.",
-    inputSchema: { path: file("Where to save it, ending in .xlsx"), files, sheets: z.array(z.object({ name: z.string().min(1).max(31), sql })).min(1).max(20) }, annotations: writes,
-  }, async ({ path: p, files: f, sheets }) => {
+    inputSchema: { path: file("Where to save it, ending in .xlsx"), files, currency: z.string().max(4).optional().describe("Symbol for the money columns, such as £"), sheets: z.array(z.object({ name: z.string().min(1).max(31), sql: sql.describe('Name the columns for a reader: sum("Amount") AS "Revenue"'), money: z.array(z.string()).optional().describe("Columns to show as money"), percent: z.array(z.string()).optional().describe("Columns holding percentages, such as 14.1"), total: z.array(z.string()).optional().describe("Columns to add up in a total row") })).min(1).max(20) }, annotations: writes,
+  }, async ({ path: p, files: f, currency, sheets }) => {
     const target = root.writable(p, ".xlsx");
-    const info = withData(f, (wb) => writeWorkbook(target, wb, sheets));
+    const info = withData(f, (wb) => writeWorkbook(target, wb, sheets.map((s) => ({ currency, ...s }))));
     return text(`Saved ${root.relative(target)}: ${info}`);
   });
 
   server.registerTool("check_campaign", {
     description: "Check marketing copy in a CSV (id,channel,field,text,url,audience,message): character limits per channel, tracking links, duplicates, stock phrases. Give `brief` to also catch numbers and quotes the brief doesn't contain.",
     inputSchema: { path: file("The CSV of ads, emails and posts"), brief: file("The campaign brief").optional() }, annotations: reads,
-  }, async ({ path: p, brief }) => {
-    const [head = [], ...rows] = parseDelimited(root.read(p), ",");
-    return report(checkCampaign(toAssets(rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ""])))), brief ? root.read(brief) : undefined));
+  }, async ({ path: p, brief }) => report(checkCampaign(readAssets(p), brief ? root.read(brief) : undefined)));
+
+  server.registerTool("save_copy_document", {
+    description: "Turn the campaign CSV into a readable document (.md) grouped by channel and angle, with character counts, for the user to approve and paste from.",
+    inputSchema: { csv: file("The CSV of ads, emails and posts"), path: file("Where to save it, ending in .md"), title: z.string().min(1).max(200) }, annotations: writes,
+  }, async ({ csv, path: p, title }) => {
+    const target = root.writable(p, ".md");
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, copyDocument(readAssets(csv), title));
+    return text(`Saved ${root.relative(target)}`);
+  });
+
+  server.registerTool("save_image", {
+    description: "Turn an HTML file you made into a PNG picture, for a social post, ad or poster. Sizes: square 1080×1080, portrait 1080×1350, story 1080×1920, link preview 1200×630.",
+    inputSchema: { html: file("The .html file, laid out for exactly this size"), path: file("Where to save it, ending in .png"), width: z.number().int().min(100).max(3000), height: z.number().int().min(100).max(4500) }, annotations: writes,
+  }, async ({ html, path: p, width, height }) => {
+    const target = root.writable(p, ".png");
+    const { png, warnings } = await pageImage(root, html, width, height, o);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, png);
+    return { content: [{ type: "text" as const, text: `Saved ${root.relative(target)}${warnings.length ? `. Problem: ${warnings.join("; ")}` : ""}` }, { type: "image" as const, data: png.toString("base64"), mimeType: "image/png" }] };
   });
 
   return server;

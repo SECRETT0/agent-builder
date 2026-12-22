@@ -92,3 +92,23 @@ function checkUtm(name: string, raw: string): string[] {
   for (const [k, v] of u.searchParams) if (k.startsWith("utm_") && /[A-Z\s]/.test(v)) out.push(`${name}: ${k}="${v}" should be lowercase with no spaces.`);
   return out;
 }
+
+/** The same copy as a document a person can read, approve and paste from. */
+export function copyDocument(assets: Asset[], title: string): string {
+  const out = [`# ${title}`, "", `${assets.length} pieces. Characters are counted for you; "/ 30" is the platform's limit.`];
+  for (const channel of [...new Set(assets.map((a) => a.channel))]) {
+    out.push("", `## ${channel}`);
+    const rows = assets.filter((a) => a.channel === channel);
+    for (const message of [...new Set(rows.map((a) => a.message))]) {
+      const group = rows.filter((a) => a.message === message);
+      if (message) out.push("", `### Angle: ${message}${group[0].audience ? ` (for: ${group[0].audience})` : ""}`);
+      for (const a of group) {
+        const limit = LIMITS[a.channel]?.[a.field]?.max;
+        out.push("", `**${a.id} · ${a.field}** (${width(a.text, a.channel)}${limit ? ` / ${limit}` : ""})`, "", ...a.text.split(/\r?\n/).map((l) => `> ${l}`));
+      }
+      const links = [...new Set(group.map((a) => a.url).filter(Boolean))];
+      if (links.length) out.push("", ...links.map((l) => `Link: ${l}`));
+    }
+  }
+  return `${out.join("\n")}\n`;
+}

@@ -106,12 +106,16 @@ export function unsupported(draft: string, source: string): { numbers: Finding[]
       const bare = /^\d$/.test(n.raw);
       if (!bare && !known.has(n.value)) numbers.push({ line: i + 1, text: n.raw });
     }
-    for (const [, q] of l.matchAll(/["“]([^"”]{12,})["”]/g)) {
+    for (const q of quotations(l, 12)) {
       if (!flat.includes(squash(q))) quotes.push({ line: i + 1, text: q });
     }
   });
   return { numbers, quotes };
 }
+
+/** Quoted passages of at least `min` characters. Pairs marks in order, so the text between two quotes isn't taken for one. */
+export const quotations = (line: string, min: number) =>
+  [...line.matchAll(/"([^"]*)"|“([^”]*)”/g)].map((m) => m[1] ?? m[2]).filter((q) => q.trim().length >= min);
 
 const proseWithTables = (s: string) => {
   let fence = false;

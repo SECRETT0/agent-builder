@@ -23,7 +23,21 @@ FROM clean GROUP BY region ORDER BY revenue DESC
 - Conditional counts: `sum(status = 'refunded')`. Rate: `avg(status = 'refunded')`.
 - Running total: `sum(x) OVER (ORDER BY day)`.
 
-**What drove a change**: total each group in both periods and subtract; each group's difference divided by the total difference is its share of the change. Then split revenue into orders × average order to see which one moved.
+**What drove a change in a total** (revenue, orders): total each group in both periods and subtract. Each group's difference is its part of the change, and the parts add up. Then split revenue into orders × average order to see which one moved.
+
+**What drove a change in an average or a rate** (hours per ticket, conversion): the average moves for three reasons. Work them out in this order so that they add up to the whole change:
+1. *Extreme cases*: calculate the change with and without them. The difference is their part.
+2. *Mix*: on the remaining rows, for each type: (share now − share before) × average before. Add up.
+3. *Like-for-like*: for each type: (average now − average before) × share now. Add up.
+
+```sql
+WITH t AS (SELECT type, hours_to_resolve AS hours, substr(opened, 1, 7) AS m FROM "tickets" WHERE hours <= 100),
+a AS (SELECT type, avg(hours) h, 1.0 * count(*) / (SELECT count(*) FROM t WHERE m = '2026-01') s FROM t WHERE m = '2026-01' GROUP BY 1),
+b AS (SELECT type, avg(hours) h, 1.0 * count(*) / (SELECT count(*) FROM t WHERE m = '2026-06') s FROM t WHERE m = '2026-06' GROUP BY 1)
+SELECT sum((b.s - a.s) * a.h) AS mix, sum((b.h - a.h) * b.s) AS like_for_like FROM a JOIN b USING (type)
+```
+
+**Comparing people or shops fairly**: calculate each one's average per type, then weight all of them with the *same* overall mix. Compare those numbers, not the raw averages.
 
 **Concentration**: rank by value and find how many customers make up 80%.
 

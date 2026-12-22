@@ -313,13 +313,14 @@ export function parseFigure(s: string): { value: number; tolerance: number; perc
   return { value, tolerance: 0.5 * 10 ** -(m[4]?.length ?? 0) * scale * 1.001, percent: !!m[6] || /%/.test(s) };
 }
 
-export function checkFigures(report: string, wb: Workbook): { summary: string; findings: string[] } {
+/** The Figures table may sit in the report or, better for readers, in a file of its own (`figuresFile`). */
+export function checkFigures(report: string, wb: Workbook, figuresFile?: string): { summary: string; findings: string[] } {
   const findings: string[] = [];
   const figures: { id: string; shown: string; value: number }[] = [];
   const lines = report.split("\n");
   let ok = 0;
   const rowRe = /^\s*\|\s*(F\d+)\s*\|\s*([^|]+?)\s*\|\s*`(.+)`\s*\|?\s*$/;
-  for (const l of lines) {
+  for (const l of [...lines, ...(figuresFile?.split("\n") ?? [])]) {
     const m = rowRe.exec(l);
     if (!m) continue;
     const [, id, shown, sql] = m;
@@ -335,7 +336,7 @@ export function checkFigures(report: string, wb: Workbook): { summary: string; f
       else findings.push(`${id}: the report says ${shown}, the query gives ${show2(v)}.`);
     } catch (e) { findings.push(`${id}: the query fails: ${(e as Error).message}`); }
   }
-  if (!figures.length) return { summary: "No figures table found.", findings: ['End the report with "## Figures" and one row per number used: | F1 | 12,345 | `SELECT sum(amount) FROM sales` |'] };
+  if (!figures.length) return { summary: "No figures table found.", findings: ['Make a table with one row per number used: | F1 | 12,345 | `SELECT sum(amount) FROM sales` |'] };
 
   const loose: string[] = [];
   let tail = false;
@@ -346,7 +347,7 @@ export function checkFigures(report: string, wb: Workbook): { summary: string; f
     const clean = l.replace(/`[^`]*`/g, " ").replace(/!?\[[^\]]*\]\([^)]*\)/g, " ").replace(/\b\d{4}-\d{2}(?:-\d{2})?\b/g, " ")
       .replace(/\b\d{1,2}(?:st|nd|rd|th)?\s(?:January|February|March|April|May|June|July|August|September|October|November|December)\b/gi, " ")
       .replace(/\b(?:19|20)\d{2}\b/g, " ").replace(/^\s*\d+[.)]\s/, " ").replace(/\b(?:Q[1-4]|F\d+|H[12])\b/g, " ");
-    for (const m of clean.matchAll(/[-−]?[$€£¥]?\s?\d+(?:,\d{3})*(?:\.\d+)?\s?(?:k|m|bn|thousand|million|billion)?\b\s?%?/gi)) {
+    for (const m of clean.matchAll(/(?<![\w.,-])[-−]?[$€£¥]?\s?\d+(?:,\d{3})*(?:\.\d+)?\s?(?:k|m|bn|thousand|million|billion)?\b\s?%?/gi)) {
       const f = parseFigure(m[0]);
       if (!f || (Number.isInteger(f.value) && Math.abs(f.value) < 10 && !f.percent)) continue;
       if (!figures.some((g) => Math.abs(Math.abs(g.value) - Math.abs(f.value)) <= Math.max(f.tolerance, 1e-9))) loose.push(`line ${i + 1}: ${m[0].trim()}`);
@@ -358,7 +359,9 @@ export function checkFigures(report: string, wb: Workbook): { summary: string; f
 
 // ---------- output files ----------
 
-export function writeWorkbook(target: string, wb: Workbook, sheets: { name: string; sql: string }[]): string {
+export interface SheetInput { name: string; sql: string; currency?: string; money?: string[]; percent?: string[]; total?: string[] }
+
+export function writeWorkbook(target: string, wb: Workbook, sheets: SheetInput[]): string {
   const out = XLSX.utils.book_new();
   const used = new Set<string>();
   const info: string[] = [];
@@ -368,13 +371,25 @@ export function writeWorkbook(target: string, wb: Workbook, sheets: { name: stri
     used.add(name.toLowerCase());
     const r = wb.query(s.sql, 100_000);
     if (r.more) throw new Error(`"${name}" has over 100,000 rows`);
+    for (const c of [...(s.money ?? []), ...(s.percent ?? []), ...(s.total ?? [])]) if (!r.columns.includes(c)) throw new Error(`"${name}" has no column "${c}". It has: ${r.columns.join(", ")}`);
     const ws = XLSX.utils.aoa_to_sheet([r.columns, ...r.rows]);
+    const totalRow = s.total?.length && r.rows.length ? r.rows.length + 1 : 0;
     r.columns.forEach((c, x) => {
       const nums = r.rows.map((row) => row[x]).filter((v): v is number => typeof v === "number");
-      const fmt = nums.some((n) => !Number.isInteger(n)) ? "#,##0.00" : nums.some((n) => Math.abs(n) >= 10_000) ? "#,##0" : undefined;
-      if (fmt && !/year|id$/i.test(c)) r.rows.forEach((_, y) => { const cell = ws[XLSX.utils.encode_cell({ r: y + 1, c: x })]; if (cell?.t === "n") cell.z = fmt; });
+      const col = XLSX.utils.encode_col(x);
+      if (totalRow) {
+        const at = XLSX.utils.encode_cell({ r: totalRow, c: x });
+        // A live formula, with its value stored so previews show it too.
+        if (s.total!.includes(c)) ws[at] = { t: "n", f: `SUM(${col}2:${col}${totalRow})`, v: nums.reduce((a, b) => a + b, 0) };
+        else if (x === 0) ws[at] = { t: "s", v: "Total" };
+      }
+      const places = nums.some((n) => !Number.isInteger(n)) ? (Math.max(...nums.map(Math.abs)) >= 1000 ? 0 : 2) : 0;
+      const plain = places ? "#,##0.00" : "#,##0";
+      const fmt = s.money?.includes(c) ? `"${(s.currency ?? "").replace(/"/g, "")}"${plain}` : s.percent?.includes(c) ? '0.0"%"' : nums.length && !/year|\bid$/i.test(c) ? (nums.every(Number.isInteger) ? "#,##0" : "#,##0.00") : undefined;
+      if (fmt) for (let y = 1; y <= Math.max(r.rows.length, totalRow); y++) { const cell = ws[XLSX.utils.encode_cell({ r: y, c: x })]; if (cell?.t === "n") cell.z = fmt; }
     });
-    ws["!cols"] = r.columns.map((c, x) => ({ wch: Math.min(60, Math.max(c.length + 2, ...r.rows.slice(0, 200).map((row) => String(row[x] ?? "").length + 2))) }));
+    ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(r.rows.length, totalRow), c: r.columns.length - 1 } });
+    ws["!cols"] = r.columns.map((c, x) => ({ wch: Math.min(60, Math.max(c.length + 2, 10, ...r.rows.slice(0, 200).map((row) => String(row[x] ?? "").length + 2))) }));
     if (r.rows.length) ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: r.rows.length, c: r.columns.length - 1 } }) };
     XLSX.utils.book_append_sheet(out, ws, name);
     info.push(`${name} (${r.rows.length} rows)`);

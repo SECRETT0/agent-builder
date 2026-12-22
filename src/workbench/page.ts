@@ -212,6 +212,23 @@ export async function viewPage(root: Root, given: string, size: "phone" | "deskt
   }
 }
 
+/** Render an HTML file as a picture, for social posts, ads and posters. */
+export async function pageImage(root: Root, given: string, width: number, height: number, o: PageOptions): Promise<{ png: Buffer; warnings: string[] }> {
+  const file = root.existing(given);
+  const browser = await launch();
+  try {
+    const { page, traffic } = await open(browser, root, file, o, { viewport: { width, height } });
+    const warnings: string[] = [];
+    const size = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]);
+    if (size[0] > width + 1 || size[1] > height + 1) warnings.push(`the content is ${size[0]}×${size[1]}px, so part of it is cut off`);
+    if (traffic.missing.size) warnings.push(`missing files: ${[...traffic.missing].join(", ")}`);
+    if (traffic.blocked.size) warnings.push(`blocked: ${[...traffic.blocked].slice(0, 3).join(", ")}`);
+    return { png: await page.screenshot({ type: "png" }), warnings };
+  } finally {
+    await browser.close();
+  }
+}
+
 // ---------- runs inside the page; must not refer to anything outside its own body ----------
 
 function findOverflow() {

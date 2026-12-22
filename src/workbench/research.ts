@@ -1,6 +1,6 @@
 import dns from "node:dns/promises";
 import net from "node:net";
-import { numbersIn, squash } from "./text";
+import { numbersIn, quotations, squash } from "./text";
 
 /**
  * The research skill keeps a source ledger: one "## [n] Title" block per source with
@@ -82,7 +82,7 @@ export function checkReport(report: string, ledger: string): { summary: string; 
       if (bad.length && !calculated) findings.push(`Line ${c.line}: ${bad.map((n) => n.raw).slice(0, 4).join(", ")} not in the quoted passages of ${ids.map((i) => `[${i}]`).join("")}. Fix the figure, quote the passage that has it, or mark it as your calculation.`);
     }
     const flat = ids.length ? squash(ids.flatMap((i) => byId.get(i)?.quotes ?? []).join(" ")) : "";
-    for (const [, q] of c.text.matchAll(/["“]([^"”]{15,})["”]/g)) if (ids.length && !flat.includes(squash(q))) findings.push(`Line ${c.line}: quotation isn't in the ledger passage word for word: "${clip(q)}"`);
+    for (const q of quotations(c.text, 15)) if (ids.length && !flat.includes(squash(q))) findings.push(`Line ${c.line}: quotation isn't in the ledger passage word for word: "${clip(q)}"`);
   }
 
   const hosts = new Map<string, number>();

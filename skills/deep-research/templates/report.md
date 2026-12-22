@@ -14,7 +14,7 @@ Who says what, and the likely reason. Leave out if they don't.
 - Open question, and what would settle it
 
 ## What this means for you
-Recommendation tied to the decision, and what would change it.
+The sums or conditions for their case. What to do, what to avoid, signs to act on, when to stop. What would change this advice.
 
 ## Sources
 [1] Title, publisher, date, URL

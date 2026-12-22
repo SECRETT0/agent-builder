@@ -19,7 +19,7 @@ Fill in `templates/brief.md` from what the user told you. Look at any files or t
 - List the **facts you have**: names, prices, dates, places, quotes, photos. This list is all you may state as fact.
 - If the business or its purpose is unclear, ask, once, with at most 3 questions. For anything smaller, assume and tell the user what you assumed.
 
-**Never invent** testimonials, client logos, statistics, prices, awards, addresses, phone numbers or years in business. A visitor would be misled and the user would be blamed. Where one is needed, either design the page so it works without it, or put a visible placeholder such as `[phone number]`. Few placeholders, listed when you hand over.
+**Never invent** testimonials, client logos, statistics, prices, awards, addresses, phone numbers or years in business. A visitor would be misled and the user would be blamed. Where one is needed, either design the page so it works without it, or put a visible placeholder such as `[phone number]`. Few placeholders, marked so clearly that nobody publishes them by accident, and listed when you hand over.
 
 ## 2. Words first
 
@@ -28,6 +28,7 @@ Write the real text before any layout, in the order a visitor needs it. Read `re
 - The headline says what this is and for whom, or makes the strongest true claim. If it would fit a competitor, rewrite it.
 - Concrete beats grand: "Sourdough from 7am, sold out by noon most Saturdays" beats "Artisan baking, reimagined".
 - Buttons say what happens next: "Book a table", "See the 12 routes".
+- The way customers really get in touch comes first. If they ring, the phone number is the main action, even while it's still a placeholder.
 - Cut any section with nothing specific in it. Five full sections beat nine thin ones.
 
 ## 3. Direction
@@ -61,6 +62,7 @@ Do this at least twice, and until nothing under MUST FIX remains (stop after 5 r
    - Squint: does the most important thing stand out, or does it all weigh the same?
    - Cover the name: could this be any other business? If so, the direction is too weak.
    - Is anything cramped, floating in empty space, misaligned, or repeated?
+   - Does everything line up on the same left edge, and does each section fill its space as well as the first screen does?
    - Does the phone version look designed, or only squeezed?
 3. Fix those three, starting with the largest. Rework a weak section instead of nudging its margins.
 
