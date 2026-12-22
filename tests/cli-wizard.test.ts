@@ -1,0 +1,105 @@
+import { describe, it, expect } from "vitest";
+import { openDb } from "@/lib/db";
+import * as repo from "@/lib/repo";
+import { parseChoice, splitCommand, createAgentWizard, connectWizard, type PromptIO } from "@/lib/cli/wizard";
+
+function scripted(answers: string[]) {
+  const out: string[] = [];
+  const io: PromptIO = {
+    write: (s) => { out.push(s); },
+    ask: async (q) => { out.push(q); const a = answers.shift(); if (a === undefined) throw new Error(`no answer for: ${q}`); return a; },
+  };
+  return { io, out };
+}
+
+describe("choices", () => {
+  it("parses_numbers_ranges_all_and_blank", () => {
+    expect(parseChoice("2", 3)).toEqual([1]);
+    expect(parseChoice("1, 3", 3, true)).toEqual([0, 2]);
+    expect(parseChoice("1-3", 4, true)).toEqual([0, 1, 2]);
+    expect(parseChoice("all", 2, true)).toEqual([0, 1]);
+    expect(parseChoice("", 2, true)).toEqual([]);
+    expect(parseChoice("5", 3)).toBeNull();
+    expect(parseChoice("1,2", 3)).toBeNull(); // single choice
+    expect(parseChoice("x", 3)).toBeNull();
+  });
+
+  it("splits_a_command_line_respecting_quotes", () => {
+    expect(splitCommand(`npx -y @modelcontextprotocol/server-filesystem "/my docs" './a b'`)).toEqual(["npx", "-y", "@modelcontextprotocol/server-filesystem", "/my docs", "./a b"]);
+  });
+});
+
+const providers = [
+  { id: "anthropic" as const, label: "Anthropic", envKey: "ANTHROPIC_API_KEY", models: ["claude-sonnet-5-5"], configured: false },
+  { id: "ollama" as const, label: "Ollama (local)", envKey: null, models: ["llama3.2"], configured: true, local: true },
+];
+
+describe("create agent wizard", () => {
+  it("creates_an_agent_from_short_answers", async () => {
+    const db = openDb(":memory:");
+    const conn = repo.createConnection(db, { name: "filesystem", transport: "stdio", command: "node", args: [], env: {}, url: "", headers: {} });
+    const { io, out } = scripted(["Notes helper", "", "2", "1,3", "1", ""]);
+    const agent = await createAgentWizard(io, {
+      db, providers,
+      skills: [{ name: "meeting-notes", description: "Notes" }, { name: "proofread", description: "Fix" }, { name: "todo-list", description: "Tasks" }],
+      localModels: async () => ["qwen3:8b", "llama3.2"],
+    });
+    expect(agent).toMatchObject({
+      name: "Notes helper",
+      model: { provider: "ollama", modelId: "llama3.2" },
+      skills: ["meeting-notes", "todo-list"],
+      connectionIds: [conn.id],
+    });
+    expect(agent.systemPrompt.length).toBeGreaterThan(10);
+    expect(out.join("")).toContain("qwen3:8b");
+    expect(repo.getAgent(db, agent.id)).not.toBeNull();
+  });
+
+  it("asks_again_after_an_invalid_answer_and_accepts_a_typed_model_id", async () => {
+    const db = openDb(":memory:");
+    const { io, out } = scripted(["", "Typist", "9", "1", "my-custom-model", "Be terse."]);
+    const agent = await createAgentWizard(io, { db, providers, skills: [], localModels: async () => [] });
+    expect(agent.model).toMatchObject({ provider: "anthropic", modelId: "my-custom-model" });
+    expect(agent.systemPrompt).toBe("Be terse.");
+    expect(out.join("")).toMatch(/ANTHROPIC_API_KEY/);
+  });
+});
+
+describe("connect wizard", () => {
+  it("adds_a_stdio_server_and_moves_a_pasted_token_out_of_the_database", async () => {
+    const db = openDb(":memory:");
+    const moved: Record<string, string> = {};
+    const { io } = scripted(["github", "1", "npx -y @modelcontextprotocol/server-github", "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789", "", "n"]);
+    const c = await connectWizard(io, { db, saveSecrets: (v) => Object.assign(moved, v), sandboxAvailable: true });
+    expect(c).toMatchObject({ name: "github", transport: "stdio", command: "npx", args: ["-y", "@modelcontextprotocol/server-github"] });
+    expect(c.env.GITHUB_TOKEN).toMatch(/^\$\{AB_GITHUB_ENV_GITHUB_TOKEN\}$/);
+    expect(Object.values(moved)).toEqual(["ghp_abcdefghijklmnopqrstuvwxyz0123456789"]);
+    expect(JSON.stringify(repo.getConnection(db, c.id))).not.toContain("ghp_");
+  });
+
+  it("adds_an_http_server", async () => {
+    const db = openDb(":memory:");
+    const { io } = scripted(["docs", "2", "https://docs.example.com/mcp", ""]);
+    const c = await connectWizard(io, { db, saveSecrets: () => {}, sandboxAvailable: false });
+    expect(c).toMatchObject({ transport: "http", url: "https://docs.example.com/mcp", headers: {} });
+  });
+});
+
+describe("edit agent wizard", () => {
+  it("changes_the_chosen_fields_and_tool_permissions_then_saves", async () => {
+    const db = openDb(":memory:");
+    const conn = repo.createConnection(db, { name: "filesystem", transport: "stdio", command: "node", args: [], env: {}, url: "", headers: {} });
+    repo.recordConnectionTest(db, conn.id, { tools: [
+      { name: "read_text_file", inputSchema: {}, annotations: { readOnlyHint: true } },
+      { name: "write_file", inputSchema: {} },
+    ] });
+    const agent = repo.createAgent(db, { name: "A", description: "", systemPrompt: "old", model: { provider: "ollama", modelId: "llama3.2", temperature: 0.3 }, skills: [], connectionIds: [conn.id] });
+    // menu: 4 = instructions; 6 = tool permissions; then pick tool 2 (write_file) -> 3 = off; then blank back; 0 = save
+    const { io } = scripted(["4", "Be kind.", "6", "2", "3", "", "0"]);
+    const { editAgentWizard } = await import("@/lib/cli/wizard");
+    const saved = await editAgentWizard(io, agent, { db, providers, skills: [], localModels: async () => [] });
+    expect(saved.systemPrompt).toBe("Be kind.");
+    expect(saved.toolSettings[`${conn.id}:write_file`]).toEqual({ enabled: false, requireApproval: true });
+    expect(repo.getAgent(db, agent.id)!.systemPrompt).toBe("Be kind.");
+  });
+});

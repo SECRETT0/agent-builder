@@ -150,3 +150,8 @@ const sweeper = setInterval(() => {
   for (const [id, e] of pool) if (Date.now() - e.lastUsed > IDLE_MS) void dropPooledClient(id);
 }, 60_000);
 sweeper.unref?.();
+
+/** Close every pooled client (used by the terminal app on exit so stdio servers stop). */
+export async function closeAllPooledClients() {
+  await Promise.all([...pool.keys()].map((id) => dropPooledClient(id)));
+}

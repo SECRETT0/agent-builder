@@ -7,13 +7,8 @@
  * database, so they appear on the Runs page. Nothing may be printed to stdout except the
  * MCP protocol, so diagnostics go to stderr.
  */
-import fs from "node:fs";
-import path from "node:path";
-
 // Work from the project folder whatever the MCP client's cwd is: data/, skills/ and .env.local live there.
-process.chdir(path.resolve(import.meta.dirname, ".."));
-if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");
-process.env.NEXT_TELEMETRY_DISABLED = "1";
+import "./bootstrap";
 
 const wanted = process.argv.slice(2).join(" ").trim();
 if (!wanted) {
