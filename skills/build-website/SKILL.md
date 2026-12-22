@@ -19,7 +19,8 @@ Ask first only if you can't tell what the site is for. Otherwise assume, and say
 - Local business: do you do what I need, where, when, for how much, can I trust you, how do I reach you now? Café or shop: what kind of place, the menu or goods with prices, address and hours. Product: what it does in one plain sentence, what it looks like in use, the price, the catch, how to start. Portfolio: the work first. Event: what, when, where and how much beside the headline.
 - The headline says what this is and for whom, or its strongest true claim. If it would fit a competitor, rewrite it. Concrete beats grand: "Sourdough from 7am, sold out by noon most Saturdays".
 - Buttons say what happens: "Book a repair". Four or five full sections beat nine thin ones.
-- **Only the user's facts.** Never invent reviews, logos, statistics, prices, awards, addresses or years in business. Design around what's missing, or leave a clearly highlighted `[phone number]`. True details build trust: what's included, how it's done, what happens if it goes wrong.
+- **Only the user's facts.** People act on what the page says, and the user answers for it. If they gave a service's name, price and time, the page says the name, price and time, and not what's included. No reviews, badges ("certified", "most popular"), statistics, extra services, promises ("we'll call you first") or years in business of your own. Short and true beats full and invented. Design around what's missing, or leave a clearly highlighted `[phone number]`.
+- Nothing that goes out of date: no copyright year, no "Open today" unless JavaScript works it out.
 
 **The look**, from the subject's own world, not from other websites. What do its people handle every day: tickets, labels, maps, tools, forms, timetables? Take the *logic* of one of those. Skip the first idea, which everybody would have.
 - **Signature**: one memorable element that carries information, such as a price list set like the real thing or a to-scale diagram. Put the effort there and keep the rest calm.
@@ -51,15 +52,15 @@ p { max-width: 65ch; } img, svg { display: block; max-width: 100%; height: auto;
 - Contrast at least 4.5:1. Text 16px or more. Things to tap at least 44px high. Every input has a visible label.
 - Grid children get `min-width: 0`. Use `repeat(auto-fit, minmax(min(100%, 18rem), 1fr))`. No fixed heights around text and no `100vw`.
 - Without photos, use type, drawn SVG shapes, patterns and real data. No grey boxes, no stock-photo links. A crude drawing of a person, animal or product is worse than none.
-- Everything works: no dead links, and no address starting with `/`, because the page is opened as a file (the logo links to `#`). A form opens an email with the details filled in (`mailto:`), or says plainly that it doesn't send yet. Never a fake "Thank you".
+- Everything works: no dead links, and no address starting with `/`, because the page is opened as a file (the logo links to `#`). A form's button opens an email with the details filled in (`mailto:`). If the user wants no sending at all, it answers "This form isn't connected yet, please call or email". Never "Request received" or "Thank you": nobody received anything.
 - Hover, focus and error states. Text is visible without JavaScript. Movement only inside `@media (prefers-reduced-motion: no-preference)`.
 
 ## Fix, once
 
-From the report: everything under MUST FIX and SHOULD FIX, and COMMON HABITS unless the user asked for them. From the pictures, if you can see them, the **two or three weakest things**: is it clear in five seconds what this is and what to do? Does the most important thing stand out? Could it be any other business? Is anything cramped, misaligned or floating in empty space? Does the phone version look designed? Rework a weak section instead of nudging its margins.
+From the report: everything under MUST FIX, CLAIMS and SHOULD FIX, and COMMON HABITS unless the user asked for them. From the pictures, if you can see them, the **two or three weakest things**: is it clear in five seconds what this is and what to do? Does the most important thing stand out? Could it be any other business? Is anything cramped, misaligned or floating in empty space? Does the phone version look designed? Rework a weak section instead of nudging its margins.
 
-If the tool says the page couldn't be checked, or you only have a file tool, reread the code against this page and tell the user it hasn't been checked in a browser.
+If you had to save with another tool, run `check_page` afterwards; it finds the same faults. If the page couldn't be checked, or you only have a file tool, reread the code against this page and tell the user it hasn't been checked in a browser.
 
 ## Hand over
 
-Four to six lines: the full path (double-clicking it opens it), the idea in a sentence, what you assumed, placeholders to replace, and anything still wrong. Then offer **two specific changes** they might want next, so they can answer in a word. For later changes, send only `edits`.
+Four to six lines: the full path (double-clicking it opens it), the idea in a sentence, what you assumed, placeholders to replace, what the form really does, any statement on the page they didn't give you, and anything still wrong. Then offer **two specific changes** they might want next, so they can answer in a word. For later changes, send only `edits`.
