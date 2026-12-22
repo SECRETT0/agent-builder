@@ -179,4 +179,5 @@ function migrate(db: Db) {
   if (!has("connections", "sandbox")) {
     db.exec(`ALTER TABLE connections ADD COLUMN sandbox TEXT NOT NULL DEFAULT '{"enabled":false,"network":false,"writablePaths":[]}'`);
   }
+  if (!has("connections", "oauth")) db.exec("ALTER TABLE connections ADD COLUMN oauth TEXT");
 }
