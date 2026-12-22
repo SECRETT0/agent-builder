@@ -363,3 +363,13 @@ describe("a false saved", () => {
     expect(s.out.join("").match(/Check this/g)).toHaveLength(1);
   });
 });
+
+describe("a site that isn't finished", () => {
+  it("is_flagged_when_the_last_save_lists_pages_still_to_write", async () => {
+    const s = setup([]);
+    const tools = { ...s.deps.tools, site_check__save_site: tool({ description: "s", inputSchema: z.object({}), execute: async () => ({ content: [{ type: "text", text: "Saved site/index.html.\nSTILL TO WRITE: about.html, book.html. The site isn't finished." }] }) }) };
+    const model = scriptedModel([{ toolCall: { name: "site_check__save_site", input: {} } }, { text: "The website is finished and ready." }]);
+    await chatTurn({ ...s.deps, tools, model }, [], "go", s.io);
+    expect(s.out.join("")).toMatch(/Check this: .*still lists pages to write: about\.html, book\.html/);
+  });
+});

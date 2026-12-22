@@ -262,6 +262,7 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
   if (label) io.write(label);
   let declined = false;
   const turnOutcomes: { toolName: string; ok: boolean }[] = [];
+  let stillToWrite: string | null = null; // pages the last save_site said are missing
   const announced = d.grants ? announcedFor(d.grants) : new Set<string>();
   let atLabel = !!label; // only the label is on the current line
   for (let round = 0; round < MAX_APPROVAL_ROUNDS; round++) {
@@ -274,7 +275,11 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
     const logger: RunLogger = {
       event: (type, payload) => {
         if (type === "unverified-claim") warnings.push((payload as { message?: string })?.message ?? "The agent claims something it didn't do.");
-        if (type === "tool-result" || type === "tool-error") turnOutcomes.push({ toolName: (payload as { toolName: string }).toolName, ok: type === "tool-result" });
+        if (type === "tool-result" || type === "tool-error") {
+          turnOutcomes.push({ toolName: (payload as { toolName: string }).toolName, ok: type === "tool-result" });
+          const left = type === "tool-result" ? /STILL TO WRITE: (.+?)\.(?:\s|\\n|"|$)/.exec(JSON.stringify((payload as { output?: unknown }).output ?? ""))?.[1] : undefined;
+          if (type === "tool-result" && /save_site$/.test((payload as { toolName: string }).toolName)) stillToWrite = left ?? null;
+        }
         base.event(type, payload);
       },
       finish: (p) => base.finish(p),
@@ -429,7 +434,8 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
       return { text, error, errorKind, usage, resumable };
     }
     if (requests.length === 0) {
-      const w = falseSaveWarning(text, turnOutcomes, d);
+      const w = falseSaveWarning(text, turnOutcomes, d)
+        ?? (stillToWrite && /\b(done|finished|complete|ready|all (?:the |five |four |six )?pages)\b/i.test(text) ? `The agent says the site is done, but the last site check still lists pages to write: ${stillToWrite}. Press Enter or ask it to carry on.` : null);
       // Missing files are the most useful thing to say, so they replace the runtime's general warning.
       if (w && (!warnings.length || w.includes("isn't there") || w.includes("aren't there"))) { warnings.length = 0; warnings.push(w); base.event("unverified-claim", { message: w }); }
     }
