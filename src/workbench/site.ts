@@ -1,10 +1,32 @@
 import fs from "node:fs";
 import path from "node:path";
+import { z } from "zod";
 import { checkPage, formatPageReport, viewPage, type PageOptions, type Shot } from "./page";
 import type { Root } from "./root";
 
 export interface SiteFile { path: string; content: string }
 export interface SiteEdit { path: string; find: string; replace: string }
+
+const WRAPPED = z.object({
+  files: z.array(z.object({ path: z.string().min(1).max(500), content: z.string().max(400_000) })).max(30).default([]),
+  edits: z.array(z.object({ path: z.string().min(1).max(500), find: z.string().min(1).max(20_000), replace: z.string().max(100_000) })).max(60).default([]),
+});
+
+/**
+ * Smaller models sometimes wrap the files in an object of their own ("site": {"files": […]}).
+ * Take them from there, and refuse any other stray argument: dropping it silently would leave
+ * the model believing its files were saved.
+ */
+export function siteInput(input: { page: string; files?: SiteFile[]; edits?: SiteEdit[]; [key: string]: unknown }): { page: string; files: SiteFile[]; edits: SiteEdit[] } {
+  const { page, files = [], edits = [], ...rest } = input;
+  for (const [key, value] of Object.entries(rest)) {
+    const inner = typeof value === "object" && value !== null && ("files" in value || "edits" in value) ? WRAPPED.safeParse(value) : null;
+    if (!inner?.success) throw new Error(`Nothing was saved. save_site has no argument "${key}". Send {"page": "${page}", "files": [{"path": "…", "content": "…"}]} with files and edits at the top level.`);
+    files.push(...inner.data.files);
+    edits.push(...inner.data.edits);
+  }
+  return { page, files, edits };
+}
 
 /** Text files a website is made of. */
 const SITE_FILES = [".html", ".css", ".js", ".svg", ".json", ".txt", ".xml", ".md", ".webmanifest"];
@@ -33,8 +55,12 @@ export function saveSiteFiles(root: Root, files: SiteFile[], edits: SiteEdit[]):
  */
 export async function saveSite(root: Root, o: PageOptions & { page: string; files: SiteFile[]; edits: SiteEdit[] }): Promise<{ text: string; shots: Shot[] }> {
   const saved = saveSiteFiles(root, o.files, o.edits);
-  const page = root.existing(o.page);
-  const head = `Saved ${saved.map((f) => root.relative(f)).join(", ") || "nothing new"}.\nTo see it, open this file in a browser: ${page}\n\n`;
+  const names = saved.map((f) => root.relative(f)).join(", ");
+  let page: string;
+  try { page = root.existing(o.page); } catch {
+    throw new Error(saved.length ? `Saved ${names}, but there is no page "${o.page}" to check. Set page to the .html file you saved.` : `Nothing was saved, because no files were sent, and "${o.page}" doesn't exist yet. Send it in files: [{"path": "${o.page}", "content": "…"}].`);
+  }
+  const head = `Saved ${names || "nothing new"}.\nTo see it, open this file in a browser: ${page}\n\n`;
   try {
     // All at once: the user is waiting.
     const [checked, desktop, phone] = await Promise.all([checkPage(root, o.page, o), viewPage(root, o.page, "desktop", 0, o), viewPage(root, o.page, "phone", 0, o)]);

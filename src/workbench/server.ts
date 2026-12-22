@@ -7,7 +7,7 @@ import { chartSvg } from "./chart";
 import { checkFigures, toMarkdown, Workbook, writeWorkbook } from "./data";
 import { checkPage, formatPageReport, pageImage, viewPage } from "./page";
 import { Root } from "./root";
-import { saveSite } from "./site";
+import { saveSite, siteInput } from "./site";
 import { checkText, formatTextReport } from "./text";
 
 /** Which tools each main skill needs, so an agent isn't sent descriptions of tools it won't use. */
@@ -61,14 +61,15 @@ export function createWorkbenchServer(o: WorkbenchOptions): McpServer {
   });
 
   server.registerTool("save_site", {
-    description: "Save a website's files, then check the page in a real browser and return the faults plus desktop and phone screenshots, all in one call. Give whole files in `files`, or small changes in `edits`. Prefer this to separate write, check and view calls.",
-    inputSchema: {
+    description: "Save a website's files, then check the page in a real browser and return the faults plus desktop and phone screenshots, all in one call. Give whole files in `files`, or small changes in `edits`, both at the top level next to `page`. Prefer this to separate write, check and view calls.",
+    // Models are told no other arguments exist. Accept them anyway, so siteInput() can say what's wrong.
+    inputSchema: z.looseObject({
       page: file("The .html file to check, such as site/index.html"),
       files: z.array(z.object({ path: file("Where to save it, such as site/styles.css"), content: z.string().max(400_000) })).max(30).optional().describe("Complete files to write, replacing any with the same path"),
       edits: z.array(z.object({ path: file("A file already saved"), find: z.string().min(1).max(20_000).describe("Exact text that appears once"), replace: z.string().max(100_000) })).max(60).optional(),
-    }, annotations: writes,
-  }, async ({ page, files: f, edits }) => {
-    const r = await saveSite(root, { ...o, page, files: f ?? [], edits: edits ?? [] });
+    }).meta({ additionalProperties: false }), annotations: writes,
+  }, async (input) => {
+    const r = await saveSite(root, { ...o, ...siteInput(input) });
     return { content: [{ type: "text" as const, text: `${r.text}${r.shots.length ? `\nImages: ${r.shots.map((s, i) => `${i + 1}) ${s.label}`).join(", ")}.` : ""}` }, ...r.shots.map((s) => ({ type: "image" as const, data: s.jpeg.toString("base64"), mimeType: "image/jpeg" }))] };
   });
 

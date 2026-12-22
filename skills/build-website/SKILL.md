@@ -7,7 +7,7 @@ metadata:
 
 # Build a website
 
-**Get a finished page in front of the user in your first step.** Everything you need is on this page. Decide what's below quickly and without writing it out, then send the complete site in one `save_site` call (the tool may have a prefix, such as `site_check__save_site`). It saves the files, checks the page in a real browser and returns faults and pictures. Then make **one round of fixes**, all in one `save_site` call with `edits`, and hand over. Go on for another round only if something is under MUST FIX. Every extra step makes the user wait.
+**Get a finished page in front of the user in your first step.** Everything you need is on this page. Decide what's below quickly and without writing it out, then send the complete site in one `save_site` call: `{"page": "crumb/index.html", "files": [{"path": "crumb/index.html", "content": "…"}]}` (the tool may have a prefix, such as `site_check__save_site`). It saves the files, checks the page in a real browser and returns faults and pictures. Then make **one round of fixes**, all in one `save_site` call with `edits`, and hand over. Go on for another round only if something is under MUST FIX. Every extra step makes the user wait.
 
 Ask first only if you can't tell what the site is for. Otherwise assume, and say what you assumed at the end. If the user gave you files, read them first, all at once.
 
@@ -51,7 +51,7 @@ p { max-width: 65ch; } img, svg { display: block; max-width: 100%; height: auto;
 - Contrast at least 4.5:1. Text 16px or more. Things to tap at least 44px high. Every input has a visible label.
 - Grid children get `min-width: 0`. Use `repeat(auto-fit, minmax(min(100%, 18rem), 1fr))`. No fixed heights around text and no `100vw`.
 - Without photos, use type, drawn SVG shapes, patterns and real data. No grey boxes, no stock-photo links. A crude drawing of a person, animal or product is worse than none.
-- Everything works: no dead links. A form opens an email with the details filled in (`mailto:`), or says plainly that it doesn't send yet. Never a fake "Thank you".
+- Everything works: no dead links, and no address starting with `/`, because the page is opened as a file (the logo links to `#`). A form opens an email with the details filled in (`mailto:`), or says plainly that it doesn't send yet. Never a fake "Thank you".
 - Hover, focus and error states. Text is visible without JavaScript. Movement only inside `@media (prefers-reduced-motion: no-preference)`.
 
 ## Fix, once

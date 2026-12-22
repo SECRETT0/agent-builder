@@ -59,6 +59,31 @@ describe("saving a site", () => {
     expect(one("link/out.html")).toThrow(/outside/);
   });
 
+  it("takes_files_from_a_wrapper_and_refuses_any_other_stray_argument", async () => {
+    process.env.WORKBENCH_BROWSER = path.join(dir, "no-such-browser");
+    const files = [{ path: "t/index.html", content: "<h1>Hi</h1>" }];
+    const ok = await save({ page: "t/index.html", site: { files } });
+    expect(ok.isError, ok.content[0].text).toBeFalsy();
+    expect(fs.existsSync(path.join(dir, "t/index.html"))).toBe(true);
+
+    const bad = await save({ page: "u/index.html", html: "<h1>Hi</h1>" });
+    expect(bad.isError).toBe(true);
+    expect(bad.content[0].text).toMatch(/Nothing was saved.*no argument "html".*top level/);
+  });
+
+  it("says_so_when_no_files_were_sent_or_the_page_is_not_among_them", async () => {
+    expect((await save({ page: "x.html" })).content[0].text).toMatch(/no files were sent/);
+    expect((await save({ page: "x.html", files: [{ path: "y.html", content: "a" }] })).content[0].text).toMatch(/Saved y\.html, but there is no page "x\.html"/);
+  });
+
+  it.skipIf(!browser)("flags_addresses_that_only_work_on_a_web_server", async () => {
+    process.env.WORKBENCH_BROWSER = browser;
+    const page = (link: string, css: string) => [{ path: "index.html", content: `<!doctype html><html lang="en"><head><title>T</title><link rel="stylesheet" href="s.css"></head><body><h1>Hi</h1><a href="${link}">Home</a><a href="//example.com/">x</a></body></html>` }, { path: "s.css", content: css }];
+    const bad = (await save({ page: "index.html", files: page("/", "h1{background:url(/a.svg)}") })).content[0].text!;
+    expect(bad).toMatch(/opened as a file: \/, \/a\.svg/);
+    expect((await save({ page: "index.html", files: page("#", "h1{color:#111}") })).content[0].text).not.toMatch(/opened as a file/);
+  }, 60_000);
+
   it("keeps_the_files_and_says_so_when_no_browser_can_start", async () => {
     process.env.WORKBENCH_BROWSER = path.join(dir, "no-such-browser");
     const r = await save({ page: "index.html", files: [{ path: "index.html", content: "<h1>Hi</h1>" }] });
@@ -91,6 +116,11 @@ describe("tool sets", () => {
       const { tools } = await (await connect(set)).listTools();
       expect(tools.map((t) => t.name).sort()).toEqual([...TOOL_SETS[set]].sort());
     }
+  });
+
+  it("tells_models_save_site_has_no_other_arguments", async () => {
+    const tool = (await (await connect("website")).listTools()).tools.find((t) => t.name === "save_site")!;
+    expect(tool.inputSchema).toMatchObject({ additionalProperties: false, required: ["page"] });
   });
 
   it("ask_before_every_tool_that_writes", async () => {

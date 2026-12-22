@@ -122,6 +122,10 @@ export async function checkPage(root: Root, given: string, o: PageOptions): Prom
       if (u.origin === ORIGIN && u.pathname !== `/${encodeURIComponent(path.basename(file))}` && !resolveLocal(root, path.dirname(file), u.pathname)) r.broken.push(`Link to a page that doesn't exist: ${l}`);
     }
 
+    // These work on a web server but not when the page is opened by double-clicking it.
+    const rooted = [...siteText(root, file).matchAll(/\b(?:href|src|poster|action)\s*=\s*["']?(\/(?!\/)[^"'\s>]*)|url\(\s*["']?(\/(?!\/)[^"')\s]*)/gi)].map((m) => m[1] ?? m[2]);
+    if (rooted.length) r.broken.push(`Addresses starting with "/" break when the page is opened as a file: ${[...new Set(rooted)].slice(0, 6).join(", ")}. Make them relative, such as "about.html" or "images/a.svg"; for the top of this page use "#".`);
+
     const widths: number[] = [];
     for (const width of [1280, 768, 390, 320]) {
       await d.page.setViewportSize({ width, height: 800 });
@@ -131,7 +135,7 @@ export async function checkPage(root: Root, given: string, o: PageOptions): Prom
     }
     await d.context.close();
 
-    const hasDark = await usesDark(root, file);
+    const hasDark = /prefers-color-scheme:\s*dark/.test(siteText(root, file));
     const seen = new Map<string, string[]>();
     const runs: [string, Parameters<Browser["newContext"]>[0]][] = [["desktop", { viewport: VIEWS.desktop, reducedMotion: "reduce" }], ["phone", { viewport: VIEWS.phone, isMobile: true, hasTouch: true, reducedMotion: "reduce" }]];
     if (hasDark) runs.push(["dark mode", { viewport: VIEWS.desktop, colorScheme: "dark", reducedMotion: "reduce" }]);
@@ -170,10 +174,11 @@ export async function checkPage(root: Root, given: string, o: PageOptions): Prom
   }
 }
 
-async function usesDark(root: Root, file: string): Promise<boolean> {
+/** The page's HTML followed by its own stylesheets. */
+function siteText(root: Root, file: string): string {
   const html = fs.readFileSync(file, "utf8");
   const css = [...html.matchAll(/<link[^>]+href=["']([^"':]+\.css)["']/gi)].map((m) => resolveLocal(root, path.dirname(file), `/${m[1].replace(/^\.?\//, "")}`)).filter((f) => f !== null).map((f) => fs.readFileSync(f, "utf8"));
-  return [html, ...css].some((s) => /prefers-color-scheme:\s*dark/.test(s));
+  return [html, ...css].join("\n");
 }
 
 export function formatPageReport(given: string, r: PageReport): string {
