@@ -27,6 +27,8 @@ export interface ChatDeps {
   abortSignal?: AbortSignal;
   /** Print "still waiting" after this long without output (default 15 s). */
   waitNoticeMs?: number;
+  /** Give up after this long with nothing from the model (default 3 minutes). */
+  stallMs?: number;
 }
 
 const MAX_APPROVAL_ROUNDS = 20;
@@ -81,27 +83,33 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
   for (let round = 0; round < MAX_APPROVAL_ROUNDS; round++) {
     let error: string | null = null;
     const logger = d.newLogger();
+    const stall = new AbortController();
+    const signal = d.abortSignal ? AbortSignal.any([d.abortSignal, stall.signal]) : stall.signal;
     const r = runAgent({
       model: d.model, agent: d.agent, skills: d.skills, tools: d.tools, approvalRequired: d.approvalRequired,
-      messages: [...history], logger, approvalSecret: d.approvalSecret, isActionTool: d.isActionTool, abortSignal: d.abortSignal,
+      messages: [...history], logger, approvalSecret: d.approvalSecret, isActionTool: d.isActionTool, abortSignal: signal,
     });
     const requests: { approvalId: string; toolName: string; input: unknown }[] = [];
     let lineOpen = false;
     const newline = () => { if (lineOpen) { io.write("\n"); lineOpen = false; } };
     // Never wait in silence: say so while the model (or a retry after a rate limit) takes long.
     let lastOutput = Date.now();
+    let lastPart = Date.now();
     const waitMs = d.waitNoticeMs ?? 15_000;
+    const stallMs = d.stallMs ?? 180_000;
     const timer = setInterval(() => {
+      if (Date.now() - lastPart >= stallMs && !stall.signal.aborted) stall.abort();
       if (Date.now() - lastOutput < waitMs) return;
       newline();
       io.write(style.dim(`  (still waiting for ${modelName}… Ctrl+C stops)\n`));
       lastOutput = Date.now();
     }, Math.min(waitMs, 1_000));
+    const stalledMessage = () => `No answer from ${modelName} for ${Math.round(stallMs / 1000)} seconds, so this message was stopped. The service may be overloaded or your free quota used up: try again in a minute, or another model with agent-builder edit <agent> --model provider:model`;
     let thinkingShown = false;
     let finishReason = "";
     try {
       for await (const part of r.stream) {
-        lastOutput = Date.now();
+        lastOutput = lastPart = Date.now();
         switch (part.type) {
           case "text-delta":
             if (!part.text) break;
@@ -116,7 +124,7 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
             finishReason = part.finishReason;
             break;
           case "abort":
-            error = "Stopped.";
+            error = stall.signal.aborted ? stalledMessage() : "Stopped.";
             break;
           case "tool-call":
             shownAnything = true;
@@ -144,7 +152,7 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
       usage.input += u.inputTokens ?? 0;
       usage.output += u.outputTokens ?? 0;
     } catch (e) {
-      error ??= d.abortSignal?.aborted ? "Stopped." : explainModelError(e, d.agent as never); // keep the provider's own error over the SDK's follow-up one
+      error ??= stall.signal.aborted ? stalledMessage() : d.abortSignal?.aborted ? "Stopped." : explainModelError(e, d.agent as never); // keep the provider's own error over the SDK's follow-up one
     } finally {
       clearInterval(timer);
     }
@@ -154,6 +162,7 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
         : `${modelName} sent back an empty answer${finishReason ? ` (finish reason: ${finishReason})` : ""}. Try again, or try another model with: agent-builder edit <agent> --model provider:model`;
     }
     if (error) {
+      logger.finish({ status: "error", steps: 0, inputTokens: usage.input, outputTokens: usage.output, error }); // no-op if the run already finished
       newline();
       io.write(error === "Stopped." ? style.yellow("Stopped.\n") : style.red(`Error: ${error}\n`));
       return { text, error, usage };

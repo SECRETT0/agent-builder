@@ -158,3 +158,17 @@ describe("a turn never ends or waits silently", () => {
     expect(r.error).toMatch(/stopped/i);
   });
 });
+
+describe("a model that stops responding", () => {
+  it("is_stopped_with_a_message_instead_of_hanging", async () => {
+    const s = setup([]);
+    const model = new MockLanguageModelV4({
+      doStream: async ({ abortSignal }) => ({
+        stream: new ReadableStream({ start(c) { abortSignal?.addEventListener("abort", () => c.error(Object.assign(new Error("aborted"), { name: "AbortError" }))); } }),
+      }),
+    });
+    const r = await chatTurn({ ...s.deps, model, stallMs: 80, waitNoticeMs: 20 }, [], "hi", s.io);
+    expect(r.error).toMatch(/no answer/i);
+    expect(s.out.join("")).toMatch(/no answer/i);
+  });
+});
