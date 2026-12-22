@@ -43,7 +43,7 @@ const { catalogWizard, saveCatalogConnection, searchCatalog, catalogNeeds } = aw
 const { authorizeConnection, SignInRequiredError } = await import("../src/lib/oauth");
 const { browserCommand } = await import("../src/lib/cli/open-url");
 const { setupWizard, checkKey } = await import("../src/lib/cli/setup");
-const { MAIN_SKILLS, findMainSkill, mainSkillStatus, createAgentWithSkills, attachMainSkill } = await import("../src/lib/main-skills");
+const { MAIN_SKILLS, UPCOMING_MAIN_SKILL_FOLDERS, findMainSkill, mainSkillStatus, createAgentWithSkills, attachMainSkill } = await import("../src/lib/main-skills");
 const { runDoctor } = await import("../src/lib/doctor");
 const { SEED_AGENT_ID } = await import("../src/lib/seed");
 const { isSignedIn } = await import("../src/lib/oauth");
@@ -673,7 +673,7 @@ try {
       say(style.dim(`  ${COMING_SOON}`));
       const inMain = new Set(MAIN_SKILLS.flatMap((m) => m.skills));
       say(`\n${style.bold("Microskills")} ${style.dim("(small single tasks)")}`);
-      for (const sk of skills.filter((x) => !MAIN_SKILLS.some((m) => m.skills.length === 1 && m.skills[0] === x.name))) say(`  ${sk.name.padEnd(18)} ${style.dim(sk.description.length > 100 ? `${sk.description.slice(0, 99)}…` : sk.description)}${inMain.has(sk.name) ? style.dim(" (part of a main skill)") : ""}`);
+      for (const sk of skills.filter((x) => !UPCOMING_MAIN_SKILL_FOLDERS.includes(x.name) && !MAIN_SKILLS.some((m) => m.skills.length === 1 && m.skills[0] === x.name))) say(`  ${sk.name.padEnd(18)} ${style.dim(sk.description.length > 100 ? `${sk.description.slice(0, 99)}…` : sk.description)}${inMain.has(sk.name) ? style.dim(" (part of a main skill)") : ""}`);
       for (const sk of invalid) say(style.yellow(`  ${sk.folder}: ${sk.error}`));
       say(style.dim(`\nAdd one to an agent: ${BIN} edit <agent> --add-skill <name>`));
       break;

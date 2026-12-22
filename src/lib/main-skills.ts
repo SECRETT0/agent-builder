@@ -32,8 +32,8 @@ export const MAIN_SKILLS: MainSkill[] = [
     skills: ["build-website"],
     connectors: ["site-check", "files"],
     instructions:
-      "When building websites, write plain HTML, CSS and JavaScript files in the sandbox folder. " +
-      "After writing or changing a page, check it with the site-check tools and fix the problems they report before saying it's done.",
+      "When building websites, save and check pages with the site-check save_site tool, which writes all the files, checks them and returns screenshots in one call. " +
+      "Fix the problems it reports before saying the site is done.",
     maxSteps: 40,
   },
   {
@@ -57,6 +57,9 @@ export const MAIN_SKILLS: MainSkill[] = [
     maxSteps: 10,
   },
 ];
+
+/** Skill folders that will become main skills but aren't offered yet; not listed as microskills. */
+export const UPCOMING_MAIN_SKILL_FOLDERS = ["deep-research", "write-content", "analyze-data", "plan-campaign"];
 
 export const findMainSkill = (id: string) => MAIN_SKILLS.find((m) => m.id === id.trim().toLowerCase());
 
