@@ -39,17 +39,30 @@ Screenshots reach the model with Anthropic, OpenAI, Google and xAI, if the chose
 
 ## How they were tested
 
-Each skill was compared with **the same model without it**, on the same briefs, in December 2026. Two separate judges scored every pair out of 100 without knowing which was which, with the sides swapped between them. The briefs were new, realistic and had traps in them: duplicated rows, a date on the wrong weekday, a claim that isn't true. "Large" is Claude Sonnet 5.6, "small" is Claude Haiku 5.5. The figures are averages over the briefs the skill wasn't adjusted to, unless it says otherwise.
+Each skill was compared with **the same model without it**, on the same jobs, in December 2026. Two separate judges scored every pair out of 100 without knowing which was which, with the sides swapped between them. The jobs were new, realistic and had traps in them: duplicated rows, a date on the wrong weekday, a claim that isn't true.
 
-| Skill | Small model: with / without | Large model: with / without | In short |
+**The largest round: ten new jobs per skill, small model (Claude Haiku 5.5).** The skills were frozen before the jobs were written.
+
+| Skill | Average with / without | Lowest and highest with it | Without it | Won, level, lost | In short |
+|---|---|---|---|---|---|
+| `build-website` | 74 / 61 | 54 to 83 | 48 to 70 | 8, 1, 1 | Clearly better |
+| `analyze-data` | 76 / 74 | 58 to 84 | 60 to 82 | 7, 0, 3 | Better more often than not, by a little |
+| `write-content` | 75 / 73 | 50 to 86 | 65 to 79 | 6, 0, 4 | Little difference, and less even |
+| `deep-research` | 70 / 68 | 63 to 81 | 55 to 78 | 5, 0, 5 | No clear difference |
+| `plan-campaign` | 66 / 67 | 55 to 77 | 60 to 74 | 5, 0, 5 | No difference |
+
+**After fixing what those jobs showed, on fresh jobs again:**
+
+| Skill | Jobs | Average with / without | Won, level, lost |
 |---|---|---|---|
-| `build-website` | 82 / 67 (1 brief) | 84 / 79 (2) | Better on both |
-| `plan-campaign` | 79 / 61 (1) | 84 / 82 (2) | Much better on the small one, level on the large one |
-| `analyze-data` | 76 / 63 (4) | 87 / 88 (4) | Better on all four briefs with the small one, level on the large one |
-| `deep-research` | 78 / 75 (2) | 81 / 83 (4) | About level on both |
-| `write-content` | 64 / 62 (2) | 84 / 84 (2) | About level on both. Including two briefs it was adjusted to: 71 / 67 on the small one |
+| `analyze-data` | 4 | 78 / 66 | 3, 1, 0 |
+| `plan-campaign` | 8 | 69 / 64 | 5, 1, 2 |
+| `write-content`, first fix | 4 | 70 / 70 | 1, 0, 3 |
+| `write-content`, second fix | 6 | 75 / 71 | 5, 0, 1 |
 
-A difference of 2 is nothing, and on one or two briefs even 5 can be luck.
+A single job swings by 10 points or more either way, so an average over four to ten jobs can still be off by several points. Only the website result is large enough to be sure of.
+
+**Earlier, on a larger model** (Claude Sonnet 5.6, two to four jobs per skill, before these fixes): websites 84 / 79, campaigns 84 / 82, data 87 / 88, research 81 / 83, writing 84 / 84. Apart from websites the skills made no real difference there. A better model gains more than a skill does.
 
 Requests to the model per job, as the test runs counted them, including two or three for reading the instructions: writing 5 to 7, websites 6 for one page and up to 19 for four, campaigns 7 to 13, research 8 to 13 (up to 23 when pages wouldn't load), data 7 to 15.
 
@@ -59,9 +72,11 @@ What the rounds taught us:
 - The large model already does careful research and analysis by itself. There the skill mainly keeps the number of requests down and the result in one document.
 
 Read these results with care:
-- Each brief was run once per version, and the judges are Claude models too.
+- Each job was run once per version, and the judges are Claude models too. No person has scored them.
+- Three test runs with a skill or without one were cut short or stopped early. Two had already saved everything and were scored as they were; one campaign run with the skill had not, and was run again.
+- Some research runs, with and without the skill, met an hourly limit on opening web pages.
 - The model without the skill could run Python and make its own PDFs. An agent in Agent Builder can't, so in practice the gap should be wider, above all for data.
-- After the last scores, small faults were fixed that the judges had found: the Call button on phones, dates on charts, and a rule for notices. Those fixes have tests or are one line of text, but weren't scored.
+- After the last scores, lines were added to three skills for faults the judges had found: references and quiet hours (writing, campaigns), and recommended steps that break the rule being asked about (research). Those haven't been scored.
 - Nothing has been scored on a Gemini or a local model in these rounds, or on Windows or macOS.
 - An earlier five-page site, built with a small Claude model, scored 70 against 84 for one by Claude Code. The skill has changed a lot since; that comparison hasn't been repeated.
 
