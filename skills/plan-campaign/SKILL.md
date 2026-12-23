@@ -19,11 +19,12 @@ Read everything the user gave you. You need to know what is sold, to whom roughl
 
 ## 2. Can it work?
 
-Work backwards from one goal with a number and a date: how many people each source has to bring, with a low, middle and high case. Use past rates where they exist and label the rest as assumptions. If the goal is out of reach, say so and name one that isn't.
+Work backwards from one goal with a number and a date: how many people each source has to bring, with a low, middle and high case. Use past rates where they exist and label the rest as assumptions. When helpers sell, each one's share times the number of helpers has to reach the goal: 24 singers with 158 seats left is 7 each, not 3. If the goal is out of reach, say so and name one that isn't.
 
 **Then find the shortest way there**, before any channel:
 - *What is really missing?* Empty seats, or money, or repeat visits? If seats are empty, the people who have already paid and not come (vouchers, unused sessions, lapsed members) fill them soonest, so they get the first message. Whoever pays and doesn't come may also leave: write to them first of all, and take the likely leavers off the sums.
 - *Who already has these people in one place?* An employer's office manager, a school, a club, a trade body, a venue, the counter in the shop. A message to that one person, with something ready to forward, beats an ad to strangers.
+- *Who can come when it's quiet?* To fill dead hours, name the people free then (retired, shift workers, students, parents of small children) and write to them, not to everybody.
 - *Can the business cope?* What one person can serve in an hour, set against the goal.
 - *What proof is there?* If it already works for some customers, get one figure from them this week and lead with it.
 - *Asking for time, not money?* Break it into named jobs with hours and an end date ("treasurer, two hours a month, until March"), and ask 30 or 40 people one by one. Posters only back that up.
@@ -44,7 +45,7 @@ Check the plan against reality:
 - **Hours**: add up the work each week. Two volunteers can't make three posts a day.
 - **Money**: does each paid channel pay for itself at the price you expect? Test with a small part, decide on a set date, then spend. Keep some for the final stretch, when the goal falls due.
 - **Everything starts on day one**: posters, counter cards and the first message go out in the first days, not near the end. Nothing is judged by sales before there is anything to buy.
-- **Dates**: check every weekday against its date, and what else happens then. One start date, the same in every text and picture.
+- **Dates**: check every weekday against its date, and that "last days" goes out while there is still a day to use it, and what else happens then. One start date, the same in every text and picture.
 - **Other people**: whatever hangs on someone else (a speaker, a venue, a printer, a permission) gets a message to them at the top of the plan, with a deadline and what happens if they say no.
 - **Coming back**: if customers return, the campaign books the next visit during the first one, and the sums count it.
 

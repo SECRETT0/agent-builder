@@ -51,6 +51,7 @@ If the notes contradict themselves, such as a date that falls on another weekday
 - Letter, speech or notice to print: `save_report`, with `large_type` for older readers, poor eyesight or reading aloud. Few headings: a letter is a letter.
 - Notice to pin up: the most urgent thing to do as a very large headline, then a short table of dates, readable from two steps away.
 - Email, post, article: a text file ready to paste, with a subject line or title.
+- Letter for somebody else (a reference, a nomination): say what each fact shows about the job they want. A weakness in the notes goes in only with how it turned out, in one fair sentence; otherwise leave it out and tell the user.
 - Several versions: each stands alone and has what matters most.
 
 ## Check and hand over
