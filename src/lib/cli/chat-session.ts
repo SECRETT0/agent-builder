@@ -41,6 +41,17 @@ export interface ChatDeps {
   retryDelayMs?: number;
   /** Spaces model requests out (free tiers allow only a few a minute) and counts them. Shared across turns. */
   pace?: { minIntervalMs: number; last: number; requests: number };
+  /** Checks the finished work; problems go back to the agent (see chatTurn). */
+  review?: ReviewFn;
+  reviewRounds?: number;
+  /** The message that sends problems back to the agent (default: a plain list). */
+  reviewMessage?: (problems: ReviewProblem[]) => string;
+  /** When this job began: files changed since then are checked (default: this message). */
+  jobStartedMs?: number;
+  /** Text files the agent created or changed since a time, for the self-check. */
+  changedFiles?: (sinceMs: number) => { path: string; text: string }[];
+  /** Filled with this turn's tool calls (set by chatTurn). */
+  collect?: Map<string, ReviewCall>;
   /** Carry on from the messages already in history instead of sending userText. */
   resume?: boolean;
   /** Tried in order for the rest of the turn when the agent's model stays busy or rate-limited. */
@@ -127,12 +138,26 @@ const BIN_EDIT = (name?: string) => `proofhand edit "${name ?? "<agent>"}"`;
 
 export interface TurnResult {
   text: string; error: string | null; errorKind?: ModelErrorKind; usage: { input: number; output: number };
+  /** Self-check problems still open after the rounds of fixes. */
+  openProblems?: ReviewProblem[];
   /** The turn failed after finishing some steps; those are kept in history and it can carry on. */
   resumable?: boolean;
 }
 
 export interface Fallback { model: LanguageModel; modelId: string; onSwitch?: () => void }
 const fallbacksOf = (d: ChatDeps): Fallback[] => (d.fallback ? (Array.isArray(d.fallback) ? d.fallback : [d.fallback]) : []);
+
+/**
+ * How long the provider asks us to wait: a Retry-After header, or Gemini's RetryInfo
+ * ("retryDelay": "17s") in the error body. Null when it doesn't say.
+ */
+export function suggestedWaitMs(e: unknown): number | null {
+  const err = e as { responseHeaders?: Record<string, string>; responseBody?: string; message?: string };
+  const h = err?.responseHeaders ? Object.entries(err.responseHeaders).find(([k]) => k.toLowerCase() === "retry-after")?.[1] : undefined;
+  if (h && /^\d+(\.\d+)?$/.test(h.trim())) return Math.round(Number(h) * 1000);
+  const m = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(err?.responseBody ?? "") ?? /retry in (\d+(?:\.\d+)?)\s*s/i.exec(err?.message ?? "");
+  return m ? Math.round(Number(m[1]) * 1000) : null;
+}
 
 const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
   if (signal?.aborted) { reject(signal.reason); return; }
@@ -177,8 +202,10 @@ function retryingModel(
             if ((kind !== "busy" && kind !== "limit") || !fromServer || params.abortSignal?.aborted) throw e;
             // With a lighter model to fall back on, don't keep someone waiting on a busy one.
             const limit = state.level < chain.length ? Math.min(tries, 2) : tries;
+            if (kind === "limit" && d.pace) d.pace.minIntervalMs = Math.min(30_000, Math.round(d.pace.minIntervalMs * 1.5)); // slow down for the rest of the run
             if (attempt < limit) {
-              const wait = Math.min(base * 2 ** attempt, d.maxRetries !== undefined && d.maxRetries > 5 ? 60_000 : 30_000);
+              const asked = suggestedWaitMs(e);
+              const wait = asked !== null ? Math.min(asked + 500, 90_000) : Math.min(base * 2 ** attempt, d.maxRetries !== undefined && d.maxRetries > 5 ? 60_000 : 30_000);
               for (let left = wait; left > 0; left -= 1_000) {
                 notify.retry(e, attempt + 1, tries, left, left === wait);
                 await sleep(Math.min(1_000, left), params.abortSignal);
@@ -256,7 +283,65 @@ const DECLINED = "The user declined this. Don't try to make the change another w
 const announcedByGrants = new WeakMap<object, Set<string>>();
 const announcedFor = (g: object) => { let s = announcedByGrants.get(g); if (!s) announcedByGrants.set(g, (s = new Set())); return s; };
 
+/** A tool call of this turn, for the self-check. */
+export interface ReviewCall { name: string; input: unknown; output: string | null; error: string | null }
+export interface ReviewProblem { id?: string; kind?: string; message: string }
+export type ReviewFn = (work: {
+  request: string[]; calls: ReviewCall[]; files: { path: string; text: string }[]; reply: string; today: string;
+}) => ReviewProblem[] | Promise<ReviewProblem[]>;
+
+/** Tool output as text for the self-check: text parts joined, images left out. */
+function outputText(v: unknown): string | null {
+  if (v == null) return null;
+  if (typeof v === "string") return v;
+  const parts = Array.isArray(v) ? v : Array.isArray((v as { content?: unknown }).content) ? (v as { content: unknown[] }).content : null;
+  if (parts) return parts.map((p) => (p as { type?: string; text?: string }).type === "text" ? (p as { text: string }).text : "").filter(Boolean).join("\n");
+  return JSON.stringify(v);
+}
+
+const SELF_CHECK = "Self-check";
+const localDate = (t: Date) => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+
+/**
+ * One message from the person, then the self-check: when the agent stops, its work is reviewed
+ * (see ChatDeps.review). Problems go back to it as one message to fix, at most `reviewRounds`
+ * times (default 2), and whatever is still wrong after that is shown to the person.
+ */
 export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: string, io: TerminalIO): Promise<TurnResult> {
+  if (!d.review) return turnOnce(d, history, userText, io);
+  const started = d.jobStartedMs ?? Date.now();
+  const collect = d.collect ?? new Map<string, ReviewCall>(); // the CLI keeps one for the whole conversation
+  const dd = { ...d, collect };
+  let r = await turnOnce(dd, history, userText, io);
+  const usage = { ...r.usage };
+  const rounds = d.reviewRounds ?? 2;
+  for (let round = 0; ; round++) {
+    if (r.error || r.errorKind) break; // stopped, paused at the step limit, or failed: nothing finished to check
+    const request = history.filter((m) => m.role === "user" && typeof m.content === "string" && !m.content.startsWith(`[${SELF_CHECK}]`)).map((m) => m.content as string);
+    let problems: ReviewProblem[] = [];
+    try {
+      problems = await d.review({ request, calls: [...collect.values()], files: d.changedFiles?.(started) ?? [], reply: r.text, today: localDate(new Date()) });
+    } catch (e) { io.write(style.dim(`  (self-check skipped: ${(e as Error).message})\n`)); break; }
+    if (problems.length || round > 0) { // a clean first check isn't worth a run in the log
+      const log = d.newLogger();
+      log.event("self-check", { round, problems });
+      log.finish({ status: "completed", steps: 0, inputTokens: 0, outputTokens: 0 });
+    }
+    if (!problems.length) { if (round > 0) io.write(style.green("  ✓ Self-check passed.\n")); break; }
+    if (round >= rounds) {
+      io.write(style.yellow(`  Worth checking (the self-check still flags these after ${rounds} rounds of fixes; it can be wrong):\n${problems.map((p) => `   - ${p.message}`).join("\n")}\n`));
+      r = { ...r, openProblems: problems };
+      break;
+    }
+    io.write(style.dim(`  Self-check: ${problems.length === 1 ? "1 thing" : `${problems.length} things`} to fix (round ${round + 1} of ${rounds}):\n${problems.map((p) => `   - ${p.message}`).join("\n")}\n`));
+    const note = `[${SELF_CHECK}] ${d.reviewMessage ? d.reviewMessage(problems) : `A check of your work found:\n${problems.map((p, i) => `${i + 1}. ${p.message}`).join("\n")}\nFix these in the files themselves, then reply with what you changed.`}`;
+    r = await turnOnce(dd, history, note, io);
+    usage.input += r.usage.input; usage.output += r.usage.output;
+  }
+  return { ...r, usage };
+}
+
+async function turnOnce(d: ChatDeps & { collect?: Map<string, ReviewCall> }, history: ModelMessage[], userText: string, io: TerminalIO): Promise<TurnResult> {
   if (!d.resume) history.push({ role: "user", content: userText });
   let text = "";
   const usage = { input: 0, output: 0 };
@@ -282,6 +367,14 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
     const warnings: string[] = [];
     const logger: RunLogger = {
       event: (type, payload) => {
+        const pl = payload as { toolCallId?: string; toolName?: string; input?: unknown; output?: unknown; error?: unknown };
+        if (d.collect && pl?.toolCallId && (type === "tool-call" || type === "tool-result" || type === "tool-error")) {
+          const c = d.collect.get(pl.toolCallId) ?? { name: pl.toolName ?? "", input: undefined as unknown, output: null as string | null, error: null as string | null };
+          if (type === "tool-call") c.input = pl.input;
+          if (type === "tool-result") c.output = outputText(pl.output);
+          if (type === "tool-error") c.error = String(pl.error);
+          d.collect.set(pl.toolCallId, c);
+        }
         if (type === "unverified-claim") warnings.push((payload as { message?: string })?.message ?? "The agent claims something it didn't do.");
         if (type === "tool-result" || type === "tool-error") {
           turnOutcomes.push({ toolName: (payload as { toolName: string }).toolName, ok: type === "tool-result" });
