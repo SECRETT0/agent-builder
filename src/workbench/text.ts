@@ -140,7 +140,7 @@ const some = <T,>(items: T[], show: (t: T) => string, max = 8) =>
   items.slice(0, max).map(show).join("; ") + (items.length > max ? `; and ${items.length - max} more` : "");
 const clip = (s: string, n = 70) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 /** "Thursday 26 February 2027" is a Friday. Only dates with a year can be checked. */
 export function wrongWeekdays(text: string): string[] {
@@ -151,6 +151,31 @@ export function wrongWeekdays(text: string): string[] {
   };
   for (const m of text.matchAll(new RegExp(`\\b${day}(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${month},?\\s+(20\\d\\d)\\b`, "gi"))) test(m[0], m[1], Number(m[2]), m[3], Number(m[4]));
   for (const m of text.matchAll(new RegExp(`\\b${day}${month}\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(20\\d\\d)\\b`, "gi"))) test(m[0], m[1], Number(m[3]), m[2], Number(m[4]));
+  return [...out];
+}
+
+export const MONTH = "Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?";
+export const DAY = "Mon|Tues?|Wed(?:nes)?|Thu(?:rs?)?|Fri|Sat(?:ur)?|Sun";
+export const monthIndex = (m: string) => ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(m.slice(0, 3).toLowerCase());
+/** A date without a year means the nearest one: up to three months back, otherwise the next to come. */
+export function yearOf(day: number, month: number, today: Date): number {
+  const y = today.getUTCFullYear();
+  for (const year of [y - 1, y, y + 1]) if (Date.UTC(year, month, day) >= today.getTime() - 92 * 864e5) return year;
+  return y + 1;
+}
+export const spell = (d: Date) => `${d.getUTCDate()} ${["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+
+/** Weekday and date pairs that don't exist, with or without a year. */
+export function weekdayFaults(text: string, today: string): string[] {
+  const now = new Date(`${today}T00:00:00Z`), out = new Set<string>();
+  for (const w of wrongWeekdays(text)) out.add(w);
+  const test = (whole: string, d: string, date: number, m: string) => {
+    const month = monthIndex(m), at = new Date(Date.UTC(yearOf(date, month, now), month, date));
+    if (at.getUTCDate() !== date) { out.add(`"${whole.trim()}" doesn't exist`); return; }
+    if (!WEEKDAYS[at.getUTCDay()].toLowerCase().startsWith(d.slice(0, 3).toLowerCase())) out.add(`"${whole.trim()}": ${spell(at)} is a ${WEEKDAYS[at.getUTCDay()]}`);
+  };
+  for (const m of text.matchAll(new RegExp(`\\b(${DAY})(?:day)?,?\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTH})\\b(?!\\.?,?\\s+20\\d\\d)`, "gi"))) test(m[0], m[1], Number(m[2]), m[3]);
+  for (const m of text.matchAll(new RegExp(`\\b(${DAY})(?:day)?,?\\s+(${MONTH})\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?!,?\\s+20\\d\\d)`, "gi"))) test(m[0], m[1], Number(m[3]), m[2]);
   return [...out];
 }
 
@@ -177,7 +202,7 @@ export function notUsed(draft: string, notes: string): string[] {
   return out;
 }
 
-export function checkText(source: string, opts: { maxWords?: number; minWords?: number; evidence?: string } = {}): TextReport {
+export function checkText(source: string, opts: { maxWords?: number; minWords?: number; evidence?: string; /** ISO date, for dates without a year. */ today?: string } = {}): TextReport {
   const lines = proseLines(source);
   const sents = sentences(source);
   const words = countWords(lines.join("\n"));
@@ -191,7 +216,8 @@ export function checkText(source: string, opts: { maxWords?: number; minWords?: 
   if (opts.maxWords && words > opts.maxWords) findings.push(`Too long: ${words} words, limit ${opts.maxWords}. Cut ${words - opts.maxWords}.`);
   if (opts.minWords && words < opts.minWords) findings.push(`Too short: ${words} words, minimum ${opts.minWords}.`);
 
-  const days = wrongWeekdays(lines.join("\n")), noted = opts.evidence ? wrongWeekdays(opts.evidence) : [];
+  const today = opts.today ?? new Date().toISOString().slice(0, 10);
+  const days = weekdayFaults(lines.join("\n"), today), noted = opts.evidence ? weekdayFaults(opts.evidence, today) : [];
   if (days.length) findings.push(`Dates that can't be right: ${some(days, String, 5)}. Find out which is meant, and tell the user`);
   else if (noted.length) findings.push(`The user's notes have a date that can't be right: ${some(noted, String, 5)}. Use the one that fits the rest, and tell the user`);
 

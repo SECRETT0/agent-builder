@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import { hasMarker, withoutKit } from "./site-kit";
-import { checkHonesty, inventedDetails, missingFacts } from "./honesty";
+import { checkHonesty, inventedDetails, inventedPrices, missingFacts } from "./honesty";
 import type { Root } from "./root";
 
 /**
@@ -137,6 +137,8 @@ export async function checkPage(root: Root, given: string, o: PageOptions): Prom
     const known = o.known ?? o.facts ?? [], text = await d.page.evaluate(() => document.body.innerText);
     const given = (c: string) => { const m = missingFacts([c], known.join("\n")); return !m.gone.length && !m.partly.length; };
     r.broken.push(...honest.broken); r.claims.push(...honest.claims.filter((c) => !given(c)));
+    const prices = known.length ? inventedPrices(text, known) : [];
+    if (prices.length) r.broken.push(`Prices the user never gave: ${prices.slice(0, 8).join(", ")}. Customers would hold them to these. If the user did give them, add them to facts. If not, take the prices off the page (say what is sold, without a price) and ask for them at the end`);
     if (known.length) r.claims.push(...inventedDetails(text, known).filter((c) => !r.claims.includes(c)));
     if (hasMarker(source)) r.broken.push("The site-kit marker is still in the file, so the page has no styles. Only save_site puts them in: call it with one small edit to this file.");
     const shown = (await d.page.evaluate(() => document.body.innerText)).toLowerCase();
@@ -242,6 +244,16 @@ function inspectDesign(): string[] {
     const seen = [...s.querySelectorAll("h1, h2, h3, p, li, td, dd, input, select, svg, img, .btn")].filter((e) => !e.closest(".btn") || e.classList.contains("btn")).map((e) => { const r = document.createRange(); r.selectNodeContents(e); const b = /^(?:H\d|P)$/.test(e.tagName) ? r.getBoundingClientRect() : e.getBoundingClientRect(); return b.width ? b.right : 0; });
     return seen.length > 0 && Math.max(...seen) < innerWidth * 0.62 && s.getBoundingClientRect().height < 700;
   });
+  // A first screen with words on one side and next to nothing on the other.
+  const hero = document.querySelector("main .hero, main > section, body > section");
+  if (hero && !hero.querySelector(".scene, img, video, canvas, picture") && getComputedStyle(hero).backgroundImage === "none") {
+    const mid = innerWidth * 0.62, floor = Math.min(hero.getBoundingClientRect().bottom, 900), all = [...hero.querySelectorAll("*")];
+    const beside = all.filter((e) => { const b = e.getBoundingClientRect(); return b.left > innerWidth * 0.45 && b.width > 0 && b.height > 0 && b.top < floor; });
+    const says = beside.some((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())) || beside.some((e) => e.matches("svg, input, table"));
+    const solid = beside.some((e) => { const b = e.getBoundingClientRect(), c = getComputedStyle(e); return b.width > 120 && b.height > 80 && (!clear(c.backgroundColor) || c.backgroundImage !== "none" || parseFloat(c.borderTopWidth) > 0); });
+    const reach = Math.max(0, ...all.filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())).map((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right; }));
+    if (!says && !solid && reach < mid && hero.getBoundingClientRect().height > 300) out.push("The right half of the first screen is empty, or holds only a few thin lines. It's the first thing a visitor sees. Put something with facts there, such as the opening hours as a table, the price list, or the main offer in a frame: <div class=\"frame arch\"><p>…</p><b>…</b><p>…</p></div>");
+  }
   if (hollow.length > 1) out.push(`${hollow.length} sections are a little text on the left with nothing on the right: ${hollow.slice(0, 4).map((s) => `"${(s.querySelector("h2, h3")?.textContent ?? "").trim().slice(0, 30)}"`).join(", ")}. Join two of them side by side (split), give one a scene, or leave one out`);
   if (h1) {
     const lines = Math.round(h1.getBoundingClientRect().height / parseFloat(getComputedStyle(h1).lineHeight));

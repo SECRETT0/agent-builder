@@ -60,6 +60,14 @@ export function missingFacts(facts: string[], visible: string): { gone: string[]
   return { gone, partly };
 }
 
+/** Prices on the page that the list of facts doesn't have. A customer will ask to pay them. */
+export function inventedPrices(visible: string, facts: string[]): string[] {
+  const value = (p: string) => Number(p.replace(/[^\d.]/g, "").replace(/\.$/, "")), known = facts.join("\n");
+  const given = new Set((known.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map(value)), base = [...given].filter((n) => n > 0).slice(0, 40);
+  const worked = (v: number) => base.some((a) => base.some((b) => [a * b, a + b, a - b, a / b].some((x) => Math.abs(x - v) < 0.006)));
+  return uniq([...visible.matchAll(/[£$€]\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d{2})?\s?(?:€|euros?\b|pounds\b|dollars\b)/g)].map((m) => m[0])).filter((p) => value(p) > 0 && !given.has(value(p)) && !worked(value(p)));
+}
+
 /**
  * Concrete things a page says that the list of facts doesn't cover: relatives, quotations,
  * measurements, and what is provided. Invented detail is what light models add most, and the

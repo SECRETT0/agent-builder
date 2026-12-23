@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkHonesty, missingFacts } from "@/workbench/honesty";
+import { checkHonesty, inventedPrices, missingFacts } from "@/workbench/honesty";
 
 const today = new Date("2026-12-22T12:00:00Z");
 const broken = (source: string, visible = "") => checkHonesty(source, visible, today).broken.join("\n");
@@ -44,4 +44,8 @@ describe("a page's honesty", () => {
     expect(missingFacts(["closed Sunday", "opened in 2019", "Full Service £140", "Mon-Fri 7:30am-6pm", "Maya Okafor", "90-day guarantee", "Safety Check £25", "full service for two bikes, three days"], page)).toEqual({ gone: ["closed Sunday", "opened in 2019", "Safety Check £25"], partly: ["full service for two bikes, three days (not found: two, bikes)"] });
     expect(missingFacts(["closed Sunday"], `${page}\nSunday: closed`)).toEqual({ gone: [], partly: [] });
   });
+});
+
+it("lists_prices_nobody_gave_but_not_totals_made_from_given_ones", () => {
+  expect(inventedPrices("Rye £5.00, sourdough £4.50. Two for £9.", ["sourdough £4.50"])).toEqual(["£5.00"]);
 });

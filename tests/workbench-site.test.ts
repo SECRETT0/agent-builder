@@ -39,14 +39,26 @@ describe("saving a site", () => {
     expect(fs.readFileSync(path.join(dir, "crumb/index.html"), "utf8")).toBe("<h1>Bread $& more</h1>");
   });
 
-  it("saves_nothing_when_one_edit_does_not_match_or_matches_twice", () => {
+  it("keeps_the_good_edits_and_shows_the_real_text_for_one_that_fails", () => {
     const root = new Root(dir);
-    saveSiteFiles(root, [{ path: "a.css", content: "x{} y{} y{}" }], []);
-    for (const find of ["z{}", "y{}"]) {
-      expect(() => saveSiteFiles(root, [{ path: "b.css", content: "new" }], [{ path: "a.css", find: "x{}", replace: "w{}" }, { path: "a.css", find, replace: "" }])).toThrow(/Nothing was saved/);
-    }
-    expect(fs.readFileSync(path.join(dir, "a.css"), "utf8")).toBe("x{} y{} y{}");
-    expect(fs.existsSync(path.join(dir, "b.css"))).toBe(false);
+    saveSiteFiles(root, [{ path: "a.css", content: "x{} y{} y{}\n.price-list { color: red; }\n" }], []);
+    const { notes } = saveSiteFiles(root, [], [{ path: "a.css", find: "x{}", replace: "w{}" }, { path: "a.css", find: "y{}", replace: "" }, { path: "a.css", find: ".price-list { color: blue; margin: 0 }", replace: "z" }]);
+    expect(fs.readFileSync(path.join(dir, "a.css"), "utf8")).toContain("w{} y{} y{}");
+    expect(notes.join()).toMatch(/NOT MADE: 2 of 3 edits[\s\S]*appears 2 times[\s\S]*nearest line in the file is: \.price-list \{ color: red; \}/);
+  });
+
+  it("saves_nothing_and_says_so_when_no_edit_can_be_placed", () => {
+    const root = new Root(dir);
+    saveSiteFiles(root, [{ path: "a.css", content: "x{}" }], []);
+    expect(() => saveSiteFiles(root, [], [{ path: "a.css", find: "z{}", replace: "" }])).toThrow(/Nothing was saved/);
+  });
+
+  it("finds_text_whose_spacing_or_quotes_differ_but_not_other_words", () => {
+    const root = new Root(dir);
+    saveSiteFiles(root, [{ path: "a.html", content: '<li>\n  <b>Rye</b>\n  <strong>£5</strong>\n</li>' }], []);
+    saveSiteFiles(root, [], [{ path: "a.html", find: "<li><b>Rye</b> <strong>£5</strong></li>", replace: "<li><b>Rye</b></li>" }]);
+    expect(fs.readFileSync(path.join(dir, "a.html"), "utf8")).toBe("<li><b>Rye</b></li>");
+    expect(() => saveSiteFiles(root, [], [{ path: "a.html", find: "<b>Ryes</b>", replace: "" }])).toThrow(/isn't there/);
   });
 
   it("refuses_paths_outside_the_folder_links_and_other_file_types", () => {

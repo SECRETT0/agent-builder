@@ -3,7 +3,7 @@ import path from "node:path";
 import { McpServer, type RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { checkAds } from "./campaign";
-import { chartSvg } from "./chart";
+import { chartSvg, partMonth } from "./chart";
 import { checkFigures, toMarkdown, Workbook, writeWorkbook } from "./data";
 import { checkPage, formatPageReport, pageImage, pagePdf, viewPage } from "./page";
 import { pictures, reportHtml, reviewReport } from "./report";
@@ -101,10 +101,15 @@ export function createWorkbenchServer(o: WorkbenchOptions): McpServer {
     inputSchema: { path: file("Where to save it, ending in .svg"), files, sql, kind: z.enum(["bar", "line"]), title: z.string().min(1).max(200).describe("The finding, as a sentence"), subtitle: z.string().max(300).optional().describe("What is measured, unit and period"), source: z.string().max(200).optional(), highlight: z.string().max(200).optional().describe("Bar charts: the one label to colour"), marks: z.array(z.object({ from: z.string().max(40), to: z.string().max(40).optional(), label: z.string().min(1).max(60) })).max(4).optional().describe('Line charts: point out what happened when, such as [{"from": "2026-03", "label": "New prices"}, {"from": "2026-04", "to": "2026-06", "label": "Shop front closed"}]') }, annotations: writes,
   }, async ({ path: p, files: f, sql: s, ...c }) => {
     const target = root.writable(p, ".svg");
-    const svg = withData(f, (wb) => { const r = wb.query(s, 500); return chartSvg({ ...c, columns: r.columns, rows: r.rows }); });
+    let note = "";
+    const svg = withData(f, (wb) => { const r = wb.query(s, 500); note = partMonth(r.rows, wb.lastDay()) ?? "";
+      // Said on the picture itself: a report can forget to.
+      if (note) note = `The last month is not complete: ${note.charAt(0).toLowerCase()}${note.slice(1)}.`;
+      return chartSvg({ ...c, subtitle: note ? `${c.subtitle ? `${c.subtitle.replace(/\.?\s*$/, ". ")}` : ""}${note}` : c.subtitle, columns: r.columns, rows: r.rows });
+    });
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, svg);
-    return text(`Saved ${root.relative(target)}`);
+    return text(`Saved ${root.relative(target)}${note ? `. ${note} The chart says so. Don't call it a fall in the report: compare full months, or the same days of both months.` : ""}`);
   });
 
   server.registerTool("save_report", {

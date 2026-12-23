@@ -1,0 +1,7 @@
+[
+  { "skill": "build-website", "request": "Make a one-page site for Tideline, my kayak hire on the beach at Seahouses. Two hours in a single is £28, a double is £45. Open April to October, 9 to 5, weather permitting. Under 12s have to be in a double with an adult. People book by ringing 01632 960 188.", "files": [] },
+  { "skill": "deep-research", "request": "My landlord wants to put the rent up on our flat in Bristol from £1,150 to £1,400 a month. We're on a rolling monthly tenancy. Can he do that, and what should we do? A short report with sources, please.", "files": [] },
+  { "skill": "analyze-data", "request": "bookings.csv is every class at our studio since July. Which classes are worth keeping, and is anything going wrong? A report and an Excel file, please.", "files": ["bookings.csv"] },
+  { "skill": "write-content", "request": "Turn notes-allotment.txt into a piece for our newsletter, about 400 words.", "files": ["notes-allotment.txt"] },
+  { "skill": "plan-campaign", "request": "Help me get 40 people to our February repair cafe. My notes are in notes-repair-cafe.txt.", "files": ["notes-repair-cafe.txt"] }
+]

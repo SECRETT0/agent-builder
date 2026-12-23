@@ -24,7 +24,7 @@ Then write it in one go, as one person talking to another.
 - **Particular, not general.** 212 cans at the wall, not "teething problems". A sentence that would fit anybody else's piece goes.
 - **It starts where it gets interesting and ends on a good line.** No background first, no summary, moral or slogan last.
 - **Bad news**: say sorry, then what happens, when, and what it means for them, all near the top. Then why, what comes instead, who to talk to. Thank them like a person would. Something given to make up for a fault is never "a thank you".
-- **The right length**: the user's limit counts. Otherwise an article is 600 to 1,000 words, a newsletter 200 to 400, a letter one page, an email under 250, a post under 120, a speech 130 words a minute.
+- **The right length**: the user's number counts, within a tenth. Plan it before you write: 700 words is seven or eight paragraphs of 90, so give each a different thing from the notes, told in full. A first draft usually comes out at two thirds; have it counted, and never say it meets the length unless it was. Otherwise an article is 600 to 1,000 words, a newsletter 200 to 400, a letter one page, an email under 250, a post under 120, a speech 130 words a minute.
 
 ## From notes to a line
 
@@ -38,7 +38,7 @@ The notes say what happened. The line says it the way this person would, and add
 
 The first is a shop owner's aside, the second a fond detail turned round, the third a request with its reason. Do this for the two or three best things in the notes and tell the rest plainly. **Joke only where their notes already joke**, and never about something the reader has suffered from: a letter to tenants about a broken lift, sad news and an apology get the plain facts and no wit.
 
-Wishes about the piece ("keep it short", "I don't want to cry", "don't go into it") are for you, and are never said in it.
+Wishes about the piece ("keep it short", "I don't want to cry", "no 'unleash your creativity' stuff") are for you, and are never said in it, not even to disagree with them.
 
 ## Never invent
 

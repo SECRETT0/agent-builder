@@ -7,7 +7,7 @@
  * The rules look for faults light models make often. They miss things, and now and then flag
  * something that is fine, which is why each one says what to do if it is.
  */
-import { countWords, proseLines, squash, unsupported, wrongWeekdays } from "../workbench/text";
+import { countWords, DAY, monthIndex, MONTH, proseLines, spell, squash, unsupported, weekdayFaults, WEEKDAYS as DAYS, yearOf } from "../workbench/text";
 
 export interface ReviewCall { name: string; input: unknown; output: string; error?: boolean }
 export interface ReviewFile { path: string; text: string }
@@ -29,7 +29,7 @@ const bare = (name: string) => name.split("__").at(-1)!.split(".").at(-1)!.toLow
 const inputText = (c: ReviewCall) => (typeof c.input === "string" ? c.input : JSON.stringify(c.input ?? "")) ?? "";
 /** `kind` is stable, for logs and for counting repeats; `text` is for the agent and the person. */
 export interface Problem { kind: ProblemKind; text: string }
-export type ProblemKind = "not-delivered" | "ads-missing" | "gaps-untold" | "length" | "few-sources" | "made-up-links" | "unlinked-sources" | "no-running-cost" | "unqueried-share" | "unqueried-amount" | "unproved-trend" | "wrong-weekday" | "start-day" | "start-day-clash" | "made-up-price" | "made-up-promise" | "banned-phrase" | "number-not-in-notes" | "quote-not-in-notes" | "overclaim";
+export type ProblemKind = "not-delivered" | "ads-missing" | "gaps-untold" | "length" | "few-sources" | "made-up-links" | "unlinked-sources" | "no-running-cost" | "unqueried-share" | "unqueried-amount" | "unproved-trend" | "wrong-weekday" | "start-day" | "start-day-clash" | "made-up-price" | "made-up-promise" | "banned-phrase" | "number-not-in-notes" | "quote-not-in-notes" | "overclaim" | "too-few-places" | "refunds-unread";
 const clip = (s: string, n = 90) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const list = (xs: string[], n = 6) => { const u = [...new Set(xs)]; return u.slice(0, n).join("; ") + (u.length > n ? `; and ${u.length - n} more` : ""); };
 const quoted = (xs: string[], n = 6) => list(xs.map((x) => `"${clip(x)}"`), n);
@@ -70,33 +70,6 @@ function lengthProblem(o: ReviewInput): Problem | null {
 
 // ---------- dates ----------
 
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTH = "Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?";
-const DAY = "Mon|Tues?|Wed(?:nes)?|Thu(?:rs?)?|Fri|Sat(?:ur)?|Sun";
-const monthIndex = (m: string) => ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(m.slice(0, 3).toLowerCase());
-
-/** A date without a year means the nearest one: up to three months back, otherwise the next to come. */
-function yearOf(day: number, month: number, today: Date): number {
-  const y = today.getUTCFullYear();
-  for (const year of [y - 1, y, y + 1]) if (Date.UTC(year, month, day) >= today.getTime() - 92 * 864e5) return year;
-  return y + 1;
-}
-const spell = (d: Date) => `${d.getUTCDate()} ${["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][d.getUTCMonth()]} ${d.getUTCFullYear()}`;
-
-/** Weekday and date pairs that don't exist, with or without a year. */
-export function weekdayFaults(text: string, today: string): string[] {
-  const now = new Date(`${today}T00:00:00Z`), out = new Set<string>();
-  for (const w of wrongWeekdays(text)) out.add(w);
-  const test = (whole: string, d: string, date: number, m: string) => {
-    const month = monthIndex(m), at = new Date(Date.UTC(yearOf(date, month, now), month, date));
-    if (at.getUTCDate() !== date) { out.add(`"${whole.trim()}" doesn't exist`); return; }
-    if (!DAYS[at.getUTCDay()].toLowerCase().startsWith(d.slice(0, 3).toLowerCase())) out.add(`"${whole.trim()}": ${spell(at)} is a ${DAYS[at.getUTCDay()]}`);
-  };
-  for (const m of text.matchAll(new RegExp(`\\b(${DAY})(?:day)?,?\\s+(?:the\\s+)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTH})\\b(?!\\.?,?\\s+20\\d\\d)`, "gi"))) test(m[0], m[1], Number(m[2]), m[3]);
-  for (const m of text.matchAll(new RegExp(`\\b(${DAY})(?:day)?,?\\s+(${MONTH})\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?!,?\\s+20\\d\\d)`, "gi"))) test(m[0], m[1], Number(m[3]), m[2]);
-  return [...out];
-}
-
 /** The day something starts, when the person or the text gives exactly one. */
 function startDate(text: string, today: string): Date | null {
   const now = new Date(`${today}T00:00:00Z`), found = new Map<number, Date>();
@@ -121,6 +94,17 @@ function dateProblems(o: ReviewInput, written: string, given: string): Problem[]
     out.push({ kind: "start-day-clash", text: `${spell(start)}, the start date, is a ${day}, but the person says it is held on ${[...new Set(held)].map((h) => DAYS.find((d) => d.toLowerCase().startsWith(h))).join(" and ")}. Don't choose for them: keep their date, and point this out near the top of your message so they can correct it.` });
   }
   return out;
+}
+
+/** Twenty places wanted, but two classes of six: the sum the person will be glad somebody did. */
+function capacityProblem(o: ReviewInput, written: string, given: string): Problem | null {
+  const wanted = Math.max(0, ...[...given.matchAll(/\b(\d{1,4})\s+(?:places|spaces|seats|spots|people|students)\b(?!\s*(?:max|each|per|a |at most))/gi)].map((m) => Number(m[1])));
+  const size = Number(given.match(/\b(\d{1,3})\s+(?:people|places|students|per class|a class|in a class)\s*(?:max\w*|at most|each|per (?:class|session)|a (?:class|session))/i)?.[1] ?? given.match(/\b(?:max(?:imum)?(?: of)?|up to|only)\s+(\d{1,3})\s+(?:people\s+)?(?:per|in a|a|each)\s+(?:class|session|group)/i)?.[1] ?? 0);
+  const days = new Set([...given.matchAll(new RegExp(`\\b(?:class(?:es)?|sessions?|lessons?|workshops?)\\b[^.\\n]{0,30}?((?:\\b(?:${DAY})(?:s?days?)?\\b[\\s,+&/]*(?:and\\s+)?)+)`, "gi"))].flatMap((m) => [...m[1].matchAll(new RegExp(DAY, "gi"))].map((d) => d[0].slice(0, 3).toLowerCase())));
+  if (!size || !days.size || wanted <= size * days.size) return null;
+  const holds = size * days.size;
+  if (new RegExp(`\\b${holds}\\b`).test(`${o.reply}`)) return null;
+  return { kind: "too-few-places", text: `The person wants to fill ${wanted} places, but ${days.size} ${days.size === 1 ? "class" : "classes"} a week of ${size} hold only ${holds}. Say this near the top of your message${written ? " and of the plan" : ""}, with what would solve it (more classes, or a goal of ${holds}), and ask which is right.` };
 }
 
 // ---------- research ----------
@@ -177,6 +161,8 @@ function dataProblems(o: ReviewInput, written: string): Problem[] {
   }
   if (shares.length) out.push({ kind: "unqueried-share", text: `No query gave these percentages: ${list(shares, 8)}. Don't work a share out yourself. Ask query_data for each one, such as SELECT 100.0 * sum(…) / (SELECT sum(…) …), and correct the report.` });
   if (sums.length) out.push({ kind: "unqueried-amount", text: `No query gave these amounts: ${list(sums, 8)}. Get each from query_data and correct it. If one is a target or a what-if, say so beside it.` });
+  const back = good.map((c) => c.output.match(/\b(?:refunded|refunds?|returned|cancelled)\b/i)?.[0]).find(Boolean);
+  if (back && !queries.some((c) => new RegExp(`(?:sum|count|avg|total)\\s*\\([^;]*${back.slice(0, 6)}|group by[^;]*${back.slice(0, 6)}`, "i").test(inputText(c))) && !/refund|return|cancel/i.test(text)) out.push({ kind: "refunds-unread", text: `The data has a "${back}" column that the report never uses. Query how many and how much, for each group you compare: it can change which one is best. Say whether your totals include them.` });
   const praise = [...text.matchAll(/[^.\n]*\b(?:most (?:consistent|reliable|stable|volatile)|consistent(?:ly)? (?:growth|grow\w*)|steady growth|steadily|more volatil\w+|clear momentum|strong growth)\b[^.\n]*/gi)].map((m) => m[0].replace(/^[\s*#\-\d.]+/, ""));
   if (praise.length) out.push({ kind: "unproved-trend", text: `Read the month-by-month figures again before you keep this: ${quoted(praise, 3)}. If any month fell, say which and by how much instead.` });
   return out;
@@ -277,10 +263,10 @@ export function reviewWork(o: ReviewInput): Problem[] {
   const reads = good.filter((c) => /^(?:read_|get_file|open_file|view_file|load_file)/.test(bare(c.name)) && ![...inputText(c).matchAll(/[\w.-]+\.\w{2,5}/g)].some((m) => wrote.has(m[0].toLowerCase())));
   const given = [o.request, ...reads.map((c) => c.output)].join("\n");
   const written = o.files.filter((f) => /^(?:html?|md|txt|markdown)$/.test(ext(f.path))).map(visible).join("\n\n");
-  const length = lengthProblem(o);
+  const length = lengthProblem(o), room = capacityProblem(o, written, given);
   const problems = [
     ...deliveryProblems(o), ...(length ? [length] : []), ...researchProblems(o, written), ...dataProblems(o, written),
-    ...dateProblems(o, written, given), ...inventedProblems(o, given), ...sourceProblems(o, given),
+    ...dateProblems(o, written, given), ...(room ? [room] : []), ...inventedProblems(o, given), ...sourceProblems(o, given),
   ];
   if (problems.length && /\b(?:meets?|adheres? to|satisf(?:y|ies)|fulfil?s?|follows?|matches)\b[^.\n]{0,40}\b(?:requirements?|request|brief|word count|guidelines|criteria)\b/i.test(o.reply)) problems.push({ kind: "overclaim", text: "Your message says the work meets the request. Say that only of what you have checked, and name what still falls short." });
   return problems;

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { reviewMessage, reviewWork, wantedLength, weekdayFaults, type ReviewInput } from "@/lib/review";
+import { reviewMessage, reviewWork, wantedLength, type ReviewInput } from "@/lib/review";
+import { weekdayFaults } from "@/workbench/text";
 
 const today = "2026-12-23";
 const run = (o: Partial<ReviewInput>) => reviewWork({ request: "", calls: [], files: [], reply: "", today, ...o }).map((p) => p.text).join("\n");
@@ -103,4 +104,19 @@ describe("facts nobody gave", () => {
 
 it("tells_the_agent_what_to_do", () => {
   expect(reviewMessage([{ kind: "length", text: "A." }, { kind: "overclaim", text: "B." }])).toMatch(/2 problems.*1\. A\.\n2\. B\./s);
+});
+
+describe("sums the person would want done", () => {
+  const notes = { name: "files__read_text_file", input: { path: "notes.txt" }, output: "evening classes Tue + Thu, 6 people max. January course has 20 places." };
+  it("points_out_that_the_classes_cannot_hold_the_places", () => {
+    const run = (reply: string) => reviewWork({ request: "Fill 20 places on my course.", calls: [notes], files: [{ path: "plan.md", text: "Fill 20 places." }], reply, today }).map((p) => p.kind);
+    expect(run("Done.")).toContain("too-few-places");
+    expect(run("Two classes of 6 hold 12, not 20.")).not.toContain("too-few-places");
+  });
+  it("asks_for_refunds_the_report_never_mentions", () => {
+    const calls = [{ name: "profile_data", input: {}, output: "columns: channel, refunded (yes/no)" }, { name: "query_data", input: { sql: "SELECT channel, sum(price) FROM orders GROUP BY 1" }, output: "Website 100" }];
+    const run = (more: typeof calls) => reviewWork({ request: "How are we doing?", calls: [...calls, ...more], files: [{ path: "r.md", text: "The website made £100." }], reply: "Done.", today }).map((p) => p.kind);
+    expect(run([])).toContain("refunds-unread");
+    expect(run([{ name: "query_data", input: { sql: "SELECT channel, sum(refunded = 'yes') FROM orders GROUP BY 1" }, output: "Website 3" }])).not.toContain("refunds-unread");
+  });
 });

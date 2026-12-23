@@ -223,6 +223,12 @@ export class Workbook {
     this.db.pragma("query_only = ON");
   }
 
+  /** The newest day in any date column. */
+  lastDay(): string | null {
+    const days = this.tables.flatMap((t) => t.columns.flatMap((c, i) => (t.types[i] === "date" ? t.rows.map((r) => String(r[i] ?? "").slice(0, 10)).filter((v) => /^\d{4}-\d{2}-\d{2}$/.test(v)) : [])));
+    return days.reduce<string | null>((a, b) => (!a || b > a ? b : a), null);
+  }
+
   close() { this.db.close(); }
 
   query(sql: string, max = 200): { columns: string[]; rows: Cell[][]; more: boolean } {
@@ -422,8 +428,9 @@ function calculatorSheet(rows: (string | number)[][]): XLSX.WorkSheet {
 export function writeWorkbook(target: string, wb: Workbook, sheets: SheetInput[], calculator?: { name: string; rows: (string | number)[][] }): string {
   const out = XLSX.utils.book_new();
   const used = new Set<string>();
-  const info: string[] = [];
-  for (const s of sheets) {
+  const info: string[] = [], sizes: number[] = [];
+  const most = (n: number) => sizes.some((s) => s >= n * 0.5);
+  const add = (s: SheetInput) => {
     const name = s.name.replace(/[\\/?*[\]:]/g, " ").slice(0, 31).trim() || "Sheet";
     if (used.has(name.toLowerCase())) throw new Error(`Two sheets are called "${name}"`);
     used.add(name.toLowerCase());
@@ -460,7 +467,16 @@ export function writeWorkbook(target: string, wb: Workbook, sheets: SheetInput[]
     ws["!cols"] = r.columns.map((c, x) => ({ wch: Math.min(60, Math.max(c.length + 2, 10, ...r.rows.slice(0, 200).map((row) => String(row[x] ?? "").length + 2))) }));
     if (r.rows.length) ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: r.rows.length, c: r.columns.length - 1 } }) };
     XLSX.utils.book_append_sheet(out, ws, name);
-    info.push(`${name} (${r.rows.length} rows)`);
+    info.push(`${name} (${r.rows.length} rows)`); sizes.push(r.rows.length);
+  };
+  sheets.forEach(add);
+  // A reader who doubts a total wants the rows behind it. Added when no sheet comes close to holding them.
+  const biggest = wb.tables.filter((t) => t.columns.length && t.rows.length && t.rows.length <= 50_000).sort((a, b) => b.rows.length - a.rows.length)[0];
+  const personal = biggest?.columns.filter((c) => /e-?mail|phone|mobile|address|post ?code|birth|\bdob\b|(?:^|[ _])(?:first|last|full|customer|client|patient|staff|contact)?[ _]?name$/i.test(c)) ?? [];
+  if (biggest && biggest.rows.length > 12 && !most(biggest.rows.length) && personal.length) info.push(`the rows behind the totals are left out, because they hold personal details (${personal.slice(0, 3).join(", ")}); add a sheet without those columns so the totals can be checked`);
+  else if (biggest && biggest.rows.length > 12 && !most(biggest.rows.length)) {
+    const base = biggest.name.replace(/[\\/?*[\]:]/g, " ").slice(0, 24).trim() || "Data", name = used.has(base.toLowerCase()) ? `${base} rows` : base;
+    if (!used.has(name.toLowerCase()) && name.toLowerCase() !== calculator?.name.toLowerCase()) { add({ name, sql: `SELECT * FROM ${q(biggest.name)}` }); info.push("the last one added for you: every row as it is in the file, so the totals can be checked"); }
   }
   if (calculator) {
     if (used.has(calculator.name.toLowerCase())) throw new Error(`Two sheets are called "${calculator.name}"`);
@@ -468,6 +484,6 @@ export function writeWorkbook(target: string, wb: Workbook, sheets: SheetInput[]
     info.push(calculator.name);
   }
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, styleWorkbook(XLSX.write(out, { type: "buffer", bookType: "xlsx" }) as Buffer, calculator ? [sheets.length + 1] : []));
+  fs.writeFileSync(target, styleWorkbook(XLSX.write(out, { type: "buffer", bookType: "xlsx" }) as Buffer, calculator ? [sizes.length + 1] : []));
   return info.join(", ");
 }

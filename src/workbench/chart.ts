@@ -35,6 +35,14 @@ const wrap = (s: string, max: number): string[] => {
   return lines;
 };
 
+/** The last month of the data, when it stops before that month does. Drawn plainly, it looks like a fall. */
+export function partMonth(rows: Cell[][], lastDay: string | null): string | null {
+  const last = String(rows.at(-1)?.[0] ?? "");
+  if (!lastDay || !/^\d{4}-\d{2}$/.test(last) || !lastDay.startsWith(last)) return null;
+  const [y, m, d] = lastDay.split("-").map(Number), days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return days - d >= 4 ? `Only ${d} of ${days} days` : null;
+}
+
 export function chartSvg(c: ChartInput): string {
   if (!c.rows.length) throw new Error("The query returned no rows");
   if (c.columns.length < 2) throw new Error("The query must return a label column, then one or more number columns");

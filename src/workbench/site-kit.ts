@@ -130,7 +130,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; } fieldset, form .ful
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 2rem; } .tiles > * { min-width: 0; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } th, td { padding: 0.65rem 0; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: top; } td:last-child { text-align: right; } .today > * { font-weight: 700; border-bottom: var(--rule) solid var(--ink); }
 caption { text-align: left; } form { display: grid; gap: 1.1rem; align-items: start; } form > * { min-width: 0; } form label { display: grid; gap: 0.35rem; font-weight: 600; } form p { font-size: 1rem; } form .btn { justify-self: start; margin-top: 0; }
-@media (min-width: 40rem) { form { grid-template-columns: 1fr 1fr; } form p, form .btn, form .full, form label:has(textarea) { grid-column: 1 / -1; } }
+@media (min-width: 40rem) { form { grid-template-columns: 1fr 1fr; } form :is(h2, h3), form p, form .btn, form .full, form label:has(textarea) { grid-column: 1 / -1; } }
 input, select, textarea { width: 100%; min-height: 3rem; padding: 0.6rem 0.75rem; border: 1.5px solid color-mix(in srgb, var(--deep) 65%, var(--paper)); border-radius: var(--radius); background: #fff; color: #161616; font: 400 1.0625rem/1.4 var(--text); } textarea { min-height: 8rem; }
 input:user-invalid, select:user-invalid, textarea:user-invalid { border-color: #b3261e; box-shadow: 0 0 0 2px #b3261e; }
 .hint { font-size: 1rem; font-weight: 400; } .hint.wrong { font-weight: 700; }

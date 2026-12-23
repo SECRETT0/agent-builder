@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import * as XLSX from "@e965/xlsx";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { chartSvg } from "@/workbench/chart";
+import { chartSvg, partMonth } from "@/workbench/chart";
 import { evaluate } from "@/workbench/workbook-format";
 import { checkFigures, parseDelimited, Workbook, writeWorkbook } from "@/workbench/data";
 
@@ -149,4 +149,19 @@ describe("charts", () => {
     expect(() => chartSvg({ kind: "line", title: "t", columns: ["m", "a", "b", "c", "d", "e"], rows: [["1", 1, 1, 1, 1, 1], ["2", 1, 1, 1, 1, 1]] })).toThrow(/4 lines/);
     expect(() => chartSvg({ kind: "bar", title: "t", columns: ["m", "a"], rows: [] })).toThrow(/no rows/);
   });
+});
+
+it("knows_when_the_last_month_is_only_part_of_a_month", () => {
+  const rows = [["2026-11", 5], ["2026-12", 2]];
+  expect(partMonth(rows, "2026-12-15")).toBe("Only 15 of 31 days");
+  expect(partMonth(rows, "2026-12-30")).toBeNull();
+  expect(partMonth([["Website", 1]], "2026-12-15")).toBeNull();
+});
+
+it("adds_the_rows_behind_the_totals_unless_they_hold_personal_details", () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "wb-")), rows = Array.from({ length: 20 }, (_, i) => `2026-07-${String(i + 1).padStart(2, "0")},${i}`);
+  const save = (head: string) => { const f = path.join(folder, "orders.csv"); fs.writeFileSync(f, [head, ...rows].join("\n")); const wb = new Workbook([f]); try { return writeWorkbook(path.join(folder, "o.xlsx"), wb, [{ name: "Sum", sql: "SELECT count(*) AS n FROM orders" }]); } finally { wb.close(); } };
+  expect(save("date,amount")).toMatch(/orders \(20 rows\)/);
+  expect(save("date,customer_name")).toMatch(/left out.*customer_name/);
+  fs.rmSync(folder, { recursive: true });
 });

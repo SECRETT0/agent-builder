@@ -42,15 +42,38 @@ export function siteInput(input: { page?: string; files?: SiteFile[]; edits?: Pa
 /** Text files a website is made of. */
 const SITE_FILES = [".html", ".css", ".js", ".svg", ".json", ".txt", ".xml", ".md", ".webmanifest"];
 
+/** Where the text stands, letting spaces, line breaks and quote marks differ. Null unless there is exactly one place. */
+function looseMatch(text: string, find: string): string | null {
+  const parts = find.trim().split(/\s+/).filter(Boolean);
+  if (parts.join("").length < 6) return null;
+  const word = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/["'“”‘’]/g, "[\"'“”‘’]").replace(/([><;{}:,])(?=.)/g, "$1\\s*");
+  const found = [...text.matchAll(new RegExp(parts.map(word).join("\\s*"), "g"))];
+  return found.length === 1 ? found[0][0] : null;
+}
+
+/** The lines most like the text that wasn't found, so the next try can copy them. */
+function nearest(text: string, find: string): string {
+  const words = new Set((find.toLowerCase().match(/[\p{L}\p{N}#-]{3,}/gu) ?? []));
+  let best = "", score = 0;
+  for (const line of text.split("\n")) {
+    if (line.length > 2000) continue;
+    const own = new Set(line.toLowerCase().match(/[\p{L}\p{N}#-]{3,}/gu) ?? []), n = [...words].filter((w) => own.has(w)).length / Math.sqrt(own.size + 4);
+    if (n > score) { score = n; best = line; }
+  }
+  return best.trim().slice(0, 400);
+}
+
 interface Saved { files: string[]; notes: string[]; layoutDir?: string; newLayout: boolean }
 
 /**
- * Work everything out first, then write. A failed edit leaves the site as it was; a file that
- * can't be used is left out and reported, because losing five good pages to one bad one is worse.
+ * Work everything out first, then write. An edit that can't be placed, like a file that can't be
+ * used, is left out and reported with the text that is really there: sending four good edits again
+ * because of a fifth costs a free key's user a request each time.
  */
 export function saveSiteFiles(root: Root, files: SiteFile[], edits: SiteEdit[], facts: string[] = []): Saved {
   const pending = new Map<string, string>(), notes: string[] = [];
-  let newLayout = false, layoutDir: string | undefined;
+  const failed: string[] = [];
+  let newLayout = false, layoutDir: string | undefined, placed = 0;
   for (const f of files) {
     if (!f.path) { notes.push(`One file had no path, so it was NOT saved. It starts "${f.content.replace(/<!doctype[^>]*>|<head\b[\s\S]*?<\/head>|<style\b[\s\S]*?<\/style>|<[^>]+>/gi, " ").replace(/\s+/g, " ").trim().slice(0, 60)}". Send only that one again, with its path.`); continue; }
     const target = root.writable(f.path, SITE_FILES);
@@ -68,9 +91,20 @@ export function saveSiteFiles(root: Root, files: SiteFile[], edits: SiteEdit[], 
     }
     const count = e.find ? now.split(e.find).length - 1 : 0;
     // After an interruption the same call can arrive twice; what it asks for is already there.
-    if (count === 0 && e.replace.length > 12 && now.split(e.replace).length === 2) { notes.push(`An edit to ${path.basename(e.path)} was already made.`); continue; }
-    if (count !== 1) throw new Error(`Nothing was saved. In ${e.path}, the text to find ${count ? `appears ${count} times; include more of the surrounding text` : "isn't there; it must match exactly"}: ${JSON.stringify(e.find.slice(0, 80))}`);
-    pending.set(target, now.replace(e.find, () => e.replace));
+    if (count === 0 && e.replace.length > 12 && now.split(e.replace).length === 2) { placed++; notes.push(`An edit to ${path.basename(e.path)} was already made.`); continue; }
+    const at = count === 1 ? e.find : count === 0 ? looseMatch(now, e.find) : null;
+    if (!at) {
+      const near = count ? "" : nearest(now, e.find);
+      failed.push(`In ${e.path}, the text to find ${count ? `appears ${count} times; include more of the surrounding text` : "isn't there"}: ${JSON.stringify(e.find.slice(0, 80))}.${near ? ` The nearest line in the file is: ${near}` : ""}`);
+      continue;
+    }
+    placed++;
+    pending.set(target, now.replace(at, () => e.replace));
+  }
+  if (failed.length) {
+    const some = failed.map((f) => `\n- ${f}`).join("");
+    if (!placed && !files.length) throw new Error(`Nothing was saved. ${failed.length === 1 ? "The edit" : `None of the ${failed.length} edits`} could be placed.${some}\nSend it again with text copied from the file.`);
+    notes.push(`NOT MADE: ${failed.length} of ${edits.length} edits. Everything else is saved. Send only ${failed.length === 1 ? "this one" : "these"} again, with text copied from the file.${some}`);
   }
 
   const out = new Map<string, string>();
