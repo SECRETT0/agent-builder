@@ -35,24 +35,13 @@ export const MAIN_SKILLS: MainSkill[] = [
     maxSteps: 40,
   },
   {
-    id: "research", name: "Research",
-    description: "Searches the web, reads pages and writes a short sourced brief.",
-    tryIt: "Find three recent reviews of the Framework Laptop 13 and summarise what they agree on.",
-    skills: ["summarize-webpage", "extract-data"],
-    connectors: ["exa", "files"],
-    instructions:
-      "When researching, search first, then read the most relevant pages before answering. " +
-      "Give every fact a source link, say when sources disagree, and never invent a source.",
-    maxSteps: 20,
-  },
-  {
     id: "deep-research", name: "Deep research",
     description: "Researches a question across many sources and writes a cited report that ends in a recommendation.",
     tryIt: "Should we replace our 14 year old gas boiler or get a heat pump? 1930s semi in Leeds. Report with sources, please.",
     skills: ["deep-research"],
-    connectors: ["exa", "files"],
+    connectors: ["exa", "report-maker", "files"],
     instructions: "",
-    maxSteps: 100, // reports took 74 to 84 tool calls in testing
+    maxSteps: 40, // a step is one model request (parallel tool calls count once); reports take about 8 to 13
   },
   {
     id: "data-analysis", name: "Data analysis",

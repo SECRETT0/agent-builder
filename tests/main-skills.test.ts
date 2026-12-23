@@ -24,7 +24,7 @@ describe("main skills", () => {
 
   it("make_one_agent_from_several_skills_and_reuse_connections", () => {
     const db = openDb(":memory:");
-    const picks = [byId("research"), byId("writing")];
+    const picks = [byId("deep-research"), byId("writing")];
     const all = folders(picks.flatMap((p) => p.skills));
     const a = createAgentWithSkills(db, { name: "Helper", model, picks, folders: all });
     expect(a.agent.name).toBe("Helper");
@@ -43,11 +43,11 @@ describe("main skills", () => {
   it("can_be_added_to_an_existing_agent_with_its_connectors", () => {
     const db = openDb(":memory:");
     const agent = repo.createAgent(db, { name: "A", description: "", systemPrompt: "Be kind.", model, skills: ["proofread"], connectionIds: [] });
-    const r = attachMainSkill(db, agent, byId("research"), folders(byId("research").skills));
-    expect(r.agent.skills).toEqual(expect.arrayContaining(["proofread", ...byId("research").skills]));
-    expect(r.agent.connectionIds).toHaveLength(byId("research").connectors.length);
+    const r = attachMainSkill(db, agent, byId("deep-research"), folders(byId("deep-research").skills));
+    expect(r.agent.skills).toEqual(expect.arrayContaining(["proofread", ...byId("deep-research").skills]));
+    expect(r.agent.connectionIds).toHaveLength(byId("deep-research").connectors.length);
     expect(r.agent.systemPrompt).toContain("Be kind.");
-    expect(r.agent.maxSteps).toBeGreaterThanOrEqual(byId("research").maxSteps);
+    expect(r.agent.maxSteps).toBeGreaterThanOrEqual(byId("deep-research").maxSteps);
   });
 });
 

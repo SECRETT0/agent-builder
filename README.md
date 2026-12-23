@@ -68,13 +68,14 @@ agent-builder chat "My agent"     # chat with a particular one
 | Main skill | What it does |
 |---|---|
 | `website-building` | Builds a small site in `./sandbox`, checks it in a browser and fixes it |
-| `research` | Searches the web (Exa, no account needed), reads pages and writes a sourced brief |
 | `writing` | Writes and rewrites articles, blog posts, newsletters and web copy in your voice, then edits them |
 | `marketing-campaigns` | Plans a campaign and writes everything it needs, in the order it goes out |
-| `deep-research` | Researches a question across many sources and writes a cited report ending in a recommendation (long: up to 100 steps) |
-| `data-analysis` | Analyses CSV, Excel or JSON files and writes a report, charts and an Excel file whose numbers can be rechecked | **Microskills** are the small single-task skills (proofread, meeting-notes, todo-list, …); add any of them, or another main skill, with `agent-builder edit "My agent" --add-skill <name>`. `agent-builder skills` lists both. Without questions: `agent-builder new research,writing --name Helper`. To choose the model, microskills and connections yourself: `agent-builder new --custom`.
+| `deep-research` | Researches a question across many sources and writes a cited report ending in a recommendation, as a PDF (Exa search, no account needed) |
+| `data-analysis` | Analyses CSV, Excel or JSON files and writes a report, charts and an Excel file whose numbers can be rechecked |
 
-In a chat, anything that changes files or data stops and asks `Allow Write file: notes.txt [files__write_file] {...}? [y/N]`. Tools are shown in plain words; `/details` (or `chat --details`) shows their inputs and results. Type `/save-test` to keep the conversation as a test, `/new` to start over, `/exit` to quit. Ctrl+C stops an answer.
+**Microskills** are the small single-task skills (proofread, meeting-notes, todo-list, …); add any of them, or another main skill, with `agent-builder edit "My agent" --add-skill <name>`. `agent-builder skills` lists both. Without questions: `agent-builder new deep-research,writing --name Helper`. To choose the model, microskills and connections yourself: `agent-builder new --custom`.
+
+In a chat, anything that changes files or data stops and asks `Allow Write file notes.txt? [files__write_file] [y/N]`. Tools are shown in plain words; `/details` (or `chat --details`) shows their inputs and results. Type `/save-test` to keep the conversation as a test, `/new` to start over, `/exit` to quit. Ctrl+C stops an answer.
 
 What you type while the agent is answering isn't sent: it waits on the next prompt for you to send or edit. When a model is busy or rate-limited, the chat says so, counts down and tries again, then carries on with the provider's lighter model (for example `gemini-3.5-flash-lite`) without losing what was already done. If that's busy too, it offers another provider you have a key for, asking first since that sends the chat to another company and may cost money, and Enter tries again from where it stopped.
 
