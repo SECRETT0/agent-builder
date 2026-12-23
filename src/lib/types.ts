@@ -112,6 +112,7 @@ export type RunEventType =
   | "unverified-claim"
   | "error"
   | "model-retry"
+  | "self-check"
   | "finish";
 
 export interface RunEvent {

@@ -387,3 +387,38 @@ describe("the step limit", () => {
     expect(r2.text).toBe("Report done.");
   });
 });
+
+describe("the self-check", () => {
+  it("sends_problems_back_and_stops_when_fixed", async () => {
+    const s = setup([]);
+    const seen: { calls: number; reply: string; request: string[] }[] = [];
+    const review = (w: { calls: unknown[]; reply: string; request: string[] }) => { seen.push({ calls: w.calls.length, reply: w.reply, request: w.request }); return seen.length === 1 ? [{ message: "The post is 443 words; you asked for 700." }] : []; };
+    const model = scriptedModel([{ toolCall: { name: "read", input: {} } }, { text: "Here is the post." }, { text: "Lengthened it to 710 words." }]);
+    const history: ModelMessage[] = [];
+    const r = await chatTurn({ ...s.deps, model, review }, history, "write 700 words", s.io);
+    expect(r.text).toBe("Lengthened it to 710 words.");
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toMatchObject({ calls: 1, reply: "Here is the post.", request: ["write 700 words"] });
+    expect(seen[1].request).toEqual(["write 700 words"]); // the check's own note isn't the person's request
+    expect(JSON.stringify(history)).toContain("443 words");
+    expect(s.out.join("")).toMatch(/Self-check passed/);
+  });
+
+  it("gives_up_after_two_rounds_and_shows_what_is_open", async () => {
+    const s = setup([]);
+    const model = scriptedModel([{ text: "a" }, { text: "b" }, { text: "c" }]);
+    const r = await chatTurn({ ...s.deps, model, review: () => [{ message: "Tuesday 14 January 2026 is a Wednesday." }] }, [], "plan", s.io);
+    expect(r.openProblems).toHaveLength(1);
+    expect(s.out.join("")).toMatch(/Worth checking[\s\S]*after 2 rounds of fixes[\s\S]*Wednesday/);
+  });
+});
+
+describe("rate limits", () => {
+  it("wait_as_long_as_the_provider_asks", async () => {
+    const { suggestedWaitMs } = await import("@/lib/cli/chat-session");
+    expect(suggestedWaitMs({ responseHeaders: { "Retry-After": "12" } })).toBe(12_000);
+    expect(suggestedWaitMs({ responseBody: '{"error":{"details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"17s"}]}}' })).toBe(17_000);
+    expect(suggestedWaitMs({ message: "Quota exceeded. Please retry in 4.5s." })).toBe(4_500);
+    expect(suggestedWaitMs({ message: "busy" })).toBeNull();
+  });
+});

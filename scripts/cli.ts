@@ -46,6 +46,16 @@ const { browserCommand } = await import("../src/lib/cli/open-url");
 const { setupWizard, checkKey } = await import("../src/lib/cli/setup");
 const { skillsToPreload } = await import("../src/lib/main-skills");
 const { folderGrants, pathsIn } = await import("../src/lib/cli/folder-grant");
+const { changedTextFiles } = await import("../src/lib/cli/changed-files");
+const { reviewWork, reviewMessage } = await import("../src/lib/review");
+/** The self-check: the rules in src/lib/review.ts, in the shape chatTurn passes. */
+const reviewFn: import("../src/lib/cli/chat-session").ReviewFn = (w) =>
+  reviewWork({
+    request: w.request.join("\n\n"), files: w.files, reply: w.reply, today: w.today,
+    calls: w.calls.map((c) => ({ name: c.name, input: c.input, output: c.output ?? c.error ?? "", error: c.error !== null ? true : undefined })),
+  }).map((p) => ({ kind: p.kind, message: p.text }));
+const reviewNote = (problems: { kind?: string; message: string }[]) =>
+  reviewMessage(problems.map((p) => ({ kind: (p.kind ?? "overclaim") as Parameters<typeof reviewMessage>[0][number]["kind"], text: p.message })));
 const { exposedToolName } = await import("../src/lib/mcp-tools");
 const { lighterModels } = await import("../src/lib/providers");
 const { MAIN_SKILLS, UPCOMING_MAIN_SKILL_FOLDERS, findMainSkill, mainSkillStatus, createAgentWithSkills, attachMainSkill } = await import("../src/lib/main-skills");
@@ -454,6 +464,9 @@ async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boole
   const history: ModelMessage[] = [];
   const usage = { input: 0, output: 0 };
   let resumable = false;
+  // The self-check compares against everything read in this conversation, so its calls are kept.
+  const reviewCalls = new Map<string, import("../src/lib/cli/chat-session").ReviewCall>();
+  let jobStart = Date.now();
   const lighter = () => lighterModels(current.provider, current.modelId).flatMap((id) => {
     try {
       const m = getModel({ ...current, modelId: id });
@@ -469,6 +482,8 @@ async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boole
         approvalSecret: secret, isActionTool: (n) => kit.actionTools.has(n), newLogger,
         onDecision: (d) => appendApproval(db, secret, { runId, toolName: d.toolName, input: d.input, approved: d.approved }),
         abortSignal: turnAbort.signal, fallback: waitForModel ? [] : lighter(), details, resume, grants, fileExists,
+        changedFiles: (since) => (sandboxPrefixes.length ? changedTextFiles(sandboxDir, since) : []), review: reviewFn, reviewMessage: reviewNote,
+        collect: reviewCalls, jobStartedMs: jobStart,
         ...(waitForModel ? { maxRetries: 8 } : {}),
         label: `${style.bold(agent.name)} › `,
       }, history, line, io);
@@ -514,7 +529,7 @@ async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boole
     }
     if (line === "/details") { details = !details; say(style.dim(details ? "Showing tool inputs and results." : "Showing tools in plain words.")); continue; }
     if (line === "/exit" || line === "/quit") return;
-    if (line === "/new") { history.length = 0; usage.input = usage.output = 0; say(style.dim("Started a new conversation.")); continue; }
+    if (line === "/new") { history.length = 0; usage.input = usage.output = 0; reviewCalls.clear(); jobStart = Date.now(); say(style.dim("Started a new conversation.")); continue; }
     if (line === "/help") { say(style.dim("/save-test [name]  /new  /exit. Tools that change things ask before they run.")); continue; }
     if (line === "/save-test" || line.startsWith("/save-test ")) {
       try {
@@ -535,10 +550,10 @@ async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boole
 
 /** The request each main skill gets in a try run; files are the samples in sandbox/examples. */
 const TRY_REQUESTS: Record<string, string> = {
-  "website-building": "Make a one-page site for a bakery called Crumb in Hebden Bridge, with opening hours (Tuesday to Saturday 8am to 3pm), three breads with prices, and a contact form. Save it in the folder crumb.",
+  "website-building": "Make a one-page site for a bakery called Crumb in Hebden Bridge, with opening hours (Tuesday to Saturday 8am to 3pm), three breads with prices, and a contact form.",
   "deep-research": "Should we replace our 14 year old gas boiler or get a heat pump? 1930s semi in Leeds. Report with sources, please.",
   "data-analysis": "examples/orders.csv is our order export. How are we doing, and which channel should we focus on? A report and an Excel file, please.",
-  "writing": "Turn my notes in examples/notes.txt into a 700-word blog post. Save it as fernhollow-post.md.",
+  "writing": "Turn my notes in examples/notes.txt into a 700-word blog post.",
   "marketing-campaigns": "Plan a campaign to fill 20 places on my January pottery course (details in examples/notes.txt). Budget £400.",
 };
 const GO_AHEAD = "Go ahead with your best judgement and finish it now. Don't ask me more questions; note any assumptions in what you hand over.";
@@ -561,7 +576,7 @@ function snapshot(dir: string, out = new Map<string, number>(), depth = 6): Map<
  * limits. Changes inside sandbox/ are allowed without asking (the person agrees to that first);
  * anything else is declined.
  */
-async function trySkills(o: { model?: string; only?: string; yes?: boolean; paceSeconds?: number; maxRequests?: number }) {
+async function trySkills(o: { model?: string; only?: string; yes?: boolean; paceSeconds?: number; maxRequests?: number; keep?: boolean }) {
   const [provider, ...rest] = (o.model ?? "google:gemini-3.1-flash-lite").split(":");
   const modelCfg = { provider, modelId: rest.join(":"), temperature: 0.3 } as Parameters<typeof getModel>[0];
   if (!modelCfg.modelId) fail(`--model looks like provider:model, e.g. google:gemini-3.1-flash-lite`);
@@ -586,12 +601,23 @@ async function trySkills(o: { model?: string; only?: string; yes?: boolean; pace
   fs.mkdirSync(outDir, { recursive: true });
   const secret = getApprovalSecret();
   const rows: string[] = [];
+  const madeAgents: string[] = [];
+  const madeConnections: string[] = [];
   for (const m of picks) {
-    if (pace.requests >= maxRequests) { rows.push(`| ${m.name} | skipped | request budget used up | | | |`); continue; }
+    if (pace.requests >= maxRequests) { rows.push(`| ${m.name} | skipped | request budget used up | | | | |`); continue; }
     const name = `Try: ${m.name}`;
     let agent = repo.listAgents(db).find((a) => a.name === name);
     if (agent) agent = repo.updateAgent(db, agent.id, { ...agent, model: modelCfg });
-    else agent = createAgentWithSkills(db, { name, model: modelCfg, picks: [m], folders }).agent;
+    else {
+      const made = createAgentWithSkills(db, { name, model: modelCfg, picks: [m], folders });
+      agent = made.agent;
+      madeAgents.push(agent.id);
+      madeConnections.push(...made.created.map((c) => c.id));
+    }
+    // Each skill works in its own folder for this run, so runs never overwrite each other.
+    const workDir = `try-skills/${stamp}/${m.id}`;
+    fs.mkdirSync(path.join(sandboxDir, workDir), { recursive: true });
+    const request = `${TRY_REQUESTS[m.id] ?? m.tryIt} Save everything you make in the folder ${workDir} (inside your files folder).`;
     say(`\n${style.bold(`── ${m.name}`)} ${style.dim(`(agent "${agent.name}")`)}`);
     const transcript: string[] = [];
     const tio = {
@@ -604,6 +630,7 @@ async function trySkills(o: { model?: string; only?: string; yes?: boolean; pace
     const before = snapshot(sandboxDir);
     const requestsBefore = pace.requests;
     let error: string | null = null;
+    let open: { kind?: string; message: string }[] = [];
     let answer = "";
     try {
       const kit = await assembleAgentTools(db, agent, { event: () => {}, finish: () => {} });
@@ -619,10 +646,13 @@ async function trySkills(o: { model?: string; only?: string; yes?: boolean; pace
       const grants = { offer: inSandbox, allowed: inSandbox, grant: () => {} };
       const preload = kit.skills.filter((sk) => skillsToPreload(agent!.skills).includes(sk.name));
       const history: ModelMessage[] = [];
+      const tryCalls = new Map<string, import("../src/lib/cli/chat-session").ReviewCall>();
       const fallback = lighterModels(provider, modelCfg.modelId).flatMap((id) => { try { return [{ model: getModel({ ...modelCfg, modelId: id }), modelId: id }]; } catch { return []; } });
       const run = (text: string, resume: boolean) => chatTurn({
         model: getModel(modelCfg), agent: agent!, skills: kit.skills, preload, tools: kit.tools, approvalRequired: kit.approvalRequired,
         approvalSecret: secret, isActionTool: (n) => kit.actionTools.has(n), grants, pace, fallback, resume,
+        changedFiles: (since) => changedTextFiles(sandboxDir, since), review: reviewFn, reviewMessage: reviewNote,
+        collect: tryCalls, jobStartedMs: started,
         newLogger: () => {
           const r = repo.startRun(db, { agentId: agent!.id, conversationId: null, model: `${provider}:${modelCfg.modelId}` });
           let done = false;
@@ -631,8 +661,8 @@ async function trySkills(o: { model?: string; only?: string; yes?: boolean; pace
         onDecision: (d) => appendApproval(db, secret, { runId: null, toolName: d.toolName, input: d.input, approved: d.approved }),
         label: `${agent!.name} › `,
       }, history, text, tio);
-      tio.write(`you › ${TRY_REQUESTS[m.id] ?? m.tryIt}\n`);
-      let r = await run(TRY_REQUESTS[m.id] ?? m.tryIt, false);
+      tio.write(`you › ${request}\n`);
+      let r = await run(request, false);
       for (let extra = 0; extra < 2 && pace.requests < maxRequests; extra++) {
         const wrote = [...snapshot(sandboxDir)].some(([f, t]) => before.get(f) !== t);
         if (r.errorKind === "steps" || r.resumable) { tio.write(style.dim("(carrying on)\n")); r = await run("", true); continue; }
@@ -641,6 +671,7 @@ async function trySkills(o: { model?: string; only?: string; yes?: boolean; pace
       }
       error = r.error;
       answer = r.text;
+      open = r.openProblems ?? [];
     } catch (e) { error = (e as Error).message; tio.write(style.red(`Error: ${error}\n`)); }
     const after = snapshot(sandboxDir);
     const changed = [...after].filter(([f, t]) => before.get(f) !== t).map(([f]) => f);
@@ -648,11 +679,16 @@ async function trySkills(o: { model?: string; only?: string; yes?: boolean; pace
     for (const f of changed) { const to = path.join(filesDir, path.relative(sandboxDir, f)); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(f, to); }
     const secs = Math.round((Date.now() - started) / 1000);
     const used = pace.requests - requestsBefore;
-    fs.writeFileSync(path.join(outDir, `${m.id}.md`), `# ${m.name}\n\nModel: ${provider}:${modelCfg.modelId} · ${secs}s · ${used} model requests${error ? ` · error: ${error}` : ""}\n\nFiles made or changed (copies in ${m.id}/):\n${changed.map((f) => `- ${path.relative(sandboxDir, f)}`).join("\n") || "- none"}\n\n## Transcript\n\n\`\`\`\n${stripAnsi(transcript.join(""))}\n\`\`\`\n\n## Last answer\n\n${answer}\n`);
-    rows.push(`| ${m.name} | ${error ? "error" : changed.length ? "made files" : "no files"} | ${secs}s | ${used} | ${changed.length} | ${(error ?? "").replace(/\|/g, "/").slice(0, 120)} |`);
+    fs.writeFileSync(path.join(outDir, `${m.id}.md`), `# ${m.name}\n\nModel: ${provider}:${modelCfg.modelId} · ${secs}s · ${used} model requests${error ? ` · error: ${error}` : ""}\n\nFiles made or changed (copies in ${m.id}/):\n${changed.map((f) => `- ${path.relative(sandboxDir, f)}`).join("\n") || "- none"}\n\n## Self-check\n\n${open.length ? open.map((p) => `- ${p.kind ? `[${p.kind}] ` : ""}${p.message}`).join("\n") : "Nothing flagged at the end."}\n\n## Transcript\n\n\`\`\`\n${stripAnsi(transcript.join(""))}\n\`\`\`\n\n## Last answer\n\n${answer}\n`);
+    rows.push(`| ${m.name} | ${error ? "error" : changed.length ? "made files" : "no files"} | ${secs}s | ${used} | ${changed.length} | ${error ? "" : open.length ? `${open.length} open: ${[...new Set(open.map((p) => p.kind ?? "other"))].join(", ")}` : "passed"} | ${(error ?? "").replace(/\|/g, "/").slice(0, 120)} |`);
     say(style.dim(`\n${m.name}: ${secs}s, ${plural(used, "request")}, ${plural(changed.length, "file")}${error ? `, error` : ""}. Saved to ${path.join(outDir, `${m.id}.md`)}`));
   }
-  const summary = `# Skill try run ${stamp}\n\nModel: ${provider}:${modelCfg.modelId} · ${pace.requests} model requests in all\n\n| Skill | Result | Time | Requests | Files | Error |\n|---|---|---|---|---|---|\n${rows.join("\n")}\n`;
+  if (!o.keep) { // leave no "Try:" agents or connections behind (use --keep to chat with them later)
+    await closeAllPooledClients();
+    for (const id of madeAgents) repo.deleteAgent(db, id);
+    for (const id of madeConnections) if (!repo.listAgents(db).some((a) => a.connectionIds.includes(id))) repo.deleteConnection(db, id);
+  }
+  const summary = `# Skill try run ${stamp}\n\nModel: ${provider}:${modelCfg.modelId} · ${pace.requests} model requests in all\n\n| Skill | Result | Time | Requests | Files | Self-check | Error |\n|---|---|---|---|---|---|---|\n${rows.join("\n")}\n`;
   fs.writeFileSync(path.join(outDir, "summary.md"), summary);
   say(`\n${summary}\n${style.green("Saved:")} ${path.join(outDir, "summary.md")}`);
 }
@@ -783,7 +819,7 @@ ${style.bold("Agents")}
   new ${MAIN_SKILLS.map((m) => m.id).join(",")} [--name X]   the same without questions
   new --custom                       choose model, microskills and connections yourself
   (no command)                       chat with your agent; asks which if you have several
-  try-skills [--model p:m] [--only a,b] [--yes]   run each main skill once and save the results
+  try-skills [--model p:m] [--only a,b] [--yes] [--keep]   run each main skill once and save the results
   chat [agent] [--details] [--wait]  chat (/details, /wait, /save-test, /new, /exit inside)
   agents                             list agents
   show <agent>                       model, skills, connections and each tool's permission
@@ -1080,7 +1116,7 @@ try {
       if (needsSetup()) { await setup(); break; }
       await trySkills({
         model: typeof flags.model === "string" ? flags.model : undefined, only: typeof flags.only === "string" ? flags.only : arg,
-        yes: Boolean(flags.yes), paceSeconds: typeof flags.pace === "string" ? Number(flags.pace) : undefined,
+        yes: Boolean(flags.yes), keep: Boolean(flags.keep), paceSeconds: typeof flags.pace === "string" ? Number(flags.pace) : undefined,
         maxRequests: typeof flags["max-requests"] === "string" ? Number(flags["max-requests"]) : undefined,
       });
       break;

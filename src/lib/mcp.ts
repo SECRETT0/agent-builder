@@ -235,15 +235,33 @@ const closedConnection = (e: unknown) => /not connected|connection closed|closed
  * a live client. A call in progress keeps its client from being closed. Only a call that never
  * reached the server ("Not connected") is retried, once, so nothing can run twice.
  */
+/**
+ * Smooth over a fault models make often: asking the file server for both the first and the
+ * last lines of a file, which it refuses. Keep the head, and say so in the result.
+ */
+export function fixHeadAndTail(req: { name: string; arguments?: Record<string, unknown> }): { req: typeof req; note: string | null } {
+  const a = req.arguments;
+  if (!a || !/(^|_)read(_text)?_file$/.test(req.name) || a.head == null || a.tail == null) return { req, note: null };
+  const { tail, ...rest } = a;
+  return { req: { ...req, arguments: rest }, note: `(Only the first ${a.head} lines are shown: head and tail can't be used together. Call again with tail: ${tail} for the last lines.)` };
+}
+
+function withNote(result: unknown, note: string | null): unknown {
+  const r = result as { content?: { type: string; text?: string }[] };
+  if (!note || !Array.isArray(r?.content)) return result;
+  return { ...r, content: [{ type: "text", text: note }, ...r.content] };
+}
+
 export function pooledToolCaller(conn: Connection, o: { timeoutMs?: number } = {}) {
   return {
-    async callTool(req: { name: string; arguments?: Record<string, unknown> }): Promise<unknown> {
+    async callTool(asked: { name: string; arguments?: Record<string, unknown> }): Promise<unknown> {
+      const { req, note } = fixHeadAndTail(asked);
       for (let attempt = 0; ; attempt++) {
         const client = await getPooledClient(conn);
         const entry = pool.get(conn.id);
         if (entry) entry.inUse++;
         try {
-          return await client.callTool(req, undefined, { timeout: o.timeoutMs ?? 10 * 60_000, resetTimeoutOnProgress: true });
+          return withNote(await client.callTool(req, undefined, { timeout: o.timeoutMs ?? 10 * 60_000, resetTimeoutOnProgress: true }), note);
         } catch (e) {
           if (attempt === 0 && /not connected/i.test((e as Error)?.message ?? "")) { await dropPooledClient(conn.id); continue; }
           if (closedConnection(e)) await dropPooledClient(conn.id); // start afresh next time
