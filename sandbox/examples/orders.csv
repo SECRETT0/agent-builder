@@ -1,0 +1,370 @@
+date,order_id,channel,product,quantity,unit_price_gbp,refunded
+2026-07-01,1001,Markets,Planter,1,23.4,no
+2026-07-02,1002,Website,Gift set,1,55,no
+2026-07-02,1003,Website,Small vase,2,18,no
+2026-07-03,1004,Website,Planter,1,26,no
+2026-07-05,1005,Etsy,Gift set,1,55,no
+2026-07-06,1006,Website,Mug,1,14,no
+2026-07-06,1007,Website,Planter,1,26,no
+2026-07-07,1008,Website,Mug,1,14,no
+2026-07-07,1009,Etsy,Large bowl,1,42,no
+2026-07-09,1010,Website,Mug,2,14,no
+2026-07-09,1011,Website,Large bowl,2,42,no
+2026-07-10,1012,Website,Mug,1,14,no
+2026-07-10,1013,Website,Gift set,1,55,no
+2026-07-11,1014,Etsy,Large bowl,3,42,no
+2026-07-13,1015,Website,Large bowl,1,42,no
+2026-07-13,1016,Website,Small vase,3,18,no
+2026-07-14,1017,Website,Large bowl,3,42,no
+2026-07-15,1018,Website,Small vase,1,18,no
+2026-07-15,1019,Etsy,Small vase,1,18,no
+2026-07-16,1020,Instagram,Large bowl,2,42,no
+2026-07-16,1021,Website,Planter,1,26,no
+2026-07-16,1022,Website,Small vase,1,18,no
+2026-07-17,1023,Etsy,Planter,2,26,no
+2026-07-18,1024,Website,Planter,2,26,no
+2026-07-18,1025,Instagram,Planter,3,26,no
+2026-07-19,1026,Markets,Planter,1,23.4,no
+2026-07-19,1027,Website,Mug,1,14,yes
+2026-07-20,1028,Website,Large bowl,1,42,no
+2026-07-20,1029,Etsy,Gift set,3,55,no
+2026-07-21,1030,Etsy,Gift set,3,55,no
+2026-07-22,1031,Website,Gift set,2,55,no
+2026-07-22,1032,Website,Planter,2,26,no
+2026-07-22,1033,Website,Mug,2,14,no
+2026-07-23,1034,Etsy,Small vase,1,18,no
+2026-07-24,1035,Website,Large bowl,3,42,yes
+2026-07-24,1036,Instagram,Gift set,2,55,no
+2026-07-25,1037,Markets,Gift set,1,49.5,no
+2026-07-27,1038,Markets,Planter,2,23.4,no
+2026-07-27,1039,Website,Small vase,1,18,no
+2026-07-28,1040,Instagram,Mug,3,14,yes
+2026-07-28,1041,Markets,Gift set,1,49.5,no
+2026-07-29,1042,Markets,Gift set,1,49.5,no
+2026-07-29,1043,Instagram,Large bowl,3,42,no
+2026-07-30,1044,Website,Mug,3,14,no
+2026-07-31,1045,Website,Mug,3,14,no
+2026-07-31,1046,Markets,Mug,1,12.6,no
+2026-08-01,1047,Instagram,Mug,3,14,no
+2026-08-01,1048,Etsy,Small vase,1,18,no
+2026-08-01,1049,Website,Gift set,1,55,no
+2026-08-02,1050,Markets,Large bowl,1,37.8,no
+2026-08-02,1051,Website,Mug,1,14,no
+2026-08-02,1052,Etsy,Gift set,1,55,no
+2026-08-03,1053,Website,Small vase,1,18,no
+2026-08-03,1054,Instagram,Mug,2,14,no
+2026-08-03,1055,Website,Large bowl,1,42,no
+2026-08-04,1056,Website,Planter,1,26,no
+2026-08-04,1057,Website,Mug,1,14,no
+2026-08-04,1058,Markets,Mug,3,12.6,no
+2026-08-05,1059,Etsy,Large bowl,1,42,no
+2026-08-05,1060,Website,Small vase,1,18,no
+2026-08-06,1061,Website,Mug,1,14,yes
+2026-08-07,1062,Website,Mug,3,14,no
+2026-08-08,1063,Website,Mug,1,14,no
+2026-08-08,1064,Website,Planter,3,26,no
+2026-08-09,1065,Website,Gift set,1,55,no
+2026-08-09,1066,Etsy,Small vase,2,18,no
+2026-08-10,1067,Website,Mug,1,14,no
+2026-08-10,1068,Etsy,Small vase,3,18,yes
+2026-08-11,1069,Etsy,Gift set,2,55,no
+2026-08-11,1070,Website,Gift set,1,55,no
+2026-08-11,1071,Website,Small vase,3,18,no
+2026-08-14,1072,Website,Gift set,3,55,no
+2026-08-14,1073,Etsy,Planter,3,26,no
+2026-08-15,1074,Etsy,Mug,3,14,no
+2026-08-15,1075,Markets,Large bowl,3,37.8,no
+2026-08-16,1076,Instagram,Mug,2,14,no
+2026-08-17,1077,Website,Mug,2,14,no
+2026-08-17,1078,Etsy,Small vase,1,18,no
+2026-08-18,1079,Etsy,Mug,1,14,no
+2026-08-18,1080,Markets,Mug,1,12.6,no
+2026-08-18,1081,Etsy,Mug,1,14,no
+2026-08-19,1082,Website,Planter,1,26,no
+2026-08-19,1083,Website,Large bowl,1,42,no
+2026-08-20,1084,Website,Small vase,2,18,no
+2026-08-20,1085,Etsy,Gift set,1,55,no
+2026-08-21,1086,Markets,Small vase,1,16.2,no
+2026-08-23,1087,Website,Mug,2,14,no
+2026-08-24,1088,Instagram,Large bowl,2,42,no
+2026-08-24,1089,Markets,Gift set,2,49.5,no
+2026-08-24,1090,Website,Small vase,1,18,no
+2026-08-26,1091,Markets,Small vase,1,16.2,no
+2026-08-27,1092,Website,Small vase,2,18,yes
+2026-08-28,1093,Website,Large bowl,3,42,no
+2026-08-28,1094,Etsy,Mug,1,14,no
+2026-08-29,1095,Website,Mug,1,14,no
+2026-08-30,1096,Instagram,Large bowl,2,42,no
+2026-08-30,1097,Website,Large bowl,1,42,no
+2026-09-03,1098,Etsy,Mug,3,14,no
+2026-09-03,1099,Markets,Small vase,2,16.2,no
+2026-09-03,1100,Etsy,Planter,3,26,no
+2026-09-04,1101,Markets,Large bowl,1,37.8,no
+2026-09-05,1102,Etsy,Mug,2,14,no
+2026-09-05,1103,Markets,Mug,1,12.6,no
+2026-09-05,1104,Etsy,Large bowl,2,42,no
+2026-09-07,1105,Instagram,Gift set,1,55,no
+2026-09-07,1106,Etsy,Small vase,2,18,no
+2026-09-07,1107,Website,Small vase,1,18,no
+2026-09-08,1108,Markets,Gift set,1,49.5,no
+2026-09-09,1109,Website,Mug,1,14,no
+2026-09-11,1110,Website,Mug,1,14,no
+2026-09-11,1111,Website,Large bowl,1,42,no
+2026-09-12,1112,Website,Small vase,1,18,no
+2026-09-12,1113,Website,Gift set,3,55,no
+2026-09-13,1114,Etsy,Gift set,2,55,no
+2026-09-14,1115,Markets,Mug,1,12.6,no
+2026-09-14,1116,Etsy,Small vase,3,18,no
+2026-09-14,1117,Etsy,Gift set,1,55,no
+2026-09-15,1118,Etsy,Small vase,3,18,no
+2026-09-15,1119,Etsy,Mug,1,14,yes
+2026-09-16,1120,Etsy,Small vase,2,18,no
+2026-09-17,1121,Website,Small vase,3,18,no
+2026-09-17,1122,Etsy,Small vase,2,18,no
+2026-09-18,1123,Markets,Gift set,1,49.5,no
+2026-09-18,1124,Website,Planter,1,26,no
+2026-09-18,1125,Instagram,Mug,1,14,no
+2026-09-19,1126,Markets,Planter,2,23.4,no
+2026-09-19,1127,Markets,Large bowl,1,37.8,no
+2026-09-19,1128,Etsy,Small vase,3,18,no
+2026-09-20,1129,Etsy,Large bowl,3,42,no
+2026-09-22,1130,Website,Large bowl,1,42,no
+2026-09-22,1131,Etsy,Large bowl,3,42,no
+2026-09-23,1132,Etsy,Small vase,3,18,no
+2026-09-23,1133,Markets,Planter,1,23.4,no
+2026-09-25,1134,Markets,Planter,1,23.4,no
+2026-09-25,1135,Markets,Mug,1,12.6,no
+2026-09-26,1136,Etsy,Large bowl,1,42,no
+2026-09-27,1137,Etsy,Small vase,1,18,no
+2026-09-27,1138,Instagram,Planter,2,26,yes
+2026-09-27,1139,Website,Planter,2,26,no
+2026-09-28,1140,Website,Large bowl,2,42,no
+2026-09-28,1141,Instagram,Small vase,1,18,no
+2026-09-28,1142,Instagram,Small vase,1,18,no
+2026-09-29,1143,Website,Large bowl,1,42,no
+2026-09-29,1144,Markets,Gift set,1,49.5,no
+2026-09-29,1145,Website,Large bowl,1,42,no
+2026-10-01,1146,Website,Mug,1,14,no
+2026-10-01,1147,Website,Large bowl,1,42,no
+2026-10-01,1148,Instagram,Planter,1,26,no
+2026-10-02,1149,Website,Gift set,3,55,no
+2026-10-02,1150,Website,Planter,2,26,no
+2026-10-02,1151,Website,Large bowl,2,42,no
+2026-10-03,1152,Website,Planter,2,26,no
+2026-10-03,1153,Website,Large bowl,2,42,no
+2026-10-04,1154,Etsy,Planter,1,26,no
+2026-10-05,1155,Website,Gift set,2,55,no
+2026-10-06,1156,Markets,Planter,2,23.4,no
+2026-10-06,1157,Website,Small vase,1,18,no
+2026-10-08,1158,Website,Large bowl,3,42,no
+2026-10-10,1159,Instagram,Planter,2,26,no
+2026-10-10,1160,Website,Large bowl,1,42,no
+2026-10-10,1161,Etsy,Gift set,1,55,no
+2026-10-11,1162,Etsy,Mug,1,14,no
+2026-10-11,1163,Website,Planter,2,26,no
+2026-10-12,1164,Instagram,Small vase,1,18,no
+2026-10-13,1165,Instagram,Planter,3,26,no
+2026-10-13,1166,Website,Gift set,2,55,no
+2026-10-13,1167,Website,Small vase,1,18,no
+2026-10-14,1168,Markets,Small vase,2,16.2,no
+2026-10-14,1169,Instagram,Small vase,1,18,no
+2026-10-16,1170,Etsy,Mug,1,14,no
+2026-10-16,1171,Website,Small vase,1,18,no
+2026-10-16,1172,Etsy,Gift set,1,55,no
+2026-10-17,1173,Instagram,Small vase,1,18,no
+2026-10-18,1174,Website,Large bowl,1,42,no
+2026-10-18,1175,Website,Mug,1,14,no
+2026-10-19,1176,Etsy,Small vase,1,18,no
+2026-10-19,1177,Instagram,Planter,1,26,no
+2026-10-19,1178,Etsy,Large bowl,1,42,no
+2026-10-20,1179,Website,Planter,1,26,no
+2026-10-20,1180,Website,Large bowl,3,42,no
+2026-10-20,1181,Etsy,Mug,1,14,no
+2026-10-21,1182,Website,Mug,1,14,no
+2026-10-22,1183,Website,Gift set,2,55,no
+2026-10-23,1184,Etsy,Small vase,3,18,no
+2026-10-24,1185,Website,Small vase,3,18,no
+2026-10-24,1186,Website,Small vase,1,18,no
+2026-10-25,1187,Instagram,Small vase,1,18,no
+2026-10-25,1188,Website,Mug,3,14,no
+2026-10-25,1189,Website,Planter,1,26,no
+2026-10-26,1190,Website,Small vase,1,18,no
+2026-10-26,1191,Website,Small vase,3,18,no
+2026-10-27,1192,Website,Large bowl,2,42,no
+2026-10-28,1193,Etsy,Large bowl,3,42,no
+2026-10-28,1194,Website,Large bowl,2,42,no
+2026-10-28,1195,Website,Planter,1,26,no
+2026-10-29,1196,Website,Small vase,1,18,no
+2026-10-29,1197,Website,Gift set,1,55,no
+2026-10-30,1198,Markets,Gift set,1,49.5,no
+2026-10-31,1199,Etsy,Large bowl,1,42,yes
+2026-10-31,1200,Instagram,Small vase,1,18,no
+2026-10-31,1201,Website,Planter,2,26,no
+2026-11-01,1202,Instagram,Mug,2,14,no
+2026-11-01,1203,Instagram,Large bowl,1,42,no
+2026-11-01,1204,Website,Large bowl,2,42,no
+2026-11-01,1205,Instagram,Small vase,3,18,no
+2026-11-02,1206,Website,Small vase,1,18,no
+2026-11-02,1207,Etsy,Mug,2,14,no
+2026-11-02,1208,Markets,Large bowl,3,37.8,no
+2026-11-03,1209,Website,Planter,1,26,no
+2026-11-03,1210,Website,Gift set,1,55,no
+2026-11-04,1211,Instagram,Large bowl,1,42,no
+2026-11-04,1212,Website,Large bowl,1,42,no
+2026-11-04,1213,Website,Mug,1,14,no
+2026-11-04,1214,Instagram,Gift set,1,55,no
+2026-11-04,1215,Website,Mug,3,14,no
+2026-11-05,1216,Instagram,Planter,1,26,no
+2026-11-05,1217,Etsy,Mug,2,14,no
+2026-11-05,1218,Website,Large bowl,1,42,no
+2026-11-05,1219,Website,Gift set,1,55,no
+2026-11-05,1220,Website,Mug,2,14,no
+2026-11-06,1221,Markets,Small vase,3,16.2,no
+2026-11-06,1222,Website,Small vase,1,18,no
+2026-11-06,1223,Website,Large bowl,1,42,no
+2026-11-06,1224,Etsy,Mug,1,14,no
+2026-11-06,1225,Website,Large bowl,1,42,no
+2026-11-07,1226,Website,Planter,3,26,no
+2026-11-07,1227,Website,Planter,3,26,no
+2026-11-08,1228,Website,Mug,2,14,no
+2026-11-08,1229,Website,Large bowl,1,42,no
+2026-11-08,1230,Website,Gift set,1,55,no
+2026-11-08,1231,Website,Large bowl,1,42,no
+2026-11-09,1232,Website,Small vase,2,18,no
+2026-11-09,1233,Website,Small vase,2,18,no
+2026-11-09,1234,Website,Mug,1,14,yes
+2026-11-09,1235,Etsy,Planter,1,26,no
+2026-11-10,1236,Etsy,Mug,1,14,no
+2026-11-10,1237,Website,Mug,1,14,no
+2026-11-10,1238,Etsy,Mug,1,14,no
+2026-11-11,1239,Markets,Planter,1,23.4,no
+2026-11-11,1240,Markets,Planter,1,23.4,no
+2026-11-12,1241,Etsy,Mug,1,14,no
+2026-11-12,1242,Etsy,Mug,2,14,no
+2026-11-12,1243,Website,Planter,3,26,no
+2026-11-12,1244,Website,Mug,1,14,no
+2026-11-13,1245,Website,Gift set,1,55,no
+2026-11-13,1246,Website,Planter,3,26,no
+2026-11-13,1247,Instagram,Large bowl,2,42,no
+2026-11-14,1248,Website,Large bowl,2,42,no
+2026-11-14,1249,Website,Small vase,3,18,no
+2026-11-14,1250,Etsy,Planter,3,26,no
+2026-11-15,1251,Instagram,Planter,2,26,no
+2026-11-15,1252,Website,Planter,1,26,no
+2026-11-15,1253,Website,Gift set,1,55,no
+2026-11-15,1254,Website,Large bowl,3,42,no
+2026-11-16,1255,Instagram,Mug,1,14,no
+2026-11-16,1256,Markets,Small vase,1,16.2,no
+2026-11-16,1257,Instagram,Large bowl,1,42,no
+2026-11-16,1258,Etsy,Mug,1,14,no
+2026-11-17,1259,Instagram,Mug,1,14,no
+2026-11-17,1260,Website,Planter,1,26,no
+2026-11-17,1261,Markets,Planter,1,23.4,no
+2026-11-17,1262,Etsy,Mug,1,14,no
+2026-11-18,1263,Website,Mug,1,14,no
+2026-11-18,1264,Instagram,Mug,1,14,no
+2026-11-18,1265,Etsy,Large bowl,2,42,no
+2026-11-19,1266,Etsy,Small vase,1,18,no
+2026-11-19,1267,Etsy,Planter,1,26,no
+2026-11-19,1268,Markets,Gift set,1,49.5,no
+2026-11-19,1269,Instagram,Planter,1,26,no
+2026-11-20,1270,Markets,Large bowl,3,37.8,no
+2026-11-20,1271,Etsy,Gift set,1,55,no
+2026-11-20,1272,Etsy,Mug,1,14,no
+2026-11-20,1273,Etsy,Planter,3,26,no
+2026-11-20,1274,Website,Planter,1,26,no
+2026-11-21,1275,Website,Small vase,3,18,no
+2026-11-21,1276,Website,Large bowl,3,42,no
+2026-11-22,1277,Website,Mug,1,14,no
+2026-11-22,1278,Instagram,Mug,1,14,yes
+2026-11-22,1279,Instagram,Mug,2,14,no
+2026-11-22,1280,Etsy,Large bowl,2,42,no
+2026-11-23,1281,Website,Gift set,1,55,no
+2026-11-23,1282,Etsy,Gift set,3,55,no
+2026-11-24,1283,Website,Small vase,1,18,no
+2026-11-24,1284,Website,Mug,1,14,no
+2026-11-24,1285,Markets,Small vase,1,16.2,no
+2026-11-25,1286,Markets,Mug,2,12.6,no
+2026-11-25,1287,Etsy,Gift set,2,55,no
+2026-11-25,1288,Website,Large bowl,1,42,no
+2026-11-25,1289,Website,Planter,3,26,yes
+2026-11-25,1290,Instagram,Planter,1,26,no
+2026-11-26,1291,Website,Small vase,1,18,no
+2026-11-26,1292,Website,Large bowl,1,42,no
+2026-11-26,1293,Website,Gift set,2,55,no
+2026-11-26,1294,Markets,Large bowl,1,37.8,no
+2026-11-27,1295,Website,Gift set,1,55,no
+2026-11-27,1296,Markets,Mug,1,12.6,no
+2026-11-27,1297,Website,Planter,1,26,no
+2026-11-28,1298,Markets,Gift set,2,49.5,no
+2026-11-28,1299,Etsy,Small vase,1,18,no
+2026-11-28,1300,Etsy,Gift set,1,55,no
+2026-11-28,1301,Website,Gift set,1,55,no
+2026-11-29,1302,Website,Small vase,1,18,no
+2026-11-29,1303,Markets,Large bowl,1,37.8,no
+2026-11-29,1304,Website,Mug,1,14,no
+2026-11-30,1305,Website,Gift set,1,55,no
+2026-11-30,1306,Markets,Gift set,1,49.5,no
+2026-11-30,1307,Instagram,Planter,1,26,no
+2026-11-30,1308,Website,Small vase,1,18,no
+2026-11-30,1309,Markets,Small vase,1,16.2,no
+2026-12-01,1310,Website,Mug,1,14,no
+2026-12-01,1311,Website,Small vase,1,18,no
+2026-12-01,1312,Website,Large bowl,1,42,no
+2026-12-02,1313,Etsy,Large bowl,3,42,no
+2026-12-02,1314,Instagram,Small vase,2,18,no
+2026-12-02,1315,Website,Planter,1,26,no
+2026-12-02,1316,Website,Small vase,3,18,no
+2026-12-03,1317,Website,Gift set,1,55,no
+2026-12-03,1318,Instagram,Small vase,1,18,no
+2026-12-03,1319,Website,Mug,2,14,no
+2026-12-04,1320,Website,Mug,1,14,no
+2026-12-04,1321,Markets,Mug,2,12.6,no
+2026-12-04,1322,Markets,Small vase,2,16.2,no
+2026-12-04,1323,Etsy,Small vase,1,18,no
+2026-12-05,1324,Markets,Small vase,2,16.2,no
+2026-12-05,1325,Website,Mug,1,14,no
+2026-12-05,1326,Markets,Gift set,1,49.5,no
+2026-12-05,1327,Instagram,Mug,2,14,no
+2026-12-06,1328,Instagram,Gift set,1,55,no
+2026-12-06,1329,Website,Mug,2,14,no
+2026-12-06,1330,Etsy,Mug,2,14,no
+2026-12-06,1331,Instagram,Gift set,1,55,no
+2026-12-07,1332,Etsy,Mug,3,14,no
+2026-12-07,1333,Website,Gift set,1,55,no
+2026-12-07,1334,Markets,Large bowl,3,37.8,no
+2026-12-07,1335,Website,Large bowl,1,42,no
+2026-12-08,1336,Markets,Mug,1,12.6,no
+2026-12-08,1337,Website,Mug,1,14,no
+2026-12-08,1338,Website,Mug,1,14,no
+2026-12-08,1339,Website,Mug,2,14,no
+2026-12-08,1340,Website,Planter,1,26,no
+2026-12-09,1341,Website,Small vase,1,18,no
+2026-12-09,1342,Etsy,Small vase,1,18,no
+2026-12-09,1343,Website,Gift set,3,55,no
+2026-12-09,1344,Website,Mug,3,14,no
+2026-12-09,1345,Etsy,Small vase,2,18,no
+2026-12-10,1346,Etsy,Small vase,2,18,no
+2026-12-10,1347,Website,Mug,1,14,no
+2026-12-10,1348,Etsy,Small vase,3,18,no
+2026-12-11,1349,Etsy,Mug,1,14,no
+2026-12-11,1350,Website,Planter,1,26,no
+2026-12-11,1351,Etsy,Mug,1,14,no
+2026-12-11,1352,Website,Gift set,2,55,no
+2026-12-12,1353,Etsy,Small vase,1,18,no
+2026-12-12,1354,Website,Planter,1,26,no
+2026-12-12,1355,Website,Gift set,1,55,no
+2026-12-12,1356,Etsy,Small vase,1,18,no
+2026-12-12,1357,Website,Small vase,1,18,no
+2026-12-13,1358,Etsy,Large bowl,3,42,no
+2026-12-13,1359,Website,Planter,3,26,no
+2026-12-13,1360,Markets,Planter,2,23.4,no
+2026-12-13,1361,Website,Small vase,1,18,no
+2026-12-14,1362,Etsy,Mug,1,14,no
+2026-12-14,1363,Instagram,Planter,2,26,no
+2026-12-14,1364,Instagram,Mug,2,14,no
+2026-12-14,1365,Instagram,Large bowl,2,42,no
+2026-12-15,1366,Etsy,Planter,1,26,no
+2026-12-15,1367,Instagram,Large bowl,1,42,no
+2026-12-15,1368,Website,Planter,2,26,no
+2026-12-15,1369,Website,Large bowl,1,42,no

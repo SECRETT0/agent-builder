@@ -3,27 +3,24 @@ import type { Db } from "./db";
 import * as repo from "./repo";
 import { assembleAgentTools } from "./agent-tools";
 import { getModel } from "./models";
-import { extractTestCase, runReplay } from "./replay";
+import { extractTestCaseFromModelMessages, runReplay } from "./replay";
 import { defaultSkillsDir, skillVersions } from "./skills";
 import type { ProviderId } from "./types";
 import { assertOfflineAllowed } from "./offline-service";
 
-export function saveConversationAsTest(db: Db, conversationId: string, name?: string) {
-  const conv = repo.getConversation(db, conversationId);
-  if (!conv) throw new Error("Conversation not found.");
-  const agent = repo.getAgent(db, conv.agentId);
+/** Save a terminal conversation (AI SDK model messages) as a replayable test. */
+export function saveHistoryAsTest(db: Db, p: {
+  agentId: string; history: unknown[]; model: string; usage: { input: number; output: number }; name?: string;
+}) {
+  const agent = repo.getAgent(db, p.agentId);
   if (!agent) throw new Error("Agent not found.");
-  const recording = extractTestCase(conv.messages as never);
-  const usage = repo.conversationUsage(db, conversationId);
+  const recording = extractTestCaseFromModelMessages(p.history as never);
   const first = recording.turns[0].replace(/\s+/g, " ").trim();
   return repo.createTestCase(db, {
     agentId: agent.id,
-    name: name?.trim() || (first.length > 60 ? `${first.slice(0, 57)}…` : first) || "Untitled test",
-    conversationId,
-    model: usage.model ?? `${agent.model.provider}:${agent.model.modelId}`,
-    recording,
-    inputTokens: usage.input,
-    outputTokens: usage.output,
+    name: p.name?.trim() || (first.length > 60 ? `${first.slice(0, 57)}…` : first) || "Untitled test",
+    conversationId: null, model: p.model, recording,
+    inputTokens: p.usage.input, outputTokens: p.usage.output,
     skillVersions: skillVersions(defaultSkillsDir(), agent.skills),
   });
 }

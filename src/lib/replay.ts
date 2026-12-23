@@ -73,6 +73,42 @@ export function extractTestCase(messages: { role: string; parts: UIPart[] }[]): 
   return { turns, calls, finalText };
 }
 
+type MsgPart = { type: string; text?: string; toolCallId?: string; toolName?: string; input?: unknown; output?: { type: string; value?: unknown } };
+
+/** The same as extractTestCase, from the AI SDK model messages a terminal chat keeps. */
+export function extractTestCaseFromModelMessages(messages: { role: string; content: string | MsgPart[] }[]): TestCase {
+  const turns: string[] = [];
+  const calls: RecordedCall[] = [];
+  const pending = new Map<string, { turn: number; toolName: string; input: unknown }>();
+  let finalText = "";
+  for (const m of messages) {
+    const parts: MsgPart[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
+    if (m.role === "user") {
+      turns.push(parts.map((p) => (p.type === "text" ? p.text : "")).join(""));
+      continue;
+    }
+    const turn = Math.max(0, turns.length - 1);
+    if (m.role === "assistant") {
+      const text = parts.filter((p) => p.type === "text").map((p) => p.text).join("");
+      if (text) finalText = text;
+      for (const p of parts) if (p.type === "tool-call" && p.toolCallId) pending.set(p.toolCallId, { turn, toolName: p.toolName!, input: p.input });
+    } else if (m.role === "tool") {
+      for (const p of parts) {
+        if (p.type !== "tool-result" || !p.toolCallId) continue;
+        const call = pending.get(p.toolCallId);
+        if (!call) continue;
+        pending.delete(p.toolCallId);
+        const o = p.output ?? { type: "json", value: null };
+        if (o.type === "execution-denied") calls.push({ ...call, outcome: "denied" });
+        else if (o.type === "error-text" || o.type === "error-json") calls.push({ ...call, outcome: "error", error: typeof o.value === "string" ? o.value : JSON.stringify(o.value) });
+        else calls.push({ ...call, outcome: "ok", output: o.value });
+      }
+    }
+  }
+  if (turns.length === 0) throw new Error("This conversation has no user message to replay.");
+  return { turns, calls, finalText };
+}
+
 /** Wrap tools so calls are answered from the recording, run live (read-only), or blocked. */
 /** Skill readers always run live, so a replay uses the skill as it is on disk now. */
 const ALWAYS_LIVE = new Set(["load_skill", "read_skill_file"]);

@@ -284,3 +284,10 @@ describe("claim check", () => {
     expect(logger.events.find((e) => e.type === "unverified-claim")?.payload.message).toMatch(/count was denied/);
   });
 });
+
+describe("the date", () => {
+  it("is_in_the_system_prompt", async () => {
+    const { todayLine } = await import("@/lib/agent-runtime");
+    expect(todayLine(new Date(2026, 11, 22))).toBe("Today's date is 2026-12-22 (Tuesday 22 December 2026).");
+  });
+});

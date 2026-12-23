@@ -4,7 +4,7 @@ import type { Connection } from "@/lib/types";
 
 const conn: Connection = {
   id: "c1", name: "My Files", transport: "stdio", command: "x", args: [], env: {}, url: "", headers: {},
-  lastTestedAt: null, lastError: null, sandbox: { enabled: false, network: false, writablePaths: [] },
+  oauth: null, lastTestedAt: null, lastError: null, sandbox: { enabled: false, network: false, writablePaths: [] },
   tools: [
     { name: "read_file", inputSchema: { type: "object", properties: { path: { type: "string" } } }, annotations: { readOnlyHint: true } },
     { name: "write_file", inputSchema: { type: "object" }, annotations: { readOnlyHint: false, destructiveHint: true } },
@@ -45,5 +45,27 @@ describe("buildMcpTools", () => {
     const client = fakeClient({ isError: true, content: [{ type: "text", text: "Access denied" }] });
     const { tools } = buildMcpTools([{ connection: conn, client }], {});
     await expect((tools.my_files__read_file as any).execute({ path: "/etc" }, { toolCallId: "1", messages: [] })).rejects.toThrow("Access denied");
+  });
+});
+
+describe("pictures in tool results", () => {
+  const result = { content: [{ type: "text", text: "Checked." }, { type: "image", data: "QUJD", mimeType: "image/jpeg" }] };
+  const run = async (images: boolean) => {
+    const { tools } = buildMcpTools([{ connection: conn, client: fakeClient(result) }], {}, { images });
+    const tool = tools.my_files__read_file as any;
+    const output = await tool.execute({}, {});
+    return { output, sent: await tool.toModelOutput({ output }) };
+  };
+
+  it("reach_the_model_as_files_when_its_provider_takes_them", async () => {
+    const { sent } = await run(true);
+    expect(sent.type).toBe("content");
+    expect(sent.value).toEqual([{ type: "text", text: "Checked." }, { type: "file", mediaType: "image/jpeg", data: { type: "data", data: "QUJD" } }]);
+  });
+
+  it("are_replaced_by_a_note_otherwise_so_base64_never_fills_the_context", async () => {
+    const { output, sent } = await run(false);
+    expect(JSON.stringify([output, sent])).not.toContain("QUJD");
+    expect(JSON.stringify(sent)).toContain("image left out");
   });
 });

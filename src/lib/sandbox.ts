@@ -24,6 +24,8 @@ export interface SandboxContext {
   cwd: string;
   home: string;
   execDir: string;
+  /** Agent Builder's own folder, when it isn't cwd: readable, so bundled servers can start. */
+  packageDir?: string;
   /** Files and folders inside the project to hide from the server, e.g. .env.local and data/. */
   hideFiles?: string[];
   hideDirs?: string[];
@@ -46,6 +48,7 @@ export function sandboxCommand(
     a.push("--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", ctx.home);
     // Re-expose what the server needs to start: the project (node_modules, args) and Node itself.
     a.push("--ro-bind", ctx.cwd, ctx.cwd);
+    if (ctx.packageDir) a.push("--ro-bind", ctx.packageDir, ctx.packageDir);
     if (under(ctx.execDir, ctx.home) || under(ctx.execDir, "/tmp")) a.push("--ro-bind", ctx.execDir, ctx.execDir);
     // Keep the app's own secrets and database away from the server.
     for (const f of ctx.hideFiles ?? []) a.push("--ro-bind", "/dev/null", f);
@@ -62,7 +65,7 @@ export function sandboxCommand(
       "(allow default)",
       opts.network ? "" : "(deny network*)",
       `(deny file-read* (subpath ${q(ctx.home)}))`,
-      `(allow file-read* (subpath ${q(ctx.cwd)}) (subpath ${q(ctx.execDir)}))`,
+      `(allow file-read* (subpath ${q(ctx.cwd)}) (subpath ${q(ctx.execDir)})${ctx.packageDir ? ` (subpath ${q(ctx.packageDir)})` : ""})`,
       ...(ctx.hideFiles ?? []).map((f) => `(deny file-read* (literal ${q(f)}))`),
       ...(ctx.hideDirs ?? []).map((d) => `(deny file-read* (subpath ${q(d)}))`),
       "(deny file-write*)",

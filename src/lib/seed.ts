@@ -18,7 +18,7 @@ export function seed(db: Db) {
         transport: "stdio",
         // `node` + the locally installed package works offline and on Windows (where `npx` needs a shell).
         command: "node",
-        args: ["node_modules/@modelcontextprotocol/server-filesystem/dist/index.js", "./sandbox"],
+        args: ["${module:@modelcontextprotocol/server-filesystem}/dist/index.js", "./sandbox"],
         env: {},
         url: "",
         headers: {},
@@ -47,7 +47,7 @@ export function seed(db: Db) {
   }
 }
 
-/** First-run convenience: seed an empty database so `npm run dev` shows a working example. */
+/** First-run convenience: seed an empty database so the first `agent-builder` run has a working example. */
 export function seedIfEmpty(db: Db) {
   const empty = (db.prepare("SELECT (SELECT COUNT(*) FROM agents) + (SELECT COUNT(*) FROM connections) AS n").get() as { n: number }).n === 0;
   if (empty) seed(db);

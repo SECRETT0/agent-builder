@@ -6,17 +6,34 @@ import { z } from "zod";
 import { getSkill, readSkillFile, type ParsedSkill } from "./skills";
 import type { RunEventType, RunStatus } from "./types";
 import { textToolCallRepair } from "./text-tool-calls";
+import { withoutImages } from "./mcp-tools";
 import { findUnbackedClaim, type ToolOutcome } from "./claims";
 
-export function buildSystemPrompt(systemPrompt: string, skills: Pick<ParsedSkill, "name" | "description">[]): string {
+export function buildSystemPrompt(
+  systemPrompt: string,
+  skills: Pick<ParsedSkill, "name" | "description">[],
+  preload: Pick<ParsedSkill, "name" | "instructions">[] = [],
+): string {
   const base = systemPrompt.trim();
   if (skills.length === 0) return base;
-  const list = skills.map((s) => `- ${s.name}: ${s.description}`).join("\n");
-  return `${base}
+  const loaded = new Set(preload.map((p) => p.name));
+  const rest = skills.filter((s) => !loaded.has(s.name));
+  const full = preload.map((p) => `## Skill: ${p.name}\nThese are the full instructions for your ${p.name} skill; there is no need to load it.\n\n${p.instructions.trim()}`).join("\n\n");
+  if (rest.length === 0) return `${base}\n\n${full}`.trim();
+  const list = rest.map((s) => `- ${s.name}: ${s.description}`).join("\n");
+  return `${base}${full ? `\n\n${full}` : ""}
 
 ## Skills
 You have these skills. Each line is only a summary. When a request matches a skill, call the \`load_skill\` tool with its name to get the full instructions before you act, then follow them.
 ${list}`.trim();
+}
+
+/** Models guess the year otherwise (copyright lines, "this year", deadlines). Local date, no time, so prompts stay cacheable within a day. */
+export function todayLine(d: Date): string {
+  const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const day = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d.getDay()];
+  const month = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][d.getMonth()];
+  return `Today's date is ${iso} (${day} ${d.getDate()} ${month} ${d.getFullYear()}).`; // fixed wording: ICU differs between machines
 }
 
 /** Tools that give the model progressive access to attached skills. */
@@ -34,7 +51,7 @@ export function buildSkillTools(skillsDir: string, attached: string[]): ToolSet 
       },
     }),
     read_skill_file: tool({
-      description: "Read an extra file bundled with a skill, such as a template or reference. Paths come from load_skill's `files`.",
+      description: "Read an extra file bundled with a skill, such as a template or reference. Paths come from load_skill's `files`. Skill files open only with this tool, not with file or folder tools.",
       inputSchema: z.object({ name: names, path: z.string() }),
       execute: async ({ name, path }) => ({ path, content: readSkillFile(skillsDir, name, path) }),
     }),
@@ -50,6 +67,8 @@ export interface RunAgentOptions {
   model: LanguageModel;
   agent: { systemPrompt: string; maxSteps: number; model: { temperature: number } };
   skills: Pick<ParsedSkill, "name" | "description">[];
+  /** Skills whose full instructions go straight into the system prompt (no load_skill round trip). */
+  preload?: Pick<ParsedSkill, "name" | "instructions">[];
   tools: ToolSet;
   /** Tool names that must be approved by the user before they run. */
   approvalRequired: string[];
@@ -59,6 +78,12 @@ export interface RunAgentOptions {
   abortSignal?: AbortSignal;
   /** Tools that change things (for the claim check). Default: everything except the skill readers. */
   isActionTool?: (toolName: string) => boolean;
+  /** Passed to streamText. The terminal chat sets 0 and retries itself, so it can say so. */
+  maxRetries?: number;
+  /** The date the model is told it is (default: now). */
+  now?: Date;
+  /** Called after each finished step with the messages produced so far in this run. */
+  onStepMessages?: (messages: ModelMessage[]) => void;
 }
 
 const SKILL_TOOLS = new Set(["load_skill", "read_skill_file"]);
@@ -82,7 +107,12 @@ function deniedInInput(messages: ModelMessage[]): ToolOutcome[] {
 }
 
 /** Wrap each tool's execute so the claim check knows what really ran in this request. */
-function recordOutcomes(tools: ToolSet, outcomes: ToolOutcome[]): ToolSet {
+/**
+ * Records every tool run's outcome, and logs its result or error. Logged here rather than from
+ * the step, because a tool the person approved runs at the start of the next request, before
+ * any step, and would otherwise leave no trace in the run log.
+ */
+function recordOutcomes(tools: ToolSet, outcomes: ToolOutcome[], logger: RunLogger, ran: Set<string>): ToolSet {
   return Object.fromEntries(
     Object.entries(tools).map(([name, t]) => {
       const exec = t.execute;
@@ -90,12 +120,16 @@ function recordOutcomes(tools: ToolSet, outcomes: ToolOutcome[]): ToolSet {
       return [name, {
         ...t,
         execute: async (input: unknown, opts: unknown) => {
+          const toolCallId = (opts as { toolCallId?: string } | undefined)?.toolCallId;
+          if (toolCallId) ran.add(toolCallId);
           try {
             const out = await (exec as (i: unknown, o: unknown) => unknown)(input, opts);
             outcomes.push({ toolName: name, outcome: "success" });
+            logger.event("tool-result", { toolCallId, toolName: name, output: withoutImages(out) });
             return out;
           } catch (e) {
             outcomes.push({ toolName: name, outcome: "error" });
+            logger.event("tool-error", { toolCallId, toolName: name, error: String(e) });
             throw e;
           }
         },
@@ -104,17 +138,15 @@ function recordOutcomes(tools: ToolSet, outcomes: ToolOutcome[]): ToolSet {
   ) as ToolSet;
 }
 
-function logStep(logger: RunLogger, step: StepResult<ToolSet>) {
+function logStep(logger: RunLogger, step: StepResult<ToolSet>, ran: Set<string>) {
   for (const part of step.content) {
     switch (part.type) {
       case "tool-call":
         logger.event("tool-call", { toolCallId: part.toolCallId, toolName: part.toolName, input: part.input });
         break;
-      case "tool-result":
-        logger.event("tool-result", { toolCallId: part.toolCallId, toolName: part.toolName, output: part.output });
-        break;
-      case "tool-error":
-        logger.event("tool-error", { toolCallId: part.toolCallId, toolName: part.toolName, error: String(part.error) });
+      // tool-result and tool-error are logged when the tool runs (see recordOutcomes)
+      case "tool-error": // e.g. input that failed the tool's schema, so the tool never ran
+        if (!ran.has(part.toolCallId)) logger.event("tool-error", { toolCallId: part.toolCallId, toolName: part.toolName, error: String(part.error) });
         break;
       case "tool-approval-request":
         logger.event("approval-request", { toolCallId: part.toolCall.toolCallId, toolName: part.toolCall.toolName, input: part.toolCall.input });
@@ -158,8 +190,9 @@ export function runAgent(o: RunAgentOptions) {
   let pendingApproval = false;
   let loopLogged = false;
   const outcomes: ToolOutcome[] = deniedInInput(o.messages);
+  const ran = new Set<string>(); // tool calls whose result or error was logged when they ran
   const isAction = o.isActionTool ?? ((n: string) => !SKILL_TOOLS.has(n));
-  const baseInstructions = buildSystemPrompt(o.agent.systemPrompt, o.skills);
+  const baseInstructions = `${buildSystemPrompt(o.agent.systemPrompt, o.skills, o.preload)}\n\n${todayLine(o.now ?? new Date())}`;
 
   // Recover tool calls written as text (common with small local models); see text-tool-calls.ts.
   const model = wrapLanguageModel({
@@ -169,9 +202,10 @@ export function runAgent(o: RunAgentOptions) {
 
   return streamText({
     model,
+    ...(o.maxRetries !== undefined ? { maxRetries: o.maxRetries } : {}),
     instructions: baseInstructions,
     messages: o.messages,
-    tools: recordOutcomes(o.tools, outcomes),
+    tools: recordOutcomes(o.tools, outcomes, o.logger, ran),
     temperature: o.agent.model.temperature,
     // Stop at the step limit, or if the model keeps looping even after tools were switched off.
     stopWhen: [isStepCount(o.agent.maxSteps), ({ steps }) => detectLoop(steps, LOOP_THRESHOLD + 1) !== null],
@@ -193,7 +227,8 @@ export function runAgent(o: RunAgentOptions) {
     onStepEnd: (step) => {
       steps++;
       pendingApproval = step.content.some((p) => p.type === "tool-approval-request" && !p.isAutomatic);
-      logStep(o.logger, step);
+      logStep(o.logger, step, ran);
+      o.onStepMessages?.(step.response.messages as ModelMessage[]);
     },
     onEnd: (e) => {
       const claim = findUnbackedClaim(e.steps.at(-1)?.text ?? "", outcomes, isAction);

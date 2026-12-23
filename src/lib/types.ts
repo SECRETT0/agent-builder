@@ -50,6 +50,16 @@ export interface McpToolInfo {
   };
 }
 
+/** Browser sign-in for an HTTP server. Tokens are kept in data/oauth/, never here (see oauth-store.ts). */
+export interface OAuthSettings {
+  /** Only for services where you register your own app; otherwise the client registers itself. */
+  clientId?: string;
+  /** A ${VAR} reference, like other secrets. */
+  clientSecret?: string;
+  /** Space-separated scopes to ask for. Unset: whatever the server advertises. Empty: send no scope at all. */
+  scope?: string;
+}
+
 export interface Connection {
   id: string;
   name: string;
@@ -60,6 +70,8 @@ export interface Connection {
   env: Record<string, string>;
   url: string;
   headers: Record<string, string>;
+  /** Set when an HTTP server needs a browser sign-in. */
+  oauth: OAuthSettings | null;
   /** Optional OS sandbox for stdio servers (see sandbox.ts). */
   sandbox: SandboxOptions;
   /** Tool list cached from the last successful Test. */
@@ -68,7 +80,7 @@ export interface Connection {
   lastError: string | null;
 }
 
-export type ConnectionInput = Omit<Connection, "id" | "tools" | "lastTestedAt" | "lastError" | "sandbox"> & { sandbox?: SandboxOptions };
+export type ConnectionInput = Omit<Connection, "id" | "tools" | "lastTestedAt" | "lastError" | "sandbox" | "oauth"> & { sandbox?: SandboxOptions; oauth?: OAuthSettings | null };
 
 export type RunStatus = "running" | "completed" | "awaiting-approval" | "error";
 
@@ -99,6 +111,7 @@ export type RunEventType =
   | "tool-call-repaired"
   | "unverified-claim"
   | "error"
+  | "model-retry"
   | "finish";
 
 export interface RunEvent {

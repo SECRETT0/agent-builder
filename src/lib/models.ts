@@ -20,7 +20,8 @@ export function getModel(cfg: ModelConfig): LanguageModel {
     case "openai":
       return createOpenAI({ apiKey: requireKey("OPENAI_API_KEY") })(cfg.modelId);
     case "google":
-      return createGoogleGenerativeAI({ apiKey: requireKey("GOOGLE_GENERATIVE_AI_API_KEY") })(cfg.modelId);
+      // GOOGLE_GENERATIVE_AI_BASE_URL: optional, for a proxy or a local stand-in when testing.
+      return createGoogleGenerativeAI({ apiKey: requireKey("GOOGLE_GENERATIVE_AI_API_KEY"), baseURL: process.env.GOOGLE_GENERATIVE_AI_BASE_URL || undefined })(cfg.modelId);
     case "xai":
       return createXai({ apiKey: requireKey("XAI_API_KEY") })(cfg.modelId);
     case "mistral":
@@ -42,7 +43,7 @@ export function getModel(cfg: ModelConfig): LanguageModel {
 
 function requireKey(name: string): string {
   const v = process.env[name];
-  if (!v) throw new Error(`${name} is not set. Add it to .env.local and restart \`npm run dev\`.`);
+  if (!v) throw new Error(`${name} is not set. Add it to .env.local (see .env.example).`);
   return v;
 }
 
