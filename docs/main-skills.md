@@ -57,6 +57,7 @@ Each skill was compared with **the same model without it**, on the same jobs, in
 |---|---|---|---|
 | `analyze-data` | 4 | 78 / 66 | 3, 1, 0 |
 | `plan-campaign` | 8 | 69 / 64 | 5, 1, 2 |
+| `deep-research` | 4 | 73 / 71 | 2, 0, 2 |
 | `write-content`, first fix | 4 | 70 / 70 | 1, 0, 3 |
 | `write-content`, second fix | 6 | 75 / 71 | 5, 0, 1 |
 
@@ -73,10 +74,10 @@ What the rounds taught us:
 
 Read these results with care:
 - Each job was run once per version, and the judges are Claude models too. No person has scored them.
-- Three test runs with a skill or without one were cut short or stopped early. Two had already saved everything and were scored as they were; one campaign run with the skill had not, and was run again.
+- Four test runs, with or without a skill, were cut short or stopped early. Three had already saved everything and were scored as they were; one campaign run with the skill had not, and was run again.
 - Some research runs, with and without the skill, met an hourly limit on opening web pages.
 - The model without the skill could run Python and make its own PDFs. An agent in Agent Builder can't, so in practice the gap should be wider, above all for data.
-- After the last scores, lines were added to three skills for faults the judges had found: references and quiet hours (writing, campaigns), and recommended steps that break the rule being asked about (research). Those haven't been scored.
+- After the last scores, lines were added to three skills for faults the judges had found: references and quiet hours (writing, campaigns), and an answer that its own list of doubts contradicts (research). Those haven't been scored.
 - Nothing has been scored on a Gemini or a local model in these rounds, or on Windows or macOS.
 - An earlier five-page site, built with a small Claude model, scored 70 against 84 for one by Claude Code. The skill has changed a lot since; that comparison hasn't been repeated.
 
