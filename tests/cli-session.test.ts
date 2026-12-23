@@ -94,8 +94,8 @@ describe("model errors in plain words", () => {
 
   it("explains_a_refused_key", async () => {
     const { explainModelError } = await import("@/lib/cli/chat-session");
-    expect(explainModelError(apiError(400, "API key not valid. Please pass a valid API key."), agent as never)).toMatch(/agent-builder setup/);
-    expect(explainModelError(apiError(401, "invalid x-api-key"), agent as never)).toMatch(/agent-builder setup/);
+    expect(explainModelError(apiError(400, "API key not valid. Please pass a valid API key."), agent as never)).toMatch(/proofhand setup/);
+    expect(explainModelError(apiError(401, "invalid x-api-key"), agent as never)).toMatch(/proofhand setup/);
   });
 
   it("leaves_other_errors_as_they_are", async () => {

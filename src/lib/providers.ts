@@ -9,7 +9,7 @@ import type { ProviderId } from "./types";
  */
 export interface ProviderInfo {
   id: ProviderId; label: string; envKey: string | null; models: string[]; local?: boolean; hint?: string;
-  /** Where you create a key (used by `agent-builder setup`). */
+  /** Where you create a key (used by `proofhand setup`). */
   keyUrl?: string;
   /** A free call that succeeds only with a valid key, to check one before saving it. */
   check?: { url: string; auth: "bearer" | "x-api-key" | "x-goog-api-key"; headers?: Record<string, string> };

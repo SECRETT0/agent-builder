@@ -1,5 +1,5 @@
 {
-  "name": "agent-builder",
+  "name": "proofhand",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -38,13 +38,13 @@
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },
-  "description": "Build and run AI agents from your terminal: a model, skills and MCP connections, with approvals for anything that writes.",
+  "description": "Proofhand: build AI agents in your terminal.",
   "license": "MIT",
   "engines": {
     "node": ">=22"
   },
   "bin": {
-    "agent-builder": "bin/agent-builder.mjs"
+    "proofhand": "bin/proofhand.mjs"
   },
   "files": [
     "bin",

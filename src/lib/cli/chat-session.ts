@@ -115,7 +115,7 @@ export function explainModelError(e: unknown, agent: { name?: string; model: { p
     return `${label} says you've reached a usage limit (${msg.split("\n")[0]}). Free tiers allow only a few requests a minute and a daily total: wait a minute and try again, or use another model with ${BIN_EDIT(agent.name)} --model <provider:model>.`;
   }
   if (status === 401 || status === 403 || /api key not valid|invalid.{0,10}api.?key|incorrect api key|unauthori[sz]ed/i.test(msg)) {
-    return `${label} refused your key (${msg.split("\n")[0]}). Save a new one with: agent-builder setup`;
+    return `${label} refused your key (${msg.split("\n")[0]}). Save a new one with: proofhand setup`;
   }
   if (status === 404 || /model.*(not found|does not exist|not supported|no access)|not found for api version|unknown model/i.test(msg)) {
     const alt = others[0] ? ` Try: ${BIN_EDIT(agent.name)} --model ${provider}:${others[0]}` : "";
@@ -123,7 +123,7 @@ export function explainModelError(e: unknown, agent: { name?: string; model: { p
   }
   return msg;
 }
-const BIN_EDIT = (name?: string) => `agent-builder edit "${name ?? "<agent>"}"`;
+const BIN_EDIT = (name?: string) => `proofhand edit "${name ?? "<agent>"}"`;
 
 export interface TurnResult {
   text: string; error: string | null; errorKind?: ModelErrorKind; usage: { input: number; output: number };
@@ -356,7 +356,7 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
       showStatus(`still waiting for ${modelName()}… Ctrl+C stops`);
       lastOutput = Date.now();
     }, Math.min(waitMs, 1_000));
-    const stalledMessage = () => `No answer from ${modelName()} for ${Math.round(stallMs / 1000)} seconds, so this message was stopped. The service may be overloaded or your free quota used up: try again in a minute, or another model with agent-builder edit <agent> --model provider:model`;
+    const stalledMessage = () => `No answer from ${modelName()} for ${Math.round(stallMs / 1000)} seconds, so this message was stopped. The service may be overloaded or your free quota used up: try again in a minute, or another model with proofhand edit <agent> --model provider:model`;
     let finishReason = "";
     try {
       for await (const part of r.stream) {
@@ -428,7 +428,7 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
       errorKind = "empty";
       error = finishReason === "content-filter" ? `${modelName()} blocked this answer (a safety filter). Try rewording the message.`
         : finishReason === "length" ? `${modelName()} hit its output limit before answering. Try a shorter request, or another model.`
-        : `${modelName()} sent back an empty answer${finishReason ? ` (finish reason: ${finishReason})` : ""}. Try again, or try another model with: agent-builder edit <agent> --model provider:model`;
+        : `${modelName()} sent back an empty answer${finishReason ? ` (finish reason: ${finishReason})` : ""}. Try again, or try another model with: proofhand edit <agent> --model provider:model`;
     }
     if (error) {
       logger.finish({ status: "error", steps: 0, inputTokens: usage.input, outputTokens: usage.output, error }); // no-op if the run already finished
@@ -445,7 +445,7 @@ export async function chatTurn(d: ChatDeps, history: ModelMessage[], userText: s
       // The loop stopped at the agent's step limit while the model still wanted tools.
       const max = (d.agent as { maxSteps?: number }).maxSteps;
       newline();
-      io.write(style.yellow(`Paused after ${max ?? "the"} steps, this agent's limit for one message. Press Enter to carry on, or raise it with: agent-builder edit <agent> --max-steps 100\n`));
+      io.write(style.yellow(`Paused after ${max ?? "the"} steps, this agent's limit for one message. Press Enter to carry on, or raise it with: proofhand edit <agent> --max-steps 100\n`));
       return { text, error: null, errorKind: "steps", usage, resumable: true };
     }
     if (requests.length === 0) {

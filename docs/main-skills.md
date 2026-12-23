@@ -78,7 +78,7 @@ Read these results with care:
 - The research skill was changed a little after the first four of its last twelve jobs, because of what they showed.
 - Four test runs, with or without a skill, were cut short or stopped early. Three had already saved everything and were scored as they were; one campaign run with the skill had not, and was run again.
 - Some research runs, with and without the skill, met an hourly limit on opening web pages.
-- The model without the skill could run Python and make its own PDFs. An agent in Agent Builder can't, so in practice the gap should be wider, above all for data.
+- The model without the skill could run Python and make its own PDFs. An agent in Proofhand can't, so in practice the gap should be wider, above all for data.
 - After the last scores, lines were added to two skills for faults the judges had found: references and quiet hours (writing, campaigns). Those haven't been scored.
 - Nothing has been scored on a Gemini or a local model in these rounds, or on Windows or macOS.
 - An earlier five-page site, built with a small Claude model, scored 70 against 84 for one by Claude Code. The skill has changed a lot since; that comparison hasn't been repeated.

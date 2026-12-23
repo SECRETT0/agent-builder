@@ -51,7 +51,7 @@ export interface CatalogEntry {
   suggestedSandbox?: Pick<SandboxOptions, "network"> & Partial<Pick<SandboxOptions, "writablePaths">>;
 }
 
-// ---------- Agent Builder's own tools for its main skills: one program, a different set of tools each ----------
+// ---------- Proofhand's own tools for its main skills: one program, a different set of tools each ----------
 const workbench = (set: string, fonts = false) => ({
   category: "Developer" as const, maintainer: "vendor" as const, transport: "stdio" as const, auth: "none" as const, command: "node",
   args: ["${module:tsx}/dist/cli.mjs", "${AGENT_BUILDER_PACKAGE}/scripts/workbench.ts", "{path}", "--for", set, ...(fonts ? ["--allow-network"] : [])],
@@ -371,27 +371,27 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
   {
     ...workbench("website", true), id: "site-check", name: "Site check",
     description: "Saves a website you're building, opens it in Chrome or Edge on this computer, and reports faults with screenshots.",
-    note: "Part of Agent Builder. Needs Google Chrome, Microsoft Edge or Chromium installed; without one, sites are saved but not checked. The only thing it fetches is Google Fonts, when a page uses them.",
+    note: "Part of Proofhand. Needs Google Chrome, Microsoft Edge or Chromium installed; without one, sites are saved but not checked. The only thing it fetches is Google Fonts, when a page uses them.",
   },
   {
     ...workbench("writing"), id: "text-check", name: "Text check",
     description: "Checks a draft for length, stock phrases, repetition, and numbers or quotes that aren't in your notes.",
-    note: "Part of Agent Builder. Works offline.",
+    note: "Part of Proofhand. Works offline.",
   },
   {
     ...workbench("research"), id: "report-maker", name: "Report maker",
     description: "Turns a report into one finished PDF with its tables, pictures and links.",
-    note: "Part of Agent Builder. Works offline. PDFs need Google Chrome, Microsoft Edge or Chromium installed; without one, it saves a web page you can print.",
+    note: "Part of Proofhand. Works offline. PDFs need Google Chrome, Microsoft Edge or Chromium installed; without one, it saves a web page you can print.",
   },
   {
     ...workbench("data"), id: "data-check", name: "Data tools",
     description: "Profiles and queries spreadsheets and data files exactly, draws charts, writes Excel files and PDF reports, and rechecks a report's numbers.",
-    note: "Part of Agent Builder. Works offline.",
+    note: "Part of Proofhand. Works offline.",
   },
   {
     ...workbench("campaign", true), id: "campaign-check", name: "Campaign tools",
     description: "Measures ads and emails against each platform's length limits, and turns layouts into pictures and posters.",
-    note: "Part of Agent Builder. Pictures need Google Chrome, Microsoft Edge or Chromium installed. The only thing it fetches is Google Fonts, when a picture uses them.",
+    note: "Part of Proofhand. Pictures need Google Chrome, Microsoft Edge or Chromium installed. The only thing it fetches is Google Fonts, when a picture uses them.",
   },
   {
     id: "memory", name: "Memory", category: "Local", maintainer: "vendor",

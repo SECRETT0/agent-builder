@@ -21,7 +21,7 @@ async function discoverHints(url: string, signal: AbortSignal) {
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
     body: JSON.stringify({
       jsonrpc: "2.0", id: 1, method: "initialize",
-      params: { protocolVersion: LATEST_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "agent-builder", version: "0.1.0" } },
+      params: { protocolVersion: LATEST_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "proofhand", version: "0.1.0" } },
     }),
     signal,
   });
@@ -30,7 +30,7 @@ async function discoverHints(url: string, signal: AbortSignal) {
 }
 
 const page = (text: string) =>
-  `<!doctype html><meta charset="utf-8"><title>Agent Builder</title><p style="font:16px system-ui;margin:3rem">${text}</p>`;
+  `<!doctype html><meta charset="utf-8"><title>Proofhand</title><p style="font:16px system-ui;margin:3rem">${text}</p>`;
 
 /** Listen on this computer only, for the single request the login page sends back. */
 async function listenForCode(signIn: InteractiveSignIn, signal: AbortSignal) {

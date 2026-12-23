@@ -17,6 +17,7 @@ process.env.AGENT_BUILDER_PACKAGE = pkg;
 process.env.AB_CALLER_CWD ??= process.env.INIT_CWD ?? process.cwd();
 const home = chooseHome(pkg, process.env, os.homedir());
 process.env.AGENT_BUILDER_HOME = home;
+process.env.PROOFHAND_HOME = home;
 prepareHome(pkg, home);
 process.chdir(home);
 if (fs.existsSync(".env.local")) process.loadEnvFile(".env.local");

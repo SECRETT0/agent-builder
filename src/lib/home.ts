@@ -3,18 +3,22 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 
 /**
- * Agent Builder's own files (code, bundled skills, sample files) live in the package folder,
+ * Proofhand's own files (code, bundled skills, sample files) live in the package folder,
  * which `npx` may replace on any update. Your agents, keys, skills and sandbox live in a home
  * folder that updates never touch:
  *
- *   1. $AGENT_BUILDER_HOME, if set
+ *   1. $PROOFHAND_HOME, or $AGENT_BUILDER_HOME (its name before Proofhand), if set
  *   2. the package folder itself, if it already has a data/ folder (a git clone used before this change)
- *   3. ~/.agent-builder
+ *   3. ~/.agent-builder, if it exists: installs from before the rename keep their agents and keys there
+ *   4. ~/.proofhand
  */
 export function chooseHome(pkg: string, env: NodeJS.ProcessEnv, userHome: string): string {
-  if (env.AGENT_BUILDER_HOME?.trim()) return path.resolve(env.AGENT_BUILDER_HOME.trim());
+  const set = env.PROOFHAND_HOME?.trim() || env.AGENT_BUILDER_HOME?.trim();
+  if (set) return path.resolve(set);
   if (fs.existsSync(path.join(pkg, "data"))) return pkg;
-  return path.join(userHome, ".agent-builder");
+  const legacy = path.join(userHome, ".agent-builder");
+  if (fs.existsSync(legacy) && !fs.existsSync(path.join(userHome, ".proofhand"))) return legacy;
+  return path.join(userHome, ".proofhand");
 }
 
 const hashDir = (dir: string) => {

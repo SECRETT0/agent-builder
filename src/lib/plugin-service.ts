@@ -22,7 +22,7 @@ export interface ImportReport { agentId: string | null; skills: string[]; connec
 /**
  * Install a plugin folder: copy its skills into skills/, add its MCP servers as connections
  * (literal secrets go to .env.local, as with any connection), and create the agent if the
- * plugin carries Agent Builder's extension. Nothing runs during import.
+ * plugin carries Proofhand's extension. Nothing runs during import.
  */
 export function importPlugin(db: Db, dir: string): ImportReport {
   const p = readPlugin(dir, path.join(DATA_DIR, "plugins"));
@@ -59,7 +59,7 @@ export function importPlugin(db: Db, dir: string): ImportReport {
     const c = repo.createConnection(db, { ...s.connection, name, env: env.values, headers: headers.values });
     idByServer.set(s.name, c.id);
     connections.push(c.name);
-    if (c.transport === "stdio" && !c.sandbox.enabled) notes.push(`"${c.name}" runs ${c.command} as you. If you don't fully trust it, run: agent-builder sandbox "${c.name}" on`);
+    if (c.transport === "stdio" && !c.sandbox.enabled) notes.push(`"${c.name}" runs ${c.command} as you. If you don't fully trust it, run: proofhand sandbox "${c.name}" on`);
   }
 
   let agentId: string | null = null;

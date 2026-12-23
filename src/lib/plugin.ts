@@ -59,7 +59,7 @@ export function buildPlugin(o: { agent: Agent; connections: Connection[]; skills
       }));
       if (/\s/.test(c.command)) warnings.push(`"${c.name}": the command "${c.command}" has spaces; the spec wants a single program name.`);
       if (c.args.some((a) => a.startsWith("./") || a.startsWith("../"))) {
-        warnings.push(`"${c.name}": relative paths in its arguments (${c.args.filter((a) => a.startsWith(".")).join(", ")}) will resolve from the plugin folder, not from Agent Builder's.`);
+        warnings.push(`"${c.name}": relative paths in its arguments (${c.args.filter((a) => a.startsWith(".")).join(", ")}) will resolve from the plugin folder, not from Proofhand's.`);
       }
       mcpServers[key] = {
         type: "stdio", command: c.command, ...(c.args.length ? { args: c.args } : {}), ...(Object.keys(env).length ? { env } : {}),
@@ -174,7 +174,7 @@ export function readPlugin(dir: string, dataDir?: string): ReadPlugin {
           command = path.resolve(root, command);
           if (!command.startsWith(root + path.sep)) { bad("command points outside the plugin."); continue; }
         }
-        if (s.cwd !== undefined) problems.push(`Server "${sname}": cwd is not supported here and was ignored; the server starts in Agent Builder's folder.`);
+        if (s.cwd !== undefined) problems.push(`Server "${sname}": cwd is not supported here and was ignored; the server starts in Proofhand's folder.`);
         const sandbox = ((s.extensions as Record<string, { sandbox?: SandboxOptions }> | undefined)?.[EXT]?.sandbox) ?? DEFAULT_SANDBOX;
         servers.push({
           name: sname,

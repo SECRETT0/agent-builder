@@ -1,10 +1,10 @@
 /**
- * Agent Builder: build and run agents from the terminal. Plain commands, no menus.
+ * Proofhand: build and run agents from the terminal. Plain commands, no menus.
  *
- *   agent-builder new              create an agent (a few short questions)
- *   agent-builder                  chat with your agent (setup on first run)
- *   agent-builder chat <agent>     chat with it; tools that change things ask first
- *   agent-builder help             every command
+ *   proofhand new              create an agent (a few short questions)
+ *   proofhand                  chat with your agent (setup on first run)
+ *   proofhand chat <agent>     chat with it; tools that change things ask first
+ *   proofhand help             every command
  *
  * Without `npm link`, use `npm run cli -- <command>` from this folder.
  */
@@ -60,7 +60,7 @@ const db = getDb();
 try { repo.closeStaleRuns(db); } catch { /* a read-only folder shouldn't stop the app */ }
 const ROOT = process.cwd(); // your home folder (see scripts/bootstrap.ts)
 const PKG = process.env.AGENT_BUILDER_PACKAGE!;
-const BIN = "agent-builder";
+const BIN = "proofhand";
 
 // Readline is opened only when a command needs to ask something, so `serve` can hand stdin
 // to the MCP server untouched. Piped lines (scripts, tests) are queued so none are lost.
@@ -170,7 +170,7 @@ async function askLine(r: readline.Interface, q: string, prefillHeld: boolean): 
 // Runs still open when the program closes are marked as stopped, so `runs` never shows them as running forever.
 const openRuns = new Set<{ finish: (p: Parameters<typeof repo.finishRun>[2]) => void }>();
 process.on("exit", () => {
-  for (const l of [...openRuns]) { try { l.finish({ status: "error", steps: 0, inputTokens: 0, outputTokens: 0, error: "Stopped: Agent Builder was closed during this answer." }); } catch { /* closing */ } }
+  for (const l of [...openRuns]) { try { l.finish({ status: "error", steps: 0, inputTokens: 0, outputTokens: 0, error: "Stopped: Proofhand was closed during this answer." }); } catch { /* closing */ } }
 });
 
 // Ctrl+C stops the answer being written; a second Ctrl+C (or one at a prompt) quits.
@@ -313,7 +313,7 @@ async function newAgent(o: { name?: string; skills?: string; custom?: boolean; c
 }
 
 async function setup() {
-  say(`${style.bold("Welcome to Agent Builder.")} ${style.dim(`Your agents and keys are kept in ${ROOT}`)}`);
+  say(`${style.bold("Welcome to Proofhand.")} ${style.dim(`Your agents and keys are kept in ${ROOT}`)}`);
   const picked = await setupWizard(io, {
     fetch: (u, i) => fetch(u, i),
     openUrl: openInBrowser,
@@ -774,7 +774,7 @@ async function replay(ref: string | undefined, modelKey: string | undefined) {
 
 function help() {
   const agents = repo.listAgents(db);
-  say(`${style.bold("Agent Builder")} · agents from an LLM, skills and MCP connectors, in your terminal
+  say(`${style.bold("Proofhand")} · agents from an LLM, skills and MCP connectors, in your terminal
 ${agents.length ? style.dim(`Your agents: ${agents.map((a) => a.name).join(", ")}`) : style.dim(`No agents yet. Start with: ${BIN} new`)}
 
 ${style.bold("Agents")}
@@ -958,12 +958,12 @@ try {
       const a = findAgent(arg);
       if (flags.config) {
         say(JSON.stringify({ mcpServers: { [a.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")]: {
-          command: process.execPath, args: [path.join(PKG, "bin", "agent-builder.mjs"), "serve", a.name],
+          command: process.execPath, args: [path.join(PKG, "bin", "proofhand.mjs"), "serve", a.name],
         } } }, null, 2));
         say(style.dim("Paste into your MCP client's config. Tools that change things are refused unless they run without asking."));
         break;
       }
-      const tsx = path.join(findModuleDir("tsx", PKG) ?? fail("tsx isn't installed. Reinstall Agent Builder."), "dist", "cli.mjs");
+      const tsx = path.join(findModuleDir("tsx", PKG) ?? fail("tsx isn't installed. Reinstall Proofhand."), "dist", "cli.mjs");
       const child = spawn(process.execPath, [tsx, "--conditions=react-server", path.join(PKG, "scripts", "mcp-serve.ts"), a.id], { stdio: "inherit" });
       process.exitCode = await new Promise<number>((res) => child.on("exit", (code) => res(code ?? 1)));
       break;

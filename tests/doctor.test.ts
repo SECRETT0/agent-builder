@@ -16,7 +16,7 @@ describe("doctor", () => {
     const r = await runDoctor(db, deps());
     const m = r.find((x) => x.area === "Models")!;
     expect(m.status).toBe("fail");
-    expect(m.fix).toMatch(/agent-builder setup/);
+    expect(m.fix).toMatch(/proofhand setup/);
   });
 
   it("flags_an_old_node_a_refused_key_and_an_agent_whose_parts_are_missing", async () => {

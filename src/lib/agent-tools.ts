@@ -50,7 +50,7 @@ export async function assembleAgentTools(db: Database.Database, agent: Agent, lo
           connection: connection.name,
           changed: trust.changed.map((c) => c.tool.name),
           added: trust.added.map((t) => t.name),
-          note: "Withheld from the agent until you accept it: agent-builder review <connection>",
+          note: "Withheld from the agent until you accept it: proofhand review <connection>",
         });
       }
       // Each call goes back through the pool, so a long chat never holds a client the pool closed.

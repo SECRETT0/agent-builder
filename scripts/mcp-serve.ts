@@ -1,10 +1,10 @@
 /**
- * Serve an Agent Builder agent over MCP (stdio), so other MCP clients can call it.
+ * Serve an Proofhand agent over MCP (stdio), so other MCP clients can call it.
  *
  *   node_modules/.bin/tsx --conditions=react-server scripts/mcp-serve.ts "<agent name or id>"
  *
- * `agent-builder serve <agent> --config` prints a ready-to-paste config. Runs are logged to the same
- * database, so they appear in `agent-builder runs`. Nothing may be printed to stdout except the
+ * `proofhand serve <agent> --config` prints a ready-to-paste config. Runs are logged to the same
+ * database, so they appear in `proofhand runs`. Nothing may be printed to stdout except the
  * MCP protocol, so diagnostics go to stderr.
  */
 // Work from the project folder whatever the MCP client's cwd is: data/, skills/ and .env.local live there.

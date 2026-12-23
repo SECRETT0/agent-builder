@@ -14,10 +14,19 @@ function fakePackage() {
 }
 
 describe("where your agents and keys live", () => {
-  it("uses_AGENT_BUILDER_HOME_then_an_existing_repo_data_folder_then_the_home_folder", () => {
+  it("keeps_using_the_folder_from_before_the_rename", () => {
     const pkg = fakePackage();
+    const user = fs.mkdtempSync(path.join(os.tmpdir(), "user-"));
+    expect(chooseHome(pkg, {}, user)).toBe(path.join(user, ".proofhand"));
+    fs.mkdirSync(path.join(user, ".agent-builder"));
+    expect(chooseHome(pkg, {}, user)).toBe(path.join(user, ".agent-builder"));
+  });
+
+  it("uses_PROOFHAND_HOME_or_the_old_variable_then_an_existing_repo_data_folder_then_the_home_folder", () => {
+    const pkg = fakePackage();
+    expect(chooseHome(pkg, { PROOFHAND_HOME: "/x/p", AGENT_BUILDER_HOME: "/x/y" }, "/home/me")).toBe(path.resolve("/x/p"));
     expect(chooseHome(pkg, { AGENT_BUILDER_HOME: "/x/y" }, "/home/me")).toBe(path.resolve("/x/y"));
-    expect(chooseHome(pkg, {}, "/home/me")).toBe(path.join("/home/me", ".agent-builder"));
+    expect(chooseHome(pkg, {}, "/home/me")).toBe(path.join("/home/me", ".proofhand"));
     fs.mkdirSync(path.join(pkg, "data"));
     expect(chooseHome(pkg, {}, "/home/me")).toBe(pkg);
   });

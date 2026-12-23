@@ -24,7 +24,7 @@ export interface SandboxContext {
   cwd: string;
   home: string;
   execDir: string;
-  /** Agent Builder's own folder, when it isn't cwd: readable, so bundled servers can start. */
+  /** Proofhand's own folder, when it isn't cwd: readable, so bundled servers can start. */
   packageDir?: string;
   /** Files and folders inside the project to hide from the server, e.g. .env.local and data/. */
   hideFiles?: string[];
@@ -75,5 +75,5 @@ export function sandboxCommand(
     return { command: "sandbox-exec", args: ["-p", profile, command, ...args] };
   }
 
-  throw new Error(`Sandboxing stdio servers isn't supported on ${platform === "win32" ? "Windows" : platform}. Turn the sandbox off for this connection, or run Agent Builder on Linux or macOS.`);
+  throw new Error(`Sandboxing stdio servers isn't supported on ${platform === "win32" ? "Windows" : platform}. Turn the sandbox off for this connection, or run Proofhand on Linux or macOS.`);
 }

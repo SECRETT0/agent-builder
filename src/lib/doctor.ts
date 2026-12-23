@@ -5,7 +5,7 @@ import type { KeyCheck } from "./cli/setup";
 import type { ProviderId } from "./types";
 
 /**
- * `agent-builder doctor`: check the setup and say, for each problem, what to type or do.
+ * `proofhand doctor`: check the setup and say, for each problem, what to type or do.
  * Everything that touches the outside world comes in through deps, so it can be tested.
  */
 export interface Finding { area: string; title: string; status: "ok" | "warn" | "fail"; detail?: string; fix?: string }
@@ -25,7 +25,7 @@ export interface DoctorDeps {
   approvalLogOk: () => boolean;
 }
 
-const B = "agent-builder";
+const B = "proofhand";
 /** Where to get the program a local server is started with, when it's missing. */
 const INSTALL_HINTS: Record<string, string> = {
   npx: "Install Node.js from https://nodejs.org (npx comes with it).",
@@ -44,11 +44,11 @@ export async function runDoctor(db: Db, d: DoctorDeps): Promise<Finding[]> {
 
   // Basics
   const maj = Number(d.nodeVersion.split(".")[0]);
-  if (maj < 22) add({ area: "Setup", title: `Node.js ${d.nodeVersion}`, status: "fail", detail: "Agent Builder needs 22 or newer.", fix: "Install the current LTS from https://nodejs.org (24 or newer)." });
+  if (maj < 22) add({ area: "Setup", title: `Node.js ${d.nodeVersion}`, status: "fail", detail: "Proofhand needs 22 or newer.", fix: "Install the current LTS from https://nodejs.org (24 or newer)." });
   else if (maj < 24) add({ area: "Setup", title: `Node.js ${d.nodeVersion}`, status: "warn", detail: "Works, but the bundled file server officially needs 24, so npm may print an engine warning.", fix: "Optional: install Node.js 24 or newer from https://nodejs.org." });
   else add({ area: "Setup", title: `Node.js ${d.nodeVersion}`, status: "ok" });
   const w = d.writable(d.home);
-  add({ area: "Setup", title: `Your folder ${d.home}`, status: w ? "ok" : "fail", fix: w ? undefined : "Make it writable, or point AGENT_BUILDER_HOME at a folder you own." });
+  add({ area: "Setup", title: `Your folder ${d.home}`, status: w ? "ok" : "fail", fix: w ? undefined : "Make it writable, or point PROOFHAND_HOME at a folder you own." });
 
   // Models
   const agents = repo.listAgents(db);
