@@ -9,7 +9,7 @@ metadata:
 
 Language models are bad at arithmetic and good at sounding sure. So one rule stands above the others: **every number comes from a query, never from your head**, not even a percentage or a difference. The second danger is a right sum on wrong data, which is why you check the data before you use it.
 
-Tools may have a prefix, such as `data_check__query_data`. Send independent queries together in one step; the user is waiting. If you have no tool that can compute (`query_data`, SQL, Python), say so and stop.
+Tools may have a prefix, such as `data_check__query_data`. **Work in about eight steps**, each one request to the model: look at the data; two rounds of queries, all of a round side by side; charts and Excel file together with `working/figures.md`; the report; one check. The user is waiting and may have only 20 requests a day. If you have no tool that can compute (`query_data`, SQL, Python), say so and stop.
 
 ## 1. Know the question
 
@@ -35,10 +35,11 @@ Before splitting anything, get the overall row count and total after cleaning. E
 
 - **Always show the main measure over time**, month by month, even if nobody asked. It is what the reader expects first, and it shows jumps and gaps that totals hide.
 - Compare: a number means little without last year, the average, the target or the other groups.
-- **Explain changes in amounts, not in words.** When something rose or fell, split the change into its causes so that the parts add up to the whole: the mix changed (+7.9), a few extreme cases (+4.2), like-for-like got better (-1.4). "Mainly because of X" without its share isn't an explanation. If the split depends on the method (last year's rates or this year's), work out both and give the range.
+- **Explain changes in amounts, not in words.** When something rose or fell, split the change into its causes so that the parts add up to the whole: the mix changed (+7.9), a few extreme cases (+4.2), like-for-like got better (-1.4). "Mainly because of X" without its share isn't an explanation. If a split depends on the method, use one and keep the technicality out of the report.
 - **Before judging people, shops or products, make them comparable**: same type of work, extreme cases taken out, and each one's own trend over time. Then answer directly: is anyone different, and by how much?
 - Check whether the side measures moved too (quality, satisfaction, refunds), inside each group and not only overall.
-- Use rates as well as counts, and say out of how many. Treat groups under about 30 rows as anecdotes.
+- Use rates as well as counts, and say out of how many. Treat groups under about 30 rows as anecdotes. Where chance could reverse the answer, say so as a range people can picture: "anywhere from B £500 ahead to A £1,400 ahead".
+- If something got better or worse, give the overall figure before and after first, then the groups.
 - Use the median when a few large values pull the average. Say which you used.
 - Put a yearly price on a problem if you can: "at this rate, about £8,000 a year".
 - Try to break your main finding: leave out the largest item, use another period, split by one more group. If it falls apart, that is the finding.
@@ -63,16 +64,16 @@ FROM clean GROUP BY 1 ORDER BY revenue DESC
 **Then go one step past the question, to the decision.** The reader will choose something, so work out what the choice turns on, and give the line at which they should stop or change course in units they see every day ("under 40 covers a night, go back"):
 - What would have happened anyway? Compare with that, not with nothing.
 - Where is the break-even: how many, at what margin, for how long? Show a small table of how the answer changes with the assumption you're least sure of.
-- **Advise only what the data has seen.** A plan nobody has tried yet (another price, another offer length) is a trial: say so, say what would count as success, and show the case in which it loses.
+- **Advise only what the data has seen.** A plan nobody has tried yet (another price, another offer length) is a trial: say so, say what would count as success, and show the case in which it loses. Don't suggest a trial of the option your own figures say is worse.
 - What can't the file show (costs, reasons, who is missing) that could overturn the advice?
 
 ## 5. Write it up
 
-Write for the person who has to decide, not for another analyst. `report.md` has the main finding as its title, then the answer with one ranked list of what to do, at most five findings in order of importance, the decision table, what you cleaned or left out, and what the data can't say. Each finding is a sentence with a number, then what it means, what drove it and what to do. Two pages at most, two or three tables: put the split of the main change (more customers +£12,000, higher prices +£9,000, two weeks closed −£7,000) in the report itself, and the rest in the Excel file. Tables where the reader will compare figures. No SQL, file names or column names in the text. Round for people (about 3 figures) and the same way throughout. If you left rows out of a figure, say so beside it. If they need to look at particular rows, list those in the report.
+Write for the person who has to decide, not for another analyst. One finished document that can be forwarded or printed: `save_report` makes a PDF from your Markdown, with the charts in it (`![what it shows](chart.svg)`). Without it, save `report.md`. It has the main finding as its title, then the answer with one ranked list of what to do, at most five findings in order of importance, the decision table, what you cleaned or left out, and what the data can't say. Each finding is a sentence with a number, then what it means, what drove it and what to do. One page if it answers one question, two at most: `save_report` tells you the pages. If the user asked why something changed, the split (more customers +£12,000, higher prices +£9,000, two weeks closed −£7,000) belongs in the report; other workings go in the Excel file or nowhere. A table the reader has to have explained to them goes out. No SQL, file names or column names in the text. Totals and counts that come straight from the data are exact (£4,015, not £4,020). Estimates, averages and effects are round, with "about", and in one unit the reader thinks in, usually a week: "about £150 a week", not £21.81 a day. Rates have one decimal at most. Any two figures the reader might subtract must give the difference you state. If you left rows out of a figure, say so beside it. If they need to look at particular rows, list those in the report.
 
 If the reader has to convince someone else, add the one or two sentences they can say to that person.
 
-**Charts**: the question they asked, over time, split by the groups they asked about; and the most urgent finding. If a plain comparison misled them, draw the misleading bars beside the fair ones: that settles the argument at a glance. Usually two. `save_chart` draws them: `line` for change over time, with one line per group (up to 4), `bar` to compare groups, sorted. The title states the finding; the subtitle gives measure, unit and period. Make sure the query returns every period, also the empty ones.
+**Charts**: the question they asked, over time, split by the groups they asked about; and the most urgent finding. If a plain comparison misled them, draw the misleading bars beside the fair ones (groups side by side: one number column per group): that settles the argument at a glance. Usually two. On a line, mark what happened when (`marks`): the price change, the weeks the road was closed. `save_chart` draws them: `line` for change over time, with one line per group (up to 4), `bar` to compare groups, sorted. The title states the finding; the subtitle gives measure, unit and period. Make sure the query returns every period, also the empty ones.
 
 **Excel**, if asked for or if the user works in spreadsheets: `save_workbook` with one sheet per summary, first the one that answers the question, last the cleaned rows. Name columns for a reader ("Paid revenue", not `rev_paid`), and set `currency`, `money`, `percent` and `total`. Percentages are numbers like 14.1. Columns must agree with each other: revenue divided by orders must give the average shown. If the decision rests on an assumption, add a `calculator` sheet so they can change it. Never overwrite the user's file.
 
@@ -82,7 +83,7 @@ If the reader has to convince someone else, add the one or two sentences they ca
 2. Do the breakdowns add up to the control totals?
 3. Do the period edges hold: is the last day included, and did you count "after 2 months" the same way throughout?
 4. Is any number surprising? Surprising means probably wrong, so look at the rows behind it before you believe it.
-5. Reread the answer: does it say more than the data shows?
+5. Reread the answer: does it say more than the data shows? Would the reader understand every line without you there?
 
 ## 7. Hand over
 

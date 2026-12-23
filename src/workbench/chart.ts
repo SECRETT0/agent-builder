@@ -1,6 +1,6 @@
-/** Small, plain SVG charts: horizontal bars from zero, or labelled lines. No chart junk to get wrong. */
+/** Small, plain SVG charts: horizontal bars from zero (grouped, if there are several columns), or labelled lines. No chart junk to get wrong. */
 type Cell = string | number | null;
-export interface ChartInput { kind: "bar" | "line"; title: string; subtitle?: string; source?: string; highlight?: string; columns: string[]; rows: Cell[][] }
+export interface ChartInput { kind: "bar" | "line"; title: string; subtitle?: string; source?: string; highlight?: string; /** Line charts: moments or periods to point out. */ marks?: { from: string; to?: string; label: string }[]; columns: string[]; rows: Cell[][] }
 
 const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const INK = "#1f2933", MUTED = "#52606d", GRID = "#d9dee4", QUIET = "#9aa8b5";
@@ -41,23 +41,32 @@ export function chartSvg(c: ChartInput): string {
 
   if (c.kind === "bar") {
     if (c.rows.length > 25) throw new Error("More than 25 bars. Group the small ones as \"Other\"");
-    if (c.columns.length > 2) throw new Error("A bar chart takes one number column");
-    const vals = c.rows.map((r) => { if (typeof r[1] !== "number") throw new Error("The second column must be numbers"); return r[1]; });
+    const groups = c.columns.slice(1), n = groups.length;
+    if (n > 3) throw new Error("A bar chart takes up to 3 number columns");
+    const vals = c.rows.map((r) => r.slice(1).map((v) => { if (typeof v !== "number" && (v !== null || n === 1)) throw new Error(`The columns after the first must be numbers`); return v as number | null; }));
+    const all = vals.flat().filter((v): v is number => v !== null);
+    if (!all.length) throw new Error("The columns after the first must be numbers");
     const labels = c.rows.map((r) => { const s = String(r[0] ?? "(missing)"); return s.length > 30 ? `${s.slice(0, 29)}…` : s; });
     const left = 28 + Math.max(...labels.map((l) => l.length)) * 7.4, right = W - 74;
-    const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), span = hi - lo || 1;
+    const lo = Math.min(0, ...all), hi = Math.max(0, ...all), span = hi - lo || 1;
     // Leave room for the value label beside a negative bar.
     const x0 = lo < 0 ? left + 60 : left;
     const x = (v: number) => x0 + ((v - lo) / span) * (right - x0);
-    vals.forEach((v, i) => {
-      const y = top + i * 32, a = Math.min(x(0), x(v)), w = Math.max(1, Math.abs(x(v) - x(0)));
-      const on = !c.highlight || String(c.rows[i][0]) === c.highlight;
-      body.push(`<text x="${left - 10}" y="${y + 16}" text-anchor="end" font-size="14" fill="${INK}">${esc(labels[i])}</text>`,
-        `<rect x="${a.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="22" fill="${on ? SERIES[0] : QUIET}"/>`,
-        `<text x="${(v < 0 ? a - 6 : a + w + 6).toFixed(1)}" y="${y + 16}" ${v < 0 ? 'text-anchor="end" ' : ""}font-size="14" font-weight="600" fill="${INK}">${esc(compact(v))}</text>`);
+    const bar = n > 1 ? 18 : 22, row = n > 1 ? n * (bar + 2) + 14 : 32, first = top + (n > 1 ? 26 : 0);
+    if (n > 1) { let at = 20; groups.forEach((g, s) => { body.push(`<rect x="${at}" y="${top - 8}" width="12" height="12" fill="${SERIES[s]}"/>`, `<text x="${at + 18}" y="${top + 3}" font-size="14" fill="${INK}">${esc(g.slice(0, 30))}</text>`); at += 42 + Math.min(30, g.length) * 7.6; }); }
+    vals.forEach((set, i) => {
+      const y0 = first + i * row;
+      body.push(`<text x="${left - 10}" y="${y0 + (n > 1 ? (n * (bar + 2)) / 2 + 4 : 16)}" text-anchor="end" font-size="14" fill="${INK}">${esc(labels[i])}</text>`);
+      set.forEach((v, s) => {
+        if (v === null) return;
+        const y = y0 + s * (bar + 2), a = Math.min(x(0), x(v)), w = Math.max(1, Math.abs(x(v) - x(0)));
+        const on = n > 1 || !c.highlight || String(c.rows[i][0]) === c.highlight;
+        body.push(`<rect x="${a.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${bar}" fill="${on ? SERIES[s] : QUIET}"/>`,
+          `<text x="${(v < 0 ? a - 6 : a + w + 6).toFixed(1)}" y="${y + (n > 1 ? 14 : 16)}" ${v < 0 ? 'text-anchor="end" ' : ""}font-size="${n > 1 ? 13 : 14}" font-weight="600" fill="${INK}">${esc(compact(v))}</text>`);
+      });
     });
-    H = top + vals.length * 32 + 12;
-    if (lo < 0) body.push(`<line x1="${x(0)}" x2="${x(0)}" y1="${top - 4}" y2="${H - 12}" stroke="${INK}"/>`);
+    H = first + vals.length * row + 12;
+    if (lo < 0) body.push(`<line x1="${x(0)}" x2="${x(0)}" y1="${first - 4}" y2="${H - 12}" stroke="${INK}"/>`);
   } else {
     const series = c.columns.slice(1);
     if (series.length > 4) throw new Error("More than 4 lines can't be told apart. Pick the ones that matter");
@@ -65,8 +74,19 @@ export function chartSvg(c: ChartInput): string {
     const all = c.rows.flatMap((r) => r.slice(1)).filter((v): v is number => typeof v === "number");
     if (!all.length) throw new Error("The columns after the first must be numbers");
     const ts = ticks(Math.min(0, ...all), Math.max(...all)), lo = ts[0], hi = ts[ts.length - 1];
-    const left = 70, right = W - (series.length > 1 ? 30 + Math.max(...series.map((s) => Math.min(s.length, 18))) * 7.6 : 64), bottom = top + 280;
-    const x = (i: number) => left + (i / (c.rows.length - 1)) * (right - left), y = (v: number) => bottom - ((v - lo) / (hi - lo || 1)) * (bottom - top);
+    const marks = (c.marks ?? []).slice(0, 4);
+    const left = 70, right = W - (series.length > 1 ? 30 + Math.max(...series.map((s) => Math.min(s.length, 26))) * 7.4 : 64), plot = top + marks.length * 18, bottom = plot + 280;
+    const x = (i: number) => left + (i / (c.rows.length - 1)) * (right - left), y = (v: number) => bottom - ((v - lo) / (hi - lo || 1)) * (bottom - plot);
+    marks.forEach((m, k) => {
+      const label = (r: Cell[]) => String(r[0] ?? ""), dated = c.rows.every((r) => /^\d{4}-\d{2}/.test(label(r)));
+      const find = (want: string, end: boolean) => { const exact = c.rows.findIndex((r) => label(r) === want); if (exact >= 0 || !dated) return exact; const later = c.rows.findIndex((r) => label(r) > want); return later < 0 ? c.rows.length - 1 : end ? Math.max(0, later - 1) : later; };
+      const a = find(m.from, false), b = m.to ? find(m.to, true) : a;
+      if (a < 0 || b < 0) throw new Error(`The mark "${m.label}" must start and end at labels in the first column, such as "${label(c.rows[0])}"`);
+      const xa = x(a), xb = x(Math.max(a, b)), ty = top + k * 18 + 2, anchor = xa > (left + right) / 2 ? "end" : "start";
+      if (xb > xa) body.push(`<rect x="${xa.toFixed(1)}" y="${ty + 6}" width="${(xb - xa).toFixed(1)}" height="${bottom - ty - 6}" fill="#e9edf1"/>`);
+      else body.push(`<line x1="${xa.toFixed(1)}" x2="${xa.toFixed(1)}" y1="${ty + 6}" y2="${bottom}" stroke="${MUTED}" stroke-dasharray="4 3"/>`);
+      body.push(`<text x="${(anchor === "end" ? xb : xa).toFixed(1)}" y="${ty}" text-anchor="${anchor}" font-size="13" fill="${INK}">${esc(m.label.slice(0, 60))}</text>`);
+    });
     for (const t of ts) body.push(`<line x1="${left}" x2="${right}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}" stroke="${t === 0 ? MUTED : GRID}"/>`, `<text x="${left - 8}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end" font-size="12" fill="${MUTED}">${esc(compact(t))}</text>`);
     const every = Math.ceil(c.rows.length / 8);
     c.rows.forEach((r, i) => { if (i % every === 0) body.push(`<text x="${x(i).toFixed(1)}" y="${bottom + 20}" text-anchor="middle" font-size="12" fill="${MUTED}">${esc(String(r[0] ?? "").slice(0, 12))}</text>`); });
@@ -79,7 +99,7 @@ export function chartSvg(c: ChartInput): string {
       if (last >= 0) { const v = c.rows[last][s + 1] as number; body.push(`<circle cx="${x(last).toFixed(1)}" cy="${y(v).toFixed(1)}" r="4" fill="${SERIES[s]}"/>`); ends.push({ y: y(v), s, v }); }
     });
     ends.sort((a, b) => a.y - b.y).forEach((e, i) => { if (i && e.y - ends[i - 1].y < 17) e.y = ends[i - 1].y + 17; });
-    for (const e of ends) body.push(`<text x="${right + 10}" y="${(e.y + 5).toFixed(1)}" font-size="13" font-weight="600" fill="${SERIES[e.s]}">${esc(series.length > 1 ? series[e.s].slice(0, 18) : compact(e.v))}</text>`);
+    for (const e of ends) body.push(`<text x="${right + 10}" y="${(e.y + 5).toFixed(1)}" font-size="13" font-weight="600" fill="${SERIES[e.s]}">${esc(series.length > 1 ? series[e.s].slice(0, 26) : compact(e.v))}</text>`);
     H = bottom + 34;
   }
   if (c.source) { body.push(`<text x="20" y="${H + 14}" font-size="12" fill="${MUTED}">${esc(c.source.slice(0, 110))}</text>`); H += 24; }

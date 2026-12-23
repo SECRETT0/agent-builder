@@ -379,6 +379,22 @@ export async function pageImage(root: Root, given: string, width: number, height
   }
 }
 
+/** An A4 PDF of a page we made ourselves. It has no scripts and nothing to fetch, so both are off. Null when there's no browser. */
+export async function pagePdf(html: string): Promise<{ pdf: Buffer; pages: number } | null> {
+  let browser: Browser;
+  try { browser = await launch(); } catch { return null; }
+  try {
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    await context.route("**/*", (route) => route.abort());
+    const page = await context.newPage();
+    await page.setContent(html);
+    const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true, tagged: true, displayHeaderFooter: true, headerTemplate: "<span></span>", footerTemplate: '<div style="font:8px Arial;color:#52606d;width:100%;text-align:center"><span class="pageNumber"></span> / <span class="totalPages"></span></div>' });
+    return { pdf, pages: (pdf.toString("latin1").match(/\/Type\s*\/Page\b/g) ?? []).length };
+  } finally {
+    await browser.close();
+  }
+}
+
 // ---------- runs inside the page; must not refer to anything outside its own body ----------
 
 function findOverflow() {

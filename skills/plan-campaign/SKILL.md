@@ -7,7 +7,7 @@ metadata:
 
 # Plan a marketing campaign
 
-The user should be able to open one document on the morning something is due, copy it, and send it. They get **two documents and a folder of pictures**: `plan.md`, `copy.md`, `images/`. Nothing else; working notes stay with you.
+The user should be able to open one document on the morning something is due, copy it, and send it. They get **two documents and a folder of pictures**: `plan`, `copy`, `images/`. With `save_report`, each document is a PDF with its editable Markdown beside it (put the pictures into the copy: `![Wall](images/wall.png)`); without it, `plan.md` and `copy.md`. Nothing else; working notes stay with you.
 
 Read all the user's files in one step. Think the campaign through before you save anything, then save both documents, and make all the pictures, in as few steps as you can. Tools may have a prefix, such as `campaign_check__check_ads`.
 

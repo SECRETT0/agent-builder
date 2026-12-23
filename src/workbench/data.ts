@@ -242,6 +242,39 @@ export class Workbook {
     return this.tables.map((t) => this.profileTable(t)).join("\n\n");
   }
 
+  /** Days in a daily file that look like a broken till or a missed export rather than a quiet day. */
+  private oddDays(t: Table, duplicates: number): string[] {
+    const at = t.types.indexOf("date");
+    if (at < 0) return [];
+    const day = `substr(${q(t.columns[at])}, 1, 10)`, name = q(t.name);
+    const days = this.db.prepare(`SELECT ${day}, count(*) FROM ${name} WHERE ${q(t.columns[at])} IS NOT NULL GROUP BY 1 ORDER BY 1`).raw().all() as [string, number][];
+    if (days.length < 21) return [];
+    const list = (d: string[]) => `${d.slice(0, 8).join(", ")}${d.length > 8 ? `, and ${d.length - 8} more` : ""}`;
+    const warn: string[] = [];
+    if (duplicates) {
+      const cols = t.columns.map(q).join(", ");
+      const where = (this.db.prepare(`SELECT DISTINCT d FROM (SELECT ${day} d FROM ${name} GROUP BY ${cols} HAVING count(*) > 1) ORDER BY 1`).raw().all() as [string][]).map((r) => r[0]);
+      if (where.length <= 8) warn.push(`The duplicate rows are all from ${list(where)}`);
+    }
+    if (t.rows.length / days.length >= 3) t.columns.forEach((c, i) => {
+      if (t.types[i] !== "number") return;
+      const zero = (this.db.prepare(`SELECT ${day} FROM ${name} GROUP BY 1 HAVING count(${q(c)}) >= 3 AND min(${q(c)}) = 0 AND max(${q(c)}) = 0`).raw().all() as [string][]).map((r) => r[0]);
+      if (zero.length && zero.length <= days.length / 20) warn.push(`"${c}": 0 in every row on ${list(zero)}. Closed, or not recorded? Leave out of averages unless it's real`);
+    });
+    // A weekday that is nearly always there but missing now and then.
+    const has = new Set(days.map((d) => d[0])), byWeekday = new Map<number, { seen: number; gone: string[] }>();
+    const first = Date.parse(days[0][0]), last = Date.parse(days[days.length - 1][0]);
+    if (!(last - first < 5 * 366 * 864e5)) return warn;
+    for (let ms = first; ms <= last; ms += 864e5) {
+      const iso = new Date(ms).toISOString().slice(0, 10), w = new Date(ms).getUTCDay(), e = byWeekday.get(w) ?? { seen: 0, gone: [] };
+      if (has.has(iso)) e.seen++; else e.gone.push(iso);
+      byWeekday.set(w, e);
+    }
+    const missing = [...byWeekday.values()].filter((e) => e.gone.length && e.seen >= 9 * e.gone.length).flatMap((e) => e.gone).sort();
+    if (missing.length) warn.push(`No rows at all on ${list(missing)}, though those weekdays are normally there. Closed, or missing from the export?`);
+    return warn;
+  }
+
   private profileTable(t: Table): string {
     const one = (sql: string) => this.db.prepare(sql).raw().get() as Cell[];
     const n = t.rows.length;
@@ -291,6 +324,7 @@ export class Workbook {
       }
       out.push(`| ${c.replace(/\|/g, "/")} | ${t.types[i]} | ${n - present}${present < n ? ` (${(((n - present) / n) * 100).toFixed(0)}%)` : ""} | ${distinct} | ${info} |`);
     });
+    warn.push(...this.oddDays(t, dup));
     out.push("", keys.length ? `Unique in every row: ${keys.map((k) => `"${k}"`).join(", ")}.` : "No single column identifies a row. Work out what one row stands for before counting.");
     if (warn.length) out.push("", "Check before analysing:", ...warn.map((w) => `- ${w}`));
     return out.join("\n");

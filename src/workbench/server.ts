@@ -5,7 +5,8 @@ import { z } from "zod";
 import { checkAds } from "./campaign";
 import { chartSvg } from "./chart";
 import { checkFigures, toMarkdown, Workbook, writeWorkbook } from "./data";
-import { checkPage, formatPageReport, pageImage, viewPage } from "./page";
+import { checkPage, formatPageReport, pageImage, pagePdf, viewPage } from "./page";
+import { pictures, reportHtml } from "./report";
 import { Root } from "./root";
 import { saveSite, siteInput } from "./site";
 import { checkText, formatTextReport } from "./text";
@@ -13,9 +14,10 @@ import { checkText, formatTextReport } from "./text";
 /** Which tools each main skill needs, so an agent isn't sent descriptions of tools it won't use. */
 export const TOOL_SETS = {
   website: ["save_site", "check_page", "view_page"],
-  writing: ["check_text"],
-  data: ["profile_data", "query_data", "check_figures", "save_chart", "save_workbook"],
-  campaign: ["check_ads", "check_text", "save_image"],
+  writing: ["check_text", "save_report"],
+  research: ["save_report"],
+  data: ["profile_data", "query_data", "check_figures", "save_chart", "save_workbook", "save_report"],
+  campaign: ["check_ads", "check_text", "save_image", "save_report"],
 };
 export type ToolSet = keyof typeof TOOL_SETS;
 
@@ -95,14 +97,32 @@ export function createWorkbenchServer(o: WorkbenchOptions): McpServer {
   }, async ({ report: r, figures, files: f }) => report(withData(f, (wb) => checkFigures(root.read(r), wb, figures ? root.read(figures) : undefined))));
 
   server.registerTool("save_chart", {
-    description: "Save a clean bar or line chart as an SVG file, drawn from a query. First column is the label, the rest are numbers.",
-    inputSchema: { path: file("Where to save it, ending in .svg"), files, sql, kind: z.enum(["bar", "line"]), title: z.string().min(1).max(200).describe("The finding, as a sentence"), subtitle: z.string().max(300).optional().describe("What is measured, unit and period"), source: z.string().max(200).optional(), highlight: z.string().max(200).optional().describe("Bar charts: the one label to colour") }, annotations: writes,
+    description: "Save a clean bar or line chart as an SVG file, drawn from a query. First column is the label, the rest are numbers: up to 3 per bar label to put groups side by side, up to 4 lines.",
+    inputSchema: { path: file("Where to save it, ending in .svg"), files, sql, kind: z.enum(["bar", "line"]), title: z.string().min(1).max(200).describe("The finding, as a sentence"), subtitle: z.string().max(300).optional().describe("What is measured, unit and period"), source: z.string().max(200).optional(), highlight: z.string().max(200).optional().describe("Bar charts: the one label to colour"), marks: z.array(z.object({ from: z.string().max(40), to: z.string().max(40).optional(), label: z.string().min(1).max(60) })).max(4).optional().describe('Line charts: point out what happened when, such as [{"from": "2026-03", "label": "New prices"}, {"from": "2026-04", "to": "2026-06", "label": "Shop front closed"}]') }, annotations: writes,
   }, async ({ path: p, files: f, sql: s, ...c }) => {
     const target = root.writable(p, ".svg");
     const svg = withData(f, (wb) => { const r = wb.query(s, 500); return chartSvg({ ...c, columns: r.columns, rows: r.rows }); });
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, svg);
     return text(`Saved ${root.relative(target)}`);
+  });
+
+  server.registerTool("save_report", {
+    description: "Save a report, letter or plan as one finished PDF with its tables, charts and links, ready to send or print. Write it in Markdown; the Markdown is saved beside the PDF for editing. Put a chart or picture in with ![what it shows](chart.svg).",
+    inputSchema: { path: file("Where to save it, ending in .pdf"), markdown: z.string().max(200_000).optional().describe("The whole text"), from: file("Or: a Markdown file already saved").optional() }, annotations: writes,
+  }, async ({ path: p, markdown, from }) => {
+    const target = root.writable(p, ".pdf");
+    if (!markdown && !from) throw new Error("Give the text in `markdown`, or the name of a saved file in `from`");
+    const md = markdown ?? root.read(from!);
+    const { html, missing } = reportHtml(md, pictures(root, from ?? p));
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const saved: string[] = [];
+    const write = (extension: string, data: string | Buffer) => { const f = root.writable(p.replace(/\.pdf$/i, extension), extension); fs.writeFileSync(f, data); saved.push(root.relative(f)); };
+    const made = await pagePdf(html);
+    if (made) write(".pdf", made.pdf); else write(".html", html);
+    if (markdown) write(".md", markdown);
+    const words = md.replace(/\]\([^)]*\)/g, "]").split(/\s+/).filter((w) => /\w/.test(w)).length;
+    return text(`Saved ${saved.join(" and ")}: ${made ? `${made.pages} page${made.pages === 1 ? "" : "s"}, ` : ""}${words} words.${made ? "" : " No browser was found to make a PDF, so it's a web page that can be opened and printed."}${missing.length ? ` Not found, so left out: ${missing.join(", ")}.` : ""}`);
   });
 
   server.registerTool("save_workbook", {

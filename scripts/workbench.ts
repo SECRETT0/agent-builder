@@ -3,7 +3,7 @@
  *
  *   node --import tsx scripts/workbench.ts ./sandbox [--for website] [--allow-network]
  *
- * --for offers only the tools one main skill needs: website, writing, data, campaign.
+ * --for offers only the tools one main skill needs: website, writing, research, data, campaign.
  *
  * It only reads and writes inside the given folder. --allow-network lets it fetch Google
  * Fonts for page checks; without it, it makes no network requests at all.

@@ -97,7 +97,40 @@ describe("the calculator's stored results", () => {
   });
 });
 
+describe("days that look wrong", () => {
+  it("names_days_with_only_zeros_missing_days_and_where_duplicates_are", () => {
+    const rows = ["date,item,sold"];
+    for (let d = 0; d < 84; d++) {
+      const day = new Date(Date.UTC(2026, 0, 5 + d)), iso = day.toISOString().slice(0, 10);
+      if (day.getUTCDay() === 1 || iso === "2026-02-12") continue; // closed on Mondays; one day lost
+      for (const [i, item] of ["a", "b", "c"].entries()) { const r = `${iso},${item},${iso === "2026-01-20" ? 0 : 5 + i + (d % 4)}`; rows.push(r); if (iso === "2026-03-03") rows.push(r); }
+    }
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "days-")), "s.csv");
+    fs.writeFileSync(f, rows.join("\n"));
+    const wb = new Workbook([f]), out = wb.profile(); wb.close();
+    expect(out).toContain('"sold": 0 in every row on 2026-01-20.');
+    expect(out).toContain("No rows at all on 2026-02-12,");
+    expect(out).toContain("duplicate rows are all from 2026-03-03");
+  });
+});
+
 describe("charts", () => {
+  it("marks_moments_and_periods_on_a_line", () => {
+    const rows: [string, number][] = [["2026-01", 5], ["2026-02", 6], ["2026-03", 4], ["2026-04", 7]];
+    const svg = chartSvg({ kind: "line", title: "t", columns: ["m", "n"], rows, marks: [{ from: "2026-02", label: "New prices" }, { from: "2026-02-10", to: "2026-04-01", label: "Road works" }] });
+    expect(svg).toContain(">New prices<");
+    expect(svg).toContain('fill="#e9edf1"');
+    expect(() => chartSvg({ kind: "line", title: "t", columns: ["m", "n"], rows: [["Mon", 1], ["Tue", 2]], marks: [{ from: "Sat", label: "x" }] })).toThrow(/labels in the first column/);
+  });
+
+  it("draws_up_to_three_groups_side_by_side_with_a_key", () => {
+    const svg = chartSvg({ kind: "bar", title: "t", columns: ["Area", "Ours", "Theirs"], rows: [["City", 5.8, 9.2], ["Rural", 20.4, null]] });
+    expect(svg).toContain(">Ours<");
+    expect(svg).toContain(">9.2<");
+    expect(svg.match(/height="18"/g)).toHaveLength(3); // no bar where there is no figure
+    expect(() => chartSvg({ kind: "bar", title: "t", columns: ["m", "a", "b", "c", "d"], rows: [["x", 1, 2, 3, 4]] })).toThrow(/3 number columns/);
+  });
+
   it("escape_labels_and_draw_every_bar", () => {
     const svg = chartSvg({ kind: "bar", title: "A <b> & c", columns: ["r", "n"], rows: [["<script>", 5], ["b", 10]] });
     expect(svg).not.toMatch(/<script>|<b>/);

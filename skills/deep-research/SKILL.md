@@ -22,8 +22,8 @@ Ask only if two readings would lead to different research. Otherwise state your 
 ## 2. Search
 
 **Step 1: 6 to 8 searches at once**, one for each line below that fits, with the current year in them:
-- their exact case in their own terms: age, size, model, place
-- the rule, price or statistic at its origin: the regulator, statute, price list, statistics office
+- their exact case in their own terms: age, sex, size, model, place
+- the rule, price or statistic at its origin in **their country**: the regulator, statute, price list, statistics office
 - the study or review behind the main claim
 - what goes wrong: complaints, failures, evaluations
 - a real case of someone in their position: a court case, a customer, a firm of that size. One such case tells a reader more than a rule
@@ -37,7 +37,7 @@ Ask only if two readings would lead to different research. Otherwise state your 
 
 **Step 4: open what step 3 turned up.** Then write. Only a gap the decision hinges on is worth another round.
 
-In the important sources, read past the summary: the size of the effect in real units, who was studied, how sure they are, exceptions, who paid. If a page won't open, look for the same document elsewhere, or a second page that quotes it.
+In the important sources, read past the summary: the size of the effect in real units, who was studied, the result for people like this reader (women, over-70s, small firms), how sure they are, exceptions, who paid. If the result for their group is weaker than the headline, that is the figure to give them. If a page won't open, look for the same document elsewhere, or a second page that quotes it.
 
 **How far to trust it**: whoever produced the fact comes first (statistics, law, filings, the study itself), then independent reviews and regulators, then reporting that names its sources. A vendor's study of its own product is a claim. Ten articles repeating one press release are one source. "Doubles the risk" needs the starting risk. When sources conflict, check for different dates, definitions or groups of people before you call it a disagreement, and never split the difference.
 
@@ -45,15 +45,18 @@ In the important sources, read past the summary: the size of the effect in real 
 
 This is what the reader can't get from a search.
 
-- Do the sums with their numbers. If you don't have one, take a sensible figure, say so, and show how the answer changes if it's higher or lower.
+- Every price and fee in a sum has a source. If you couldn't find one, search once more before you estimate.
+- Do the sums with their numbers, and with published standard figures before a model of your own. If you don't have one, take a sensible figure, say so, and show how the answer changes if it's higher or lower.
 - Find what the answer hinges on, and show the point at which it flips.
 - Give tests they can apply: "go ahead if the quote meets all four of these".
+- If the user named two situations (staying or moving, now or later), answer each one, and don't call yes what fails in one of them.
+- Count what the money would have earned or cost elsewhere.
 - Put a middling case in the headline, not the best one, and compare both options as if bought today: new against new.
 - Compare options on the same criteria, including doing nothing yet.
 
 ## 4. Write
 
-One file, `report.md` (or the chat, if you can't save files or it fits there). **The request decides the length and the shape.** "A page or so" is 400 to 500 words with one table at most, and "something I can show my mum" is for her, not for you. Without a length, about 900 words. A long report that answers everything loses to a short one that answers the question: whatever wouldn't change what they do goes out, however hard it was to find.
+One finished document: with `save_report`, a PDF made from your Markdown, with the links listed for print; otherwise `report.md` (or the chat, if you can't save files or it fits there). **The request decides the length and the shape.** "A page" is one printed page with the links on it (`save_report` tells you): 350 to 450 words, one small table at most. If someone else will read it (a mother, a son, a board), write it to them. Without a length, about 900 words. A long report that answers everything loses to a short one that answers the question: whatever wouldn't change what they do goes out, however hard it was to find.
 
 Start with the answer in plain words and its main numbers. After that, use what this question needs, in the order the reader will ask:
 - what they may or must do, by when, sorted by who it affects

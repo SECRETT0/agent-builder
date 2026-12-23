@@ -379,8 +379,13 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
     note: "Part of Agent Builder. Works offline.",
   },
   {
+    ...workbench("research"), id: "report-maker", name: "Report maker",
+    description: "Turns a report into one finished PDF with its tables, pictures and links.",
+    note: "Part of Agent Builder. Works offline. PDFs need Google Chrome, Microsoft Edge or Chromium installed; without one, it saves a web page you can print.",
+  },
+  {
     ...workbench("data"), id: "data-check", name: "Data tools",
-    description: "Profiles and queries spreadsheets and data files exactly, draws charts, writes Excel files and rechecks a report's numbers.",
+    description: "Profiles and queries spreadsheets and data files exactly, draws charts, writes Excel files and PDF reports, and rechecks a report's numbers.",
     note: "Part of Agent Builder. Works offline.",
   },
   {
