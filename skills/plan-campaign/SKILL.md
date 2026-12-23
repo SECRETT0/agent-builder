@@ -34,11 +34,13 @@ Find three ways into it that differ in kind: the problem, the result, the object
 Check the plan against reality:
 - **Hours**: add up the work each week. Two volunteers can't make three posts a day.
 - **Money**: does each paid channel pay for itself at the price you expect? Test with a small part, decide on a set date, then spend. Keep some for the final stretch, when the goal falls due.
-- **Dates**: check every weekday against its date, and what else happens then.
+- **Dates**: check every weekday against its date, and what else happens then. One start date, the same in every text and picture.
+- **Other people**: whatever hangs on someone else (a speaker, a venue, a printer, a permission) gets a message to them at the top of the plan, with a deadline and what happens if they say no.
+- **Coming back**: if customers return, the campaign books the next visit during the first one, and the sums count it.
 
 Set checkpoints: "by 1 February 150 sold; if not, do this". Don't plan a test that can't tell anything: at a 2% booking rate it takes about 1,100 visitors per version to see even a doubling. Below that, compare clicks, and only large differences.
 
-`plan.md` holds, in this order: the campaign in one line; what they must confirm or supply first; the goal and the low, middle and high sums; who it's for and the promise; a dated table of what goes out, who does it and how long it takes; the money, with go-on and stop rules; the checkpoints; what you left out and why.
+`plan.md` holds, in this order: the campaign in one line; what they must confirm or supply first; the goal and the low, middle and high sums; who it's for and the promise; a dated table of what goes out, who does it and how long it takes; the money, with go-on and stop rules; the checkpoints; **the sheet they'll run it from**, to print and fill in (an empty diary week by week for bookings, a count of sign-ups by source, a running order for an event); what you left out and why.
 
 ## 5. Copy
 
@@ -51,6 +53,7 @@ Cover the whole journey, as far as the channels go:
 - replies to the questions people will ask, including the awkward one
 - for partners, groups and local press: a short text in their voice, a listing
 - what to send when it's nearly full, full, or going slowly
+- never the same call to people who already said yes: say on the item who to leave out
 
 **How to make it good.** Correct but flat is the usual failure.
 - Write as the person sending it would talk to someone they like. Small, true details from their world beat adjectives.

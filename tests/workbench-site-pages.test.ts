@@ -157,6 +157,35 @@ describe.skipIf(!executablePath)("the kit's script on larger sites", () => {
     await page.close();
   }, 60_000);
 
+  it("offers_the_next_real_dates_for_classes_on_fixed_days_and_adds_up_places", async () => {
+    const page = await open('<p>No classes in August.</p><form data-email="hi@x.example" data-each="£35"><label>Class <select name="class" required><option value="">Choose</option><option>Beginners, Mondays 7pm</option><option>Over 50s, Thu 11am</option></select></label><label>How many people <input type="number" name="people"></label><button class="btn">Send</button></form>');
+    const got = await page.evaluate(() => {
+      const [cls, date] = [...document.querySelectorAll("select")], people = document.querySelector<HTMLInputElement>("[name=people]")!;
+      const before = date.disabled; cls.selectedIndex = 1; cls.dispatchEvent(new Event("change")); people.value = "3"; people.dispatchEvent(new Event("input"));
+      return { before, dates: [...date.options].slice(1).map((o) => o.text), required: date.required, sum: document.querySelector(".sum")!.textContent };
+    });
+    expect(got.before).toBe(true);
+    expect(got.required).toBe(true);
+    expect(got.dates).toHaveLength(6);
+    expect(got.dates.every((d) => /^Monday \d+ /.test(d) && !/August/.test(d))).toBe(true);
+    expect(got.sum).toBe("3 at £35£105");
+    await page.close();
+  }, 60_000);
+
+  it("takes_the_days_from_the_price_list_and_replaces_a_free_date_field", async () => {
+    const page = await open('<ul class="prices"><li><b>Beginners</b><span>Mondays and Wednesdays, 7pm</span><strong>£9</strong></li><li><b>Over 50s</b><span>Thursdays, 11am</span><strong>£9</strong></li></ul><form data-email="hi@x.example"><label>Class <select name="class"><option value="">Choose</option><option>Beginners</option><option>Over 50s</option></select></label><label>Date <input type="date" name="when"></label><button class="btn">Send</button></form>');
+    const got = await page.evaluate(() => { const [cls, date] = [...document.querySelectorAll("select")]; cls.selectedIndex = 1; cls.dispatchEvent(new Event("change")); return { typed: document.querySelectorAll("input[type=date]").length, name: date.name, days: [...new Set([...date.options].slice(1).map((o) => o.text.split(" ")[0]))].sort() }; });
+    expect(got).toEqual({ typed: 0, name: "when", days: ["Monday", "Wednesday"] });
+    await page.close();
+  }, 60_000);
+
+  it("keeps_dates_inside_the_season", async () => {
+    const page = await open('<form data-email="hi@x.example" data-open="May to September"><label>Date <input type="date" name="date"></label><button class="btn">Send</button></form>');
+    const ok = (d: string) => page.evaluate((v) => { const f = document.querySelector<HTMLInputElement>("input[type=date]")!; f.value = v; f.dispatchEvent(new Event("change")); return f.checkValidity(); }, d);
+    expect([await ok("2040-04-30"), await ok("2040-05-01"), await ok("2040-09-30"), await ok("2040-10-01")]).toEqual([false, true, true, false]);
+    await page.close();
+  }, 60_000);
+
   it("reads_no_classes_in_august_as_closed", async () => {
     const page = await open('<p>No classes in August, I go home.</p><form data-email="hi@x.example"><label>Date <input type="date" name="date"></label><button class="btn">Send</button></form>');
     const ok = (d: string) => page.evaluate((v) => { const f = document.querySelector<HTMLInputElement>("input[type=date]")!; f.value = v; f.dispatchEvent(new Event("change")); return f.checkValidity(); }, d);

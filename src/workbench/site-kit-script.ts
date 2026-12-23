@@ -5,6 +5,7 @@
  */
 export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the details filled in; today's opening hours stand out */
 (function () {
+  if (window.siteKit) return; window.siteKit = true;
   function all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
   function make(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
   function plain(t) { return t.toLowerCase().replace(/[^a-z0-9\u00c0-\u024f]+/g, " ").trim(); }
@@ -75,11 +76,12 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
     if (m) markMonths(m[1]);
   });
   // "October to March" rather than six names.
-  var shutText = months.map(function (_, i) {
+  function shutWords() { return months.map(function (_, i) {
     if (!shutMonths[i] || shutMonths[(i + 11) % 12]) return "";
     var n = 1; while (n < 12 && shutMonths[(i + n) % 12]) n++;
     var end = months[(i + n - 1) % 12]; return n > 2 ? months[i] + " to " + end : n === 2 ? months[i] + " and " + end : months[i];
-  }).filter(Boolean).join(", ");
+  }).filter(Boolean).join(", "); }
+  var shutText = shutWords();
   if (Object.keys(shutMonths).length > 11) { shutMonths = {}; shutText = ""; }
   function noon(v) { return new Date(v + "T12:00"); }
   function iso(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
@@ -192,22 +194,67 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
     form.addEventListener("input", update); form.addEventListener("change", update); update();
   }
 
+  // Classes on fixed days: the next real dates for "Beginners, Mondays 7pm", so nobody has to work them out.
+  function chooseDate(form) {
+    var typed = all('input[type="date"]', form); if (typed.length > 1 || (!typed.length && all("label", form).some(function (l) { return /\bdate\b/i.test(labelText(l)); }))) return;
+    var full = new RegExp("\\b(sun|mon|tue|wed|thu|fri|sat)(?:s|day|days|sday|sdays|nesday|nesdays|rs|rsday|rsdays|urday|urdays)?\\b", "gi");
+    // The days stand in the option itself, or beside that name in the price list.
+    var said = function (o) {
+      if (o.textContent.match(full)) return o.textContent;
+      var a = plain(o.textContent), li = all(".prices li").filter(function (l) { var b = l.querySelector("b, h3"), n = b && plain(b.textContent); return n && (a.indexOf(n) === 0 || n.indexOf(a) === 0); })[0];
+      return li && li.querySelector("span") ? li.querySelector("span").textContent : "";
+    };
+    var daysOf = function (o) { return (said(o).match(full) || []).map(function (w) { return names.findIndex(function (n) { return n.slice(0, 3).toLowerCase() === w.slice(0, 3).toLowerCase(); }); }); };
+    var pick = all("select", form).filter(function (s) { var real = all("option", s).filter(function (o) { return o.value && !o.disabled; }); return real.length && real.every(function (o) { return daysOf(o).length; }); })[0];
+    if (!pick) return;
+    var label = make("label", "", "Which date?"), s = make("select"), old = typed[0]; s.name = "date"; s.required = true; label.append(s);
+    if (old) { if (old.name) s.name = old.name; s.required = old.required; (old.closest("label") || old).remove(); }
+    pick.closest("label").insertAdjacentElement("afterend", label);
+    var fill = function () {
+      var o = pick.value && pick.selectedOptions[0], days = o ? daysOf(o) : [], d = new Date(); s.textContent = "";
+      var first = make("option", "", o ? "Choose a date" : "Choose a day first"); first.value = ""; s.append(first); s.disabled = !o;
+      for (var i = 0; o && i < 370 && s.length < 7; i++) {
+        d.setDate(d.getDate() + 1); if (days.indexOf(d.getDay()) < 0 || shutMonths[d.getMonth()]) continue;
+        s.append(make("option", "", names[d.getDay()] + " " + d.getDate() + " " + months[d.getMonth()]));
+      }
+    };
+    pick.addEventListener("change", fill); fill();
+  }
+  function labelText(l) { var c = l.cloneNode(true); all("input, select, textarea", c).forEach(function (x) { x.remove(); }); return c.textContent; }
+
+  // <form data-each="£35">: a running total for the number of people coming.
+  function countPlaces(form) {
+    var each = form.dataset.each && (money(form.dataset.each) || { sign: (money(document.body.innerText) || { sign: "" }).sign, n: parseFloat(form.dataset.each) });
+    var people = all("input, select", form).filter(function (f) { return !/^(checkbox|radio|tel|date)$/.test(f.type) && /how many|people|guest|places|tickets|seats|number coming/i.test(f.name + " " + labelOf(f)); })[0];
+    if (!each || !each.n || !people) return;
+    var sum = make("div", "sum"), last = form.querySelector('.btn, button[type="submit"], button:not([type])'); sum.setAttribute("role", "status"); sum.hidden = true;
+    if (last && last.parentNode === form) form.insertBefore(sum, last); else form.append(sum);
+    var cash = function (n) { return each.sign + (n % 1 ? n.toFixed(2) : String(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ","); };
+    var show = function () {
+      var n = parseInt(people.value, 10) || 0, row = make("div", "total"); sum.textContent = ""; sum.hidden = n < 1; form.planTotal = n > 0 ? cash(n * each.n) : "";
+      row.append(make("span", "", n + " at " + cash(each.n)), make("span", "", cash(n * each.n))); sum.append(row);
+    };
+    ["input", "change"].forEach(function (e) { people.addEventListener(e, show); }); show();
+  }
+
   all("form[data-email]:not([data-filter])").forEach(function (form, n) {
     var address = (mail ? decodeURIComponent(mail.getAttribute("href").slice(7).split("?")[0]) : "").trim();
     var to = /@/.test(form.dataset.email) ? form.dataset.email : /@/.test(address) ? address : "";
     if (!form.id) form.id = "form-" + (n + 1);
 
     var stay = stayOf(form);
+    // <form data-open="May to September">: only those months can be chosen.
+    if (form.dataset.open) { var kept = shutMonths, on; shutMonths = {}; markMonths(form.dataset.open); on = shutMonths; shutMonths = kept; if (Object.keys(on).length) months.forEach(function (_, i) { if (!on[i]) shutMonths[i] = true; }); shutText = shutWords(); var season = form.dataset.open; }
     // No bookings in the past or on a closed day.
     all('input[type="date"]', form).forEach(function (f) {
       if (/birth|born|dob|last (?!night|day)|since/i.test(labelOf(f) + f.name)) return;
       var now = new Date(), two = function (x) { return (x < 10 ? "0" : "") + x; };
       if (!f.min) f.min = now.getFullYear() + "-" + two(now.getMonth() + 1) + "-" + two(now.getDate());
       if (stay || !(closedDays.length || shutText)) return;
-      var usual = "Closed " + (closedText && shutText ? closedText + ", and in " + shutText : closedText || "in " + shutText);
+      var usual = season ? season.trim() + " only" + (closedText ? ", closed " + closedText : "") : "Closed " + (closedText && shutText ? closedText + ", and in " + shutText : closedText || "in " + shutText);
       var hint = make("span", "hint", usual), check = function () {
         var date = f.value ? noon(f.value) : null, d = date ? date.getDay() : -1, off = date && shutMonths[date.getMonth()], shut = !!off || closedDays.indexOf(d) >= 0;
-        var why = off ? "We're closed in " + months[date.getMonth()] + ". Please choose another month." : "We're closed on " + names[d] + "s. Please choose another day.";
+        var why = off ? (season ? "This runs " + season.trim() + ". Please choose a date in those months." : "We're closed in " + months[date.getMonth()] + ". Please choose another month.") : "We're closed on " + names[d] + "s. Please choose another day.";
         f.setCustomValidity(shut ? why : "");
         hint.textContent = shut ? why : usual;
         hint.classList.toggle("wrong", shut);
@@ -223,6 +270,7 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
     });
 
     if (stay) planStay(form, stay);
+    else { chooseDate(form); countPlaces(form); }
 
     // "book.html?cabin=The Lantern" arrives with that one chosen.
     new URLSearchParams(location.search).forEach(function (v) {
@@ -279,6 +327,11 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
         help.append("Nothing has been sent. To pass on these details, please "); contact(help);
       }
       done.append(details, help); note.hidden = true;
+      if (navigator.clipboard) {
+        var copy = make("button", "btn quiet", "Copy these details"); copy.type = "button";
+        copy.addEventListener("click", function () { navigator.clipboard.writeText(lines.join("\n")).then(function () { copy.textContent = "Copied"; }, function () { copy.remove(); }); });
+        done.append(copy);
+      }
       if (to) location.href = "mailto:" + to + "?subject=" + encodeURIComponent(form.dataset.subject || "Message from the website") + "&body=" + encodeURIComponent(lines.join("\r\n"));
     }, true);
   });

@@ -60,7 +60,7 @@ FROM clean GROUP BY 1 ORDER BY revenue DESC
 - **Against last year**: the same days in both years. Never a half-finished month against a full one.
 - Two rates differ for real only if the gap is well over about 1/√n of each (100 rows: ±10 points).
 
-**Then go one step past the question, to the decision.** The reader will choose something, so work out what the choice turns on:
+**Then go one step past the question, to the decision.** The reader will choose something, so work out what the choice turns on, and give the line at which they should stop or change course in units they see every day ("under 40 covers a night, go back"):
 - What would have happened anyway? Compare with that, not with nothing.
 - Where is the break-even: how many, at what margin, for how long? Show a small table of how the answer changes with the assumption you're least sure of.
 - **Advise only what the data has seen.** A plan nobody has tried yet (another price, another offer length) is a trial: say so, say what would count as success, and show the case in which it loses.
@@ -68,11 +68,11 @@ FROM clean GROUP BY 1 ORDER BY revenue DESC
 
 ## 5. Write it up
 
-Write for the person who has to decide, not for another analyst. `report.md` has the main finding as its title, then the answer with one ranked list of what to do, at most five findings in order of importance, the decision table, what you cleaned or left out, and what the data can't say. Each finding is a sentence with a number, then what it means, what drove it and what to do. Tables where the reader will compare figures. No SQL, file names or column names in the text. Round for people (about 3 figures) and the same way throughout. If you left rows out of a figure, say so beside it. If they need to look at particular rows, list those in the report.
+Write for the person who has to decide, not for another analyst. `report.md` has the main finding as its title, then the answer with one ranked list of what to do, at most five findings in order of importance, the decision table, what you cleaned or left out, and what the data can't say. Each finding is a sentence with a number, then what it means, what drove it and what to do. Two pages at most, two or three tables: put the split of the main change (more customers +£12,000, higher prices +£9,000, two weeks closed −£7,000) in the report itself, and the rest in the Excel file. Tables where the reader will compare figures. No SQL, file names or column names in the text. Round for people (about 3 figures) and the same way throughout. If you left rows out of a figure, say so beside it. If they need to look at particular rows, list those in the report.
 
 If the reader has to convince someone else, add the one or two sentences they can say to that person.
 
-**Charts**: the question they asked, over time, split by the groups they asked about; and the most urgent finding. Usually two. `save_chart` draws them: `line` for change over time, with one line per group (up to 4), `bar` to compare groups, sorted. The title states the finding; the subtitle gives measure, unit and period. Make sure the query returns every period, also the empty ones.
+**Charts**: the question they asked, over time, split by the groups they asked about; and the most urgent finding. If a plain comparison misled them, draw the misleading bars beside the fair ones: that settles the argument at a glance. Usually two. `save_chart` draws them: `line` for change over time, with one line per group (up to 4), `bar` to compare groups, sorted. The title states the finding; the subtitle gives measure, unit and period. Make sure the query returns every period, also the empty ones.
 
 **Excel**, if asked for or if the user works in spreadsheets: `save_workbook` with one sheet per summary, first the one that answers the question, last the cleaned rows. Name columns for a reader ("Paid revenue", not `rev_paid`), and set `currency`, `money`, `percent` and `total`. Percentages are numbers like 14.1. Columns must agree with each other: revenue divided by orders must give the average shown. If the decision rests on an assumption, add a `calculator` sheet so they can change it. Never overwrite the user's file.
 
