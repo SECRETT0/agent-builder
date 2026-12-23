@@ -138,6 +138,20 @@ const some = <T,>(items: T[], show: (t: T) => string, max = 8) =>
   items.slice(0, max).map(show).join("; ") + (items.length > max ? `; and ${items.length - max} more` : "");
 const clip = (s: string, n = 70) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** "Thursday 26 February 2027" is a Friday. Only dates with a year can be checked. */
+export function wrongWeekdays(text: string): string[] {
+  const out = new Set<string>(), day = "(Sun|Mon|Tues?|Wed(?:nes)?|Thu(?:rs)?|Fri|Sat(?:ur)?)(?:day)?,?\\s+(?:the\\s+)?", month = "(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)[a-z]*\\.?";
+  const test = (whole: string, d: string, date: number, m: string, year: number) => {
+    const at = new Date(Date.UTC(year, MONTHS.indexOf(m.slice(0, 3).toLowerCase()), date));
+    if (at.getUTCDate() === date && !WEEKDAYS[at.getUTCDay()].toLowerCase().startsWith(d.slice(0, 3).toLowerCase())) out.add(`"${whole.trim()}" is a ${WEEKDAYS[at.getUTCDay()]}`);
+  };
+  for (const m of text.matchAll(new RegExp(`\\b${day}(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${month},?\\s+(20\\d\\d)\\b`, "gi"))) test(m[0], m[1], Number(m[2]), m[3], Number(m[4]));
+  for (const m of text.matchAll(new RegExp(`\\b${day}${month}\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(20\\d\\d)\\b`, "gi"))) test(m[0], m[1], Number(m[3]), m[2], Number(m[4]));
+  return [...out];
+}
+
 export function checkText(source: string, opts: { maxWords?: number; minWords?: number; evidence?: string } = {}): TextReport {
   const lines = proseLines(source);
   const sents = sentences(source);
@@ -151,6 +165,10 @@ export function checkText(source: string, opts: { maxWords?: number; minWords?: 
 
   if (opts.maxWords && words > opts.maxWords) findings.push(`Too long: ${words} words, limit ${opts.maxWords}. Cut ${words - opts.maxWords}.`);
   if (opts.minWords && words < opts.minWords) findings.push(`Too short: ${words} words, minimum ${opts.minWords}.`);
+
+  const days = wrongWeekdays(lines.join("\n")), noted = opts.evidence ? wrongWeekdays(opts.evidence) : [];
+  if (days.length) findings.push(`Dates that can't be right: ${some(days, String, 5)}. Find out which is meant, and tell the user`);
+  else if (noted.length) findings.push(`The user's notes have a date that can't be right: ${some(noted, String, 5)}. Use the one that fits the rest, and tell the user`);
 
   const long = sents.filter((s) => s.words > 30);
   if (long.length) findings.push(`Sentences over 30 words (${long.length}): ${some(long, (s) => `line ${s.line} (${s.words}) "${clip(s.text)}"`, 5)}`);

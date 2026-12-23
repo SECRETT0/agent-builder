@@ -65,7 +65,7 @@ Cover the whole journey, as far as the channels go:
 
 ## 6. Pictures
 
-Every ad and main post needs one. Make each as a small HTML file, one idea in a few very large words, with something drawn from the subject and not only text on a colour. Use the business's colours if known. Save it with `save_image` in the sizes the channels need: 1080×1350 for feeds, 1080×1920 for stories, and a poster (A4 is 2480×3508) if there's print. A poster carries everything a stranger needs: what, where, every day and time, price, how to book. Look at each picture and fix it. Then say where a real photo would do better, and of what. Check that every picture matches the text it goes with.
+Every ad and main post needs one. Make each as a small HTML file, one idea in a few very large words, with something drawn from the subject and not only text on a colour. Use the business's colours if known. Save it with `save_image` in the sizes the channels need: 1080×1350 for feeds, 1080×1920 for stories, and a poster (A4 is 2480×3508) if there's print. A poster carries everything a stranger needs: what, where, every day and time, price, how to book. Look at each picture and fix it. Then say where a real photo would do better, and of what. Check that every picture matches the text it goes with and the day it goes out: no "entries open 1 February" on a post in April, and nothing that says "last chance" after the closing date. Use the user's own address on the artwork, even if it isn't live yet, and tell them.
 
 Without `save_image`, describe each picture in a line.
 

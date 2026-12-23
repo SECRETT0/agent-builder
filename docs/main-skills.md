@@ -5,16 +5,16 @@ Five larger skills for work people usually pay a professional for. Each is one `
 | Skill folder | Connectors | Hands over |
 |---|---|---|
 | `build-website` | `site-check`, `files` | A finished page, opened and checked in a real browser |
-| `deep-research` | `exa`, `files` | A cited report that starts with a recommendation |
+| `deep-research` | `exa`, `files`, and `report-maker` for a PDF | A cited report that starts with a recommendation |
 | `write-content` | `text-check`, `files` | A piece with a point, edited, with no invented facts |
 | `analyze-data` | `data-check`, `files` | A report, charts and an Excel file, with recomputed numbers |
 | `plan-campaign` | `campaign-check`, `files` | A dated plan, all the copy in sending order, and pictures |
 
-Give an agent with a main skill `--max-steps 40`. The skills are written to use few steps, because each step is a request to the model: a website should take about three or four. Data analysis and campaigns take more.
+Give an agent with a main skill `--max-steps 40`. The skills are written to use few steps, because each step is a request to the model: a website should take about three or four. Data analysis, research and campaigns take around ten.
 
 ## The workbench
 
-The four `-check` connectors are one program, `scripts/workbench.ts`, showing a different set of tools each time. To see all of them:
+The four `-check` connectors and `report-maker` are one program, `scripts/workbench.ts`, showing a different set of tools each time. To see all of them:
 
 ```bash
 node --import tsx scripts/workbench.ts ./sandbox                 # as an MCP server
@@ -32,28 +32,38 @@ node --import tsx scripts/workbench.ts ./sandbox --run check_page '{"path":"site
 - `data-scene="woods night cabin"` draws a landscape in the site's colours; the words are listed in `src/workbench/site-scenes.ts`. The drawings are recognisable as a set, so two sites that use the same words look related.
 - The report lists details that aren't in `facts` (relatives, quotations, measurements, things provided). It catches common inventions, not all of them.
 - If the browser isn't found, set `WORKBENCH_BROWSER` to its full path in the connection's environment. Without a browser, websites are saved but not checked, and pictures can't be made.
+- `save_report` turns Markdown into one A4 PDF with its tables, charts and pictures, lists the links for print, and has a large-type option. Without a browser it saves a web page to print instead. It knows the common parts of Markdown only.
 - Queries are read-only and run on a copy in memory, so your file is never changed. They have no time limit; a careless join of two large tables can run for a long time.
 
 Screenshots reach the model with Anthropic, OpenAI, Google and xAI, if the chosen model can see. Other providers get the written report only.
 
 ## How they were tested
 
-Each skill was compared with **the same model without it**, on the same briefs. A separate model judged the two results without knowing which was which. Models: Claude Sonnet for the work, Claude Opus as the judge.
+Each skill was compared with **the same model without it**, on the same briefs, in December 2026. Two separate judges scored every pair out of 100 without knowing which was which, with the sides swapped between them. The briefs were new, realistic and had traps in them: duplicated rows, a date on the wrong weekday, a claim that isn't true. "Large" is Claude Sonnet 5.6, "small" is Claude Haiku 5.5. The figures are averages over the briefs the skill wasn't adjusted to, unless it says otherwise.
 
-| Skill | Result against the same model without a skill |
-|---|---|
-| `build-website` | Won 2 of 2, both clearly. That version read four extra files first. The present one-file version was then run on 2 briefs with a smaller model and left no serious faults, and scored the same as it in a blind comparison by one judge (5.8 out of 10 each, 3 briefs, small model). With the starting stylesheet it scored 7.0, winning 2 of 3. The bakery brief, with almost no facts given, came second. Later, a bike shop page by a small Claude model scored 80.3 against 79.9 for a page by Claude Code with Sonnet 5.6, from one blind judge: a tie. For a five-page site the same small model scored 70 against 84 for Claude Code, judged blind on three desktop pages; wording and originality were weaker. The same brief built with Gemini Hydrogen scored 87 against 93 in a separate scoring round; whether that one was blind is not recorded here, so don't compare the two pairs directly. |
-| `write-content` | Won 2 of 2, one clearly. Since shortened to one file and compared once more on a blog post: won slightly (84 to 82). |
-| `plan-campaign` | Lost 5 of 5 in two rounds, then rewritten: won 3 of 3, all slightly. Since folded into one file and compared once more on a theatre campaign: won slightly (86 to 81), with better copy and no wrong dates; the other had handier Word and print files. |
-| `analyze-data` | Lost 4 of 5 in two rounds, then rewritten: won 2 of 3, but by about half a point out of 100 (88.7 to 88.2, 90.8 to 90.2), and lost one by one point (84.8 to 85.8). That is a tie. The judge found a few small wrong figures on both sides. Afterwards the Excel files got bold frozen headings and stored results in the calculator, and the advice on untried plans was tightened; that version hasn't been compared. |
-| `deep-research` | Lost 5 of 5 in two rounds, then rewritten: won 2 of 3, both slightly (86 to 83, 88 to 85), and lost one slightly (83 to 84), partly for calling a loan scheme "planned" when it had already started. A rule about that was added afterwards; that version hasn't been compared. |
+| Skill | Small model: with / without | Large model: with / without | In short |
+|---|---|---|---|
+| `build-website` | 82 / 67 (1 brief) | 84 / 79 (2) | Better on both |
+| `plan-campaign` | 79 / 61 (1) | 84 / 82 (2) | Much better on the small one, level on the large one |
+| `analyze-data` | 76 / 63 (4) | 87 / 88 (4) | Better on all four briefs with the small one, level on the large one |
+| `deep-research` | 78 / 75 (2) | 81 / 83 (4) | About level on both |
+| `write-content` | 64 / 62 (2) | 84 / 84 (2) | About level on both. Including two briefs it was adjusted to: 71 / 67 on the small one |
 
-What the losing versions had in common was paperwork: source ledgers, codes, spreadsheets of copy. It took effort away from the work and cluttered the result.
+A difference of 2 is nothing, and on one or two briefs even 5 can be luck.
+
+Requests to the model per job, as the test runs counted them, including two or three for reading the instructions: writing 5 to 7, websites 6 for one page and up to 19 for four, campaigns 7 to 13, research 8 to 13 (up to 23 when pages wouldn't load), data 7 to 15.
+
+What the rounds taught us:
+- **Tools helped more than advice.** The large gains came with things a model can't do in its head: a page kit, a report made into one PDF, queries, a check for odd days in a file.
+- **Long instructions did harm.** The writing skill lost on the small model until it was cut to half its length.
+- The large model already does careful research and analysis by itself. There the skill mainly keeps the number of requests down and the result in one document.
 
 Read these results with care:
-- Each brief was run once per version, so a slight win can be luck.
-- For data, the model without the skill could run Python. An agent in Agent Builder can't, so without `data-check` it has to add up rows by reading them.
-- Nothing has been run on a non-Claude or a local model, on Windows or on macOS.
+- Each brief was run once per version, and the judges are Claude models too.
+- The model without the skill could run Python and make its own PDFs. An agent in Agent Builder can't, so in practice the gap should be wider, above all for data.
+- After the last scores, small faults were fixed that the judges had found: the Call button on phones, dates on charts, and a rule for notices. Those fixes have tests or are one line of text, but weren't scored.
+- Nothing has been scored on a Gemini or a local model in these rounds, or on Windows or macOS.
+- An earlier five-page site, built with a small Claude model, scored 70 against 84 for one by Claude Code. The skill has changed a lot since; that comparison hasn't been repeated.
 
 ## Where the limits come from
 

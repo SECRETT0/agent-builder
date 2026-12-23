@@ -115,6 +115,12 @@ describe("days that look wrong", () => {
 });
 
 describe("charts", () => {
+  it("writes_dates_the_way_people_do", () => {
+    const svg = chartSvg({ kind: "line", title: "t", columns: ["d", "n"], rows: [["2026-07-06", 5], ["2026-07-13", 6]] });
+    expect(svg).toContain(">6 Jul<");
+    expect(chartSvg({ kind: "line", title: "t", columns: ["d", "n"], rows: [["2026-07", 5], ["2026-08", 6]] })).toContain(">Jul 26<");
+  });
+
   it("marks_moments_and_periods_on_a_line", () => {
     const rows: [string, number][] = [["2026-01", 5], ["2026-02", 6], ["2026-03", 4], ["2026-04", 7]];
     const svg = chartSvg({ kind: "line", title: "t", columns: ["m", "n"], rows, marks: [{ from: "2026-02", label: "New prices" }, { from: "2026-02-10", to: "2026-04-01", label: "Road works" }] });

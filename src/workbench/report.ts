@@ -10,7 +10,7 @@ const NUMBER = /^[-−+~]?[£$€]?\s?-?\d[\d,.]*\s?(?:%|k|m|bn|pp)?(?:\s\([^)]*
 export interface ReportPage { html: string; title: string; missing: string[] }
 
 /** The part of Markdown that reports use. Anything else, HTML included, is shown as plain text. */
-export function reportHtml(md: string, image: (src: string) => string | null): ReportPage {
+export function reportHtml(md: string, image: (src: string) => string | null, large = false): ReportPage {
   const missing: string[] = [], links: string[] = [];
   let title = "";
 
@@ -78,9 +78,11 @@ export function reportHtml(md: string, image: (src: string) => string | null): R
     if (p) out.push(/^<img [^>]*>$/.test(p) ? `<figure>${p}</figure>` : `<p>${p}</p>`);
   }
   if (links.length) out.push(`<section class="links"><h2>Links</h2><p>${links.map((u, i) => `<b>${i + 1}</b> ${esc(u.replace(/^https?:\/\/(?:www\.)?/, "").replace(/\/$/, ""))}`).join(" &nbsp; ")}</p></section>`);
-  return { title, missing, html: `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(title || "Report")}</title><style>${CSS}</style></head><body>${out.join("\n")}</body></html>` };
+  return { title, missing, html: `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(title || "Report")}</title><style>${CSS}${large ? LARGE : ""}</style></head><body>${out.join("\n")}</body></html>` };
 }
 
+/** For people who don't see well, and for reading aloud. */
+const LARGE = "\nbody { font-size: 18pt; line-height: 1.45; } h1 { font-size: 25pt; } h2, h3, h4 { font-size: 20pt; } table { font-size: 16pt; }";
 const CSS = `@page { size: A4; margin: 18mm 19mm 17mm; }
 body { font: 10.5pt/1.5 "Segoe UI", "Helvetica Neue", Arial, "Liberation Sans", sans-serif; color: #1f2933; margin: 0 auto; max-width: 44rem; }
 h1 { font-size: 20pt; line-height: 1.2; margin: 0 0 .7rem; letter-spacing: -.01em; text-wrap: balance; }

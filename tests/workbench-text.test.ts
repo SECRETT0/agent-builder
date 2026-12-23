@@ -49,3 +49,12 @@ describe("checking ads", () => {
     expect(checkAds([ad("hi", "meta", "subject")]).findings.join()).toMatch(/primary/);
   });
 });
+
+describe("dates", () => {
+  it("names_dates_that_fall_on_another_weekday", async () => {
+    const { wrongWeekdays } = await import("@/workbench/text");
+    expect(wrongWeekdays("last one Thursday 26 February 2027, and Sat, March 6th 2027")).toEqual(['"Thursday 26 February 2027" is a Friday']);
+    expect(wrongWeekdays("Tuesday 9 March 2027. Monday 31 February 2027. Friday 3 May. Sunday the 9th of May 2027. Thurs 25 Feb 2027")).toEqual([]);
+    expect(checkText("The last lunch is on 26 February 2027.", { evidence: "Thursday 26 February 2027" }).findings.join()).toContain("notes have a date that can't be right");
+  });
+});

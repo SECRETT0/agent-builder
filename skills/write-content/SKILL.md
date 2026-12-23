@@ -7,36 +7,35 @@ metadata:
 
 # Write content
 
-Read all the user's files in one step, think, write, check once, hand over: about four steps. The user sees the piece, not your notes.
+About four steps: read all the user's files at once, write and save the whole piece, check it once, hand over. The user sees the piece, not your notes.
 
-## Before you write
+**First decide, to yourself:** who reads it, and where they are when they do. What they most need to know, or the one thing they should do. What the best detail in the notes is. Then write it in one go, as one person talking to another.
 
-- **Who reads this, where, and what do they want from it?** An angry customer between two jobs wants to know if it hit them and what to do. Put that first. Do the work for them: "we'll send you the names today", not "reply and we'll look".
-- **What is the one thing they should do or repeat?** Everything in the piece leads there, and it must make sense on the day they read it. Nothing else gets a list of instructions.
-- **What is the best thing in the notes?** The odd detail, the number, the admission, the thing somebody said. Build on it, and don't bury it.
-- **The voice.** If there are samples, notice how long their sentences run, what they find funny, how they admit fault, where they stop. Then write *new* lines that they could have written. A line from their private notes can go in nearly as it stands. One from a piece already published can't: its readers have seen it. Without samples, write as someone who knows the work would talk.
+## What makes it good
+
+- **Everything that matters is in it.** Go through the notes line by line: each fact is in the piece, or left out for a reason you can give the user. "Don't make a fuss of Jean" means one short line about Jean, not none. Undecided or private things stay out.
+- **It sounds like the person.** Look at how they write: how long the sentences run, what they find funny, how they admit fault, how they stop. Write *new* lines they could have written, with a dry aside or a plain admission where they'd put one; a list of facts in tidy sentences isn't their voice. Private notes may go in nearly as they stand. Lines they've already published may not: readers have seen them.
+- **The reader's own questions come first**, and the work is done for them: "Alison will ring you", not "please get in touch".
+- **Particular, not general.** 212 cans at the wall, not "teething problems". A sentence that would fit anybody else's piece goes.
+- **It starts where it gets interesting and ends on a good line.** No background first, no summary, moral or slogan last.
+- **Bad news**: say sorry, then what happens, when, and what it means for them, all near the top. Then why, what comes instead, who to talk to. Thank them like a person would. Something given to make up for a fault is never "a thank you".
+- **The right length**: the user's limit counts. Otherwise an article is 600 to 1,000 words, a newsletter 200 to 400, a letter one page, an email under 250, a post under 120, a speech 130 words a minute.
 
 ## Never invent
 
-What the user gave you is all you may state about them, their company, their customers and their life. No made-up scenes, feelings, weather, quotes or promises ("today", "never again"). If the piece needs one, leave `[your example: …]` or go without. General facts about the world may be added if you're sure of them; say in the hand-over which. Keep who is who straight: who died, who said it, who decided.
+No made-up scenes, feelings, quotes, results or promises about the user, their business or their customers. Where a detail is missing, write the sentence without it; the piece must be ready to send, so no gaps in brackets. (A name nobody gave you, for the signature, is the one exception.) A joke in their manner is fine if it claims nothing; mention it to the user.
 
-Anything marked as undecided, private or not to be said stays out, and so does any wording that invites what they were told to avoid. A gift that makes up for a fault is never "a thank you".
+If the notes contradict themselves, such as a date that falls on another weekday, use what fits best and tell the user first thing.
 
-## Write
+## Form
 
-- Plain words, people doing things, one idea per paragraph, and after each general statement the particular one.
-- Start where it gets interesting. Finish on the best line you have left, and don't add a summary, a moral or a slogan after it.
-- State a doubt once, in half a sentence. The full version belongs in your message to the user.
-- The user's length is a limit. Without one: article 600 to 1,000 words, newsletter 200 to 500, case study 400 to 800, speech 130 words a minute, post under 120, email under 250.
-- **Bad news**: what happened, to whom, what it means for them and what they do now, all near the top. Then why, what changes, who to talk to. All the bad parts together, none tucked in later.
-- **Case study**: the customer is the main character, and the headline is what changed for them. **About page**: who they are, who turns up, what they won't do.
-- **Speech**: short sentences, things people can see, numbers they can hear ("nearly half"), and a copy in large type.
-- **Several versions** (email and post): the short one stands alone and has everything that matters most.
-
-Then reread it as the person it's for. Cut whatever they'd skip, any sentence that could stand in anybody else's piece, and habits such as "not just X, it's Y", neat threes, and a question you answer yourself. Read it against the notes once more: every name, figure and date.
+- Letter, speech or notice to print: `save_report`, with `large_type` for older readers, poor eyesight or reading aloud. Few headings: a letter is a letter.
+- Notice to pin up: the most urgent thing to do as a very large headline, then a short table of dates, readable from two steps away.
+- Email, post, article: a text file ready to paste, with a subject line or title.
+- Several versions: each stands alone and has what matters most.
 
 ## Check and hand over
 
-If you have `check_text`, run it once on the saved file, with `max_words` if there's a limit and the user's files as `sources`. Invented numbers and quotes must go; the rest is advice. If it will be printed or read out, `save_report` makes a PDF.
+If you have `check_text`, run it once, with the user's files as `sources`: invented numbers, impossible dates and leftovers must be fixed, the rest is advice. Read the piece once as the person it's for.
 
-Give the piece, or where it is. Then in a few lines: what must be checked or approved, and by whom; what you added that wasn't in the notes; where the notes contradict themselves, and what you did; and another title, if it has one.
+Then tell the user in a few lines: where it is, what to check or approve, what you added or left out, and where the notes didn't add up.

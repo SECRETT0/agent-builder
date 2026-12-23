@@ -342,8 +342,10 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
   if (!action && !form) action = document.querySelector('header .btn[href$=".html"], header .btn[href*=".html?"]');
   if ((phone || action) && document.querySelector(".hero")) {
     var bar = make("div", "reach");
-    if (phone) { var call = make("a", "btn" + (action ? " quiet" : ""), texts ? "Text us" : "Call"); call.href = phone.getAttribute("href"); call.setAttribute("aria-label", (texts ? "Text " : "Call ") + phoneText); bar.append(call); }
-    if (action) { var go = make("a", "btn", action.textContent.trim()); go.href = action.getAttribute("href"); bar.append(go); }
+    // With no form to fill in, the call is what the visitor came for.
+    var ringFirst = phone && !texts && !document.querySelector("form");
+    if (phone) { var call = make("a", "btn" + (action && !ringFirst ? " quiet" : ""), texts ? "Text us" : ringFirst ? "Call " + phoneText : "Call"); call.href = phone.getAttribute("href"); call.setAttribute("aria-label", (texts ? "Text " : "Call ") + phoneText); bar.append(call); }
+    if (action) { var go = make("a", "btn" + (ringFirst ? " quiet" : ""), action.textContent.trim()); go.href = action.getAttribute("href"); bar.append(go); }
     document.body.append(bar);
     var place = function () {
       var hero = document.querySelector(".hero .actions") || document.querySelector(".hero"), box = form && form.getBoundingClientRect();

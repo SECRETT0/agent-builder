@@ -39,6 +39,8 @@ Before splitting anything, get the overall row count and total after cleaning. E
 - **Before judging people, shops or products, make them comparable**: same type of work, extreme cases taken out, and each one's own trend over time. Then answer directly: is anyone different, and by how much?
 - Check whether the side measures moved too (quality, satisfaction, refunds), inside each group and not only overall.
 - Use rates as well as counts, and say out of how many. Treat groups under about 30 rows as anecdotes. Where chance could reverse the answer, say so as a range people can picture: "anywhere from B £500 ahead to A £1,400 ahead".
+- **Look at everyone and everything over time**, not only the one the user suspects: each driver, van, shop, item. What changed, since what date, and what it costs is often the real finding, and then it stands second in the report, right after the answer.
+- Once a row is out (a wholesale order, a typing error, a sale weekend), it's out of every figure: averages, profit, the headline. Compare normal weeks with normal weeks.
 - If something got better or worse, give the overall figure before and after first, then the groups.
 - Use the median when a few large values pull the average. Say which you used.
 - Put a yearly price on a problem if you can: "at this rate, about £8,000 a year".

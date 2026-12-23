@@ -21,6 +21,14 @@ function ticks(lo: number, hi: number, n = 5): number[] {
   return out;
 }
 
+/** 2026-07-06 becomes 6 Jul, and 2026-07 becomes Jul 26. */
+const day = (s: string): string => {
+  const m = s.match(/^(\d{2})(\d{2})-(0[1-9]|1[0-2])(?:-(\d{2}))?$/);
+  if (!m) return s;
+  const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[3]) - 1];
+  return m[4] ? `${Number(m[4])} ${month}` : `${month} ${m[2]}`;
+};
+
 const wrap = (s: string, max: number): string[] => {
   const lines = [""];
   for (const w of s.split(/\s+/)) { if (lines[lines.length - 1] && lines[lines.length - 1].length + w.length + 1 > max) lines.push(w); else lines[lines.length - 1] += (lines[lines.length - 1] ? " " : "") + w; }
@@ -75,7 +83,7 @@ export function chartSvg(c: ChartInput): string {
     if (!all.length) throw new Error("The columns after the first must be numbers");
     const ts = ticks(Math.min(0, ...all), Math.max(...all)), lo = ts[0], hi = ts[ts.length - 1];
     const marks = (c.marks ?? []).slice(0, 4);
-    const left = 70, right = W - (series.length > 1 ? 30 + Math.max(...series.map((s) => Math.min(s.length, 26))) * 7.4 : 64), plot = top + marks.length * 18, bottom = plot + 280;
+    const left = 70, right = W - (series.length > 1 ? 30 + Math.max(...series.map((s) => Math.min(s.length, 32))) * 7.2 : 64), plot = top + marks.length * 18, bottom = plot + 280;
     const x = (i: number) => left + (i / (c.rows.length - 1)) * (right - left), y = (v: number) => bottom - ((v - lo) / (hi - lo || 1)) * (bottom - plot);
     marks.forEach((m, k) => {
       const label = (r: Cell[]) => String(r[0] ?? ""), dated = c.rows.every((r) => /^\d{4}-\d{2}/.test(label(r)));
@@ -89,7 +97,7 @@ export function chartSvg(c: ChartInput): string {
     });
     for (const t of ts) body.push(`<line x1="${left}" x2="${right}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}" stroke="${t === 0 ? MUTED : GRID}"/>`, `<text x="${left - 8}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end" font-size="12" fill="${MUTED}">${esc(compact(t))}</text>`);
     const every = Math.ceil(c.rows.length / 8);
-    c.rows.forEach((r, i) => { if (i % every === 0) body.push(`<text x="${x(i).toFixed(1)}" y="${bottom + 20}" text-anchor="middle" font-size="12" fill="${MUTED}">${esc(String(r[0] ?? "").slice(0, 12))}</text>`); });
+    c.rows.forEach((r, i) => { if (i % every === 0) body.push(`<text x="${x(i).toFixed(1)}" y="${bottom + 20}" text-anchor="middle" font-size="12" fill="${MUTED}">${esc(day(String(r[0] ?? "")).slice(0, 12))}</text>`); });
     const ends: { y: number; s: number; v: number }[] = [];
     series.forEach((_, s) => {
       let d = "", pen = false;
@@ -99,7 +107,7 @@ export function chartSvg(c: ChartInput): string {
       if (last >= 0) { const v = c.rows[last][s + 1] as number; body.push(`<circle cx="${x(last).toFixed(1)}" cy="${y(v).toFixed(1)}" r="4" fill="${SERIES[s]}"/>`); ends.push({ y: y(v), s, v }); }
     });
     ends.sort((a, b) => a.y - b.y).forEach((e, i) => { if (i && e.y - ends[i - 1].y < 17) e.y = ends[i - 1].y + 17; });
-    for (const e of ends) body.push(`<text x="${right + 10}" y="${(e.y + 5).toFixed(1)}" font-size="13" font-weight="600" fill="${SERIES[e.s]}">${esc(series.length > 1 ? series[e.s].slice(0, 26) : compact(e.v))}</text>`);
+    for (const e of ends) body.push(`<text x="${right + 10}" y="${(e.y + 5).toFixed(1)}" font-size="13" font-weight="600" fill="${SERIES[e.s]}">${esc(series.length > 1 ? series[e.s].slice(0, 32) : compact(e.v))}</text>`);
     H = bottom + 34;
   }
   if (c.source) { body.push(`<text x="20" y="${H + 14}" font-size="12" fill="${MUTED}">${esc(c.source.slice(0, 110))}</text>`); H += 24; }

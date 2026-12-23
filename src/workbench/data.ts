@@ -347,7 +347,7 @@ export function parseFigure(s: string): { value: number; tolerance: number; perc
   if (!m) return null;
   const scale = SCALE[(m[5] ?? "").toLowerCase()] ?? 1;
   const value = Number(`${m[3].replace(/,/g, "")}.${m[4] ?? "0"}`) * scale * (m[1] || m[2] ? -1 : 1);
-  return { value, tolerance: 0.5 * 10 ** -(m[4]?.length ?? 0) * scale * 1.001, percent: !!m[6] || /%/.test(s) };
+  return { value, tolerance: Math.max(0.5 * 10 ** -(m[4]?.length ?? 0) * scale * 1.001, /^\s*(?:about|around|roughly|nearly|almost|some|~)/i.test(s) ? Math.abs(value) * 0.04 : 0), percent: !!m[6] || /%/.test(s) };
 }
 
 /** The Figures table may sit in the report or, better for readers, in a file of its own (`figuresFile`). */
