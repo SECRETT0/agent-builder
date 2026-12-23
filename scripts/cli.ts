@@ -576,14 +576,50 @@ function snapshot(dir: string, out = new Map<string, number>(), depth = 6): Map<
  * limits. Changes inside sandbox/ are allowed without asking (the person agrees to that first);
  * anything else is declined.
  */
-async function trySkills(o: { model?: string; only?: string; yes?: boolean; paceSeconds?: number; maxRequests?: number; keep?: boolean }) {
+interface TryJob { key: string; m: (typeof MAIN_SKILLS)[number]; request: string; inputs: string[]; label: string }
+
+/** The jobs a try run can do: each skill's sample request, and the fresh jobs it hasn't seen. */
+function tryJobs(set: string, only: string | undefined): TryJob[] {
+  const jobs: TryJob[] = [];
+  if (set === "samples" || set === "all")
+    for (const m of MAIN_SKILLS) jobs.push({ key: m.id, m, request: TRY_REQUESTS[m.id] ?? m.tryIt, inputs: [], label: m.name });
+  if (set === "fresh" || set === "all") {
+    const file = path.join(PKG, "tests", "fixtures", "try-skills", "jobs.json");
+    if (!fs.existsSync(file)) fail(`The fresh jobs aren't in this copy of ${BIN} (${file}).`);
+    const fresh = JSON.parse(fs.readFileSync(file, "utf8")) as { skill: string; request: string; files: string[] }[];
+    for (const j of fresh) {
+      const m = MAIN_SKILLS.find((x) => x.skills.includes(j.skill) || x.id === j.skill);
+      if (!m) continue;
+      jobs.push({ key: `${m.id}-fresh`, m, request: j.request, inputs: j.files.map((f) => path.join(path.dirname(file), f)), label: `${m.name} (fresh job)` });
+    }
+  }
+  if (!only) return jobs;
+  const want = only.split(",").map((x) => x.trim()).filter(Boolean);
+  const picked = jobs.filter((j) => want.some((w) => w === j.key || w === j.m.id || j.m.skills.includes(w)));
+  if (!picked.length) fail(`No try job matches "${only}". Skills: ${MAIN_SKILLS.map((m) => m.id).join(", ")}; add -fresh for a fresh job, e.g. writing-fresh.`);
+  return picked;
+}
+
+async function trySkills(o: { model?: string; only?: string; yes?: boolean; paceSeconds?: number; maxRequests?: number; keep?: boolean; set?: string; resume?: string | true }) {
+  // Carrying on from an earlier run reuses its folder, its choices, and the jobs it finished.
+  let resumeDir: string | null = null;
+  if (o.resume) {
+    const base = path.join(ROOT, "try-skills");
+    const stamps = fs.existsSync(base) ? fs.readdirSync(base).filter((d) => fs.existsSync(path.join(base, d, "run.json"))).sort() : [];
+    const stampWanted = o.resume === true ? stamps.at(-1) : o.resume;
+    if (!stampWanted || !fs.existsSync(path.join(base, stampWanted, "run.json"))) fail(`No try run to carry on${o.resume === true ? "" : ` called ${o.resume}`}. Runs are in ${base}.`);
+    resumeDir = path.join(base, stampWanted!);
+    const was = JSON.parse(fs.readFileSync(path.join(resumeDir, "run.json"), "utf8")) as { model: string; set: string; only?: string };
+    o = { ...o, model: o.model ?? was.model, set: o.set ?? was.set, only: o.only ?? was.only };
+  }
+  const set = o.set ?? "samples";
+  if (!["samples", "fresh", "all"].includes(set)) fail(`--set is samples, fresh or all.`);
   const [provider, ...rest] = (o.model ?? "google:gemini-3.1-flash-lite").split(":");
   const modelCfg = { provider, modelId: rest.join(":"), temperature: 0.3 } as Parameters<typeof getModel>[0];
   if (!modelCfg.modelId) fail(`--model looks like provider:model, e.g. google:gemini-3.1-flash-lite`);
   getModel(modelCfg); // fails early with the key message if the key is missing
   const folders = listSkills(defaultSkillsDir()).skills;
-  const picks = (o.only ? o.only.split(",").map((x) => x.trim()) : MAIN_SKILLS.map((m) => m.id))
-    .map((id) => findMainSkill(id) ?? fail(`No main skill "${id}". See: ${BIN} skills`));
+  const jobs = tryJobs(set, o.only);
   const pace = { minIntervalMs: (o.paceSeconds ?? 7) * 1000, last: 0, requests: 0 };
   const maxRequests = o.maxRequests ?? 120;
   const sandboxDir = path.resolve(ROOT, "sandbox");
@@ -592,19 +628,27 @@ async function trySkills(o: { model?: string; only?: string; yes?: boolean; pace
     const from = path.join(PKG, "sandbox", "examples", f);
     if (!fs.existsSync(to) && fs.existsSync(from)) { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); }
   }
-  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+  const stamp = resumeDir ? path.basename(resumeDir) : new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
   const outDir = path.join(ROOT, "try-skills", stamp);
-  say(`${style.bold("Trying")} ${picks.map((m) => m.name).join(", ")} on ${provider}:${modelCfg.modelId}.`);
+  const rowsFile = path.join(outDir, "rows.json");
+  const done: Record<string, { row: string; finished: boolean }> = resumeDir && fs.existsSync(rowsFile) ? JSON.parse(fs.readFileSync(rowsFile, "utf8")) : {};
+  const todo = jobs.filter((j) => !done[j.key]?.finished);
+  if (resumeDir && !todo.length) { say(`Every job in ${stamp} is finished. Summary: ${path.join(outDir, "summary.md")}`); return; }
+  say(`${style.bold(resumeDir ? `Carrying on ${stamp}:` : "Trying")} ${todo.map((j) => j.label).join(", ")} on ${provider}:${modelCfg.modelId}.`);
   say(style.dim(`One request each (plus one "go ahead" if it only asks a question), at most one model request every ${pace.minIntervalMs / 1000}s and ${maxRequests} in all, to stay inside free limits.`));
   say(style.dim(`Changes inside ${sandboxDir} are allowed without asking; anything else is declined. Results go to ${outDir}`));
   if (!o.yes && !(await io.confirm("Start?"))) return;
   fs.mkdirSync(outDir, { recursive: true });
+  fs.writeFileSync(path.join(outDir, "run.json"), JSON.stringify({ model: `${provider}:${modelCfg.modelId}`, set, only: o.only }, null, 2));
   const secret = getApprovalSecret();
-  const rows: string[] = [];
+  const record = (key: string, row: string, finished: boolean) => { done[key] = { row, finished }; fs.writeFileSync(rowsFile, JSON.stringify(done, null, 2)); };
+  let stopped: string | null = null;
   const madeAgents: string[] = [];
   const madeConnections: string[] = [];
-  for (const m of picks) {
-    if (pace.requests >= maxRequests) { rows.push(`| ${m.name} | skipped | request budget used up | | | | |`); continue; }
+  for (const job of todo) {
+    const m = job.m;
+    if (stopped) break;
+    if (pace.requests >= maxRequests) { stopped = `the request budget (${maxRequests}) is used up`; break; }
     const name = `Try: ${m.name}`;
     let agent = repo.listAgents(db).find((a) => a.name === name);
     if (agent) agent = repo.updateAgent(db, agent.id, { ...agent, model: modelCfg });
@@ -615,10 +659,15 @@ async function trySkills(o: { model?: string; only?: string; yes?: boolean; pace
       madeConnections.push(...made.created.map((c) => c.id));
     }
     // Each skill works in its own folder for this run, so runs never overwrite each other.
-    const workDir = `try-skills/${stamp}/${m.id}`;
+    const workDir = `try-skills/${stamp}/${job.key}`;
+    fs.rmSync(path.join(sandboxDir, workDir), { recursive: true, force: true }); // a repeated job starts clean
     fs.mkdirSync(path.join(sandboxDir, workDir), { recursive: true });
-    const request = `${TRY_REQUESTS[m.id] ?? m.tryIt} Save everything you make in the folder ${workDir} (inside your files folder).`;
-    say(`\n${style.bold(`── ${m.name}`)} ${style.dim(`(agent "${agent.name}")`)}`);
+    const past = new Date(Date.now() - 60_000); // inputs aren't the agent's work, so the self-check skips them
+    for (const f of job.inputs) { const to = path.join(sandboxDir, workDir, path.basename(f)); fs.copyFileSync(f, to); fs.utimesSync(to, past, past); }
+    const request = job.inputs.length
+      ? `${job.request} The files I mention are in the folder ${workDir} (inside your files folder). Save everything you make there too.`
+      : `${job.request} Save everything you make in the folder ${workDir} (inside your files folder).`;
+    say(`\n${style.bold(`── ${job.label}`)} ${style.dim(`(agent "${agent.name}")`)}`);
     const transcript: string[] = [];
     const tio = {
       live: false,
@@ -631,6 +680,7 @@ async function trySkills(o: { model?: string; only?: string; yes?: boolean; pace
     const requestsBefore = pace.requests;
     let error: string | null = null;
     let open: { kind?: string; message: string }[] = [];
+    let errorKind: string | undefined;
     let answer = "";
     try {
       const kit = await assembleAgentTools(db, agent, { event: () => {}, finish: () => {} });
@@ -670,27 +720,34 @@ async function trySkills(o: { model?: string; only?: string; yes?: boolean; pace
         break;
       }
       error = r.error;
+      errorKind = r.errorKind;
       answer = r.text;
       open = r.openProblems ?? [];
     } catch (e) { error = (e as Error).message; tio.write(style.red(`Error: ${error}\n`)); }
     const after = snapshot(sandboxDir);
     const changed = [...after].filter(([f, t]) => before.get(f) !== t).map(([f]) => f);
-    const filesDir = path.join(outDir, m.id);
+    const filesDir = path.join(outDir, job.key);
     for (const f of changed) { const to = path.join(filesDir, path.relative(sandboxDir, f)); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(f, to); }
     const secs = Math.round((Date.now() - started) / 1000);
     const used = pace.requests - requestsBefore;
-    fs.writeFileSync(path.join(outDir, `${m.id}.md`), `# ${m.name}\n\nModel: ${provider}:${modelCfg.modelId} · ${secs}s · ${used} model requests${error ? ` · error: ${error}` : ""}\n\nFiles made or changed (copies in ${m.id}/):\n${changed.map((f) => `- ${path.relative(sandboxDir, f)}`).join("\n") || "- none"}\n\n## Self-check\n\n${open.length ? open.map((p) => `- ${p.kind ? `[${p.kind}] ` : ""}${p.message}`).join("\n") : "Nothing flagged at the end."}\n\n## Transcript\n\n\`\`\`\n${stripAnsi(transcript.join(""))}\n\`\`\`\n\n## Last answer\n\n${answer}\n`);
-    rows.push(`| ${m.name} | ${error ? "error" : changed.length ? "made files" : "no files"} | ${secs}s | ${used} | ${changed.length} | ${error ? "" : open.length ? `${open.length} open: ${[...new Set(open.map((p) => p.kind ?? "other"))].join(", ")}` : "passed"} | ${(error ?? "").replace(/\|/g, "/").slice(0, 120)} |`);
-    say(style.dim(`\n${m.name}: ${secs}s, ${plural(used, "request")}, ${plural(changed.length, "file")}${error ? `, error` : ""}. Saved to ${path.join(outDir, `${m.id}.md`)}`));
+    fs.writeFileSync(path.join(outDir, `${job.key}.md`), `# ${job.label}\n\nRequest: ${request}\n\nModel: ${provider}:${modelCfg.modelId} · ${secs}s · ${used} model requests${error ? ` · error: ${error}` : ""}\n\nFiles made or changed (copies in ${job.key}/):\n${changed.map((f) => `- ${path.relative(sandboxDir, f)}`).join("\n") || "- none"}\n\n## Self-check\n\n${open.length ? open.map((p) => `- ${p.kind ? `[${p.kind}] ` : ""}${p.message}`).join("\n") : "Nothing flagged at the end."}\n\n## Transcript\n\n\`\`\`\n${stripAnsi(transcript.join(""))}\n\`\`\`\n\n## Last answer\n\n${answer}\n`);
+    const limited = errorKind === "limit" || errorKind === "key";
+    if (limited) stopped = errorKind === "key" ? "the model refused the key" : "the key's limit was reached";
+    record(job.key, `| ${job.label} | ${error ? "error" : changed.length ? "made files" : "no files"} | ${secs}s | ${used} | ${changed.length} | ${error ? "" : open.length ? `${open.length} open: ${[...new Set(open.map((p) => p.kind ?? "other"))].join(", ")}` : "passed"} | ${(error ?? "").replace(/\|/g, "/").slice(0, 120)} |`, !limited);
+    say(style.dim(`\n${job.label}: ${secs}s, ${plural(used, "request")}, ${plural(changed.length, "file")}${error ? `, error` : ""}. Saved to ${path.join(outDir, `${job.key}.md`)}`));
   }
   if (!o.keep) { // leave no "Try:" agents or connections behind (use --keep to chat with them later)
     await closeAllPooledClients();
     for (const id of madeAgents) repo.deleteAgent(db, id);
     for (const id of madeConnections) if (!repo.listAgents(db).some((a) => a.connectionIds.includes(id))) repo.deleteConnection(db, id);
   }
-  const summary = `# Skill try run ${stamp}\n\nModel: ${provider}:${modelCfg.modelId} · ${pace.requests} model requests in all\n\n| Skill | Result | Time | Requests | Files | Self-check | Error |\n|---|---|---|---|---|---|---|\n${rows.join("\n")}\n`;
+  const rows = jobs.map((j) => done[j.key]?.row ?? `| ${j.label} | not run yet | | | | | |`);
+  const left = jobs.filter((j) => !done[j.key]?.finished).length;
+  const again = `${BIN} try-skills --resume ${stamp}`;
+  const summary = `# Skill try run ${stamp}\n\nModel: ${provider}:${modelCfg.modelId} · jobs: ${set}${o.only ? ` (${o.only})` : ""} · ${pace.requests} model requests this time\n\n| Job | Result | Time | Requests | Files | Self-check | Error |\n|---|---|---|---|---|---|---|\n${rows.join("\n")}\n${left ? `\n${left} not finished${stopped ? ` (stopped: ${stopped})` : ""}. To carry on later: \`${again}\`\n` : ""}`;
   fs.writeFileSync(path.join(outDir, "summary.md"), summary);
   say(`\n${summary}\n${style.green("Saved:")} ${path.join(outDir, "summary.md")}`);
+  if (stopped) say(style.yellow(`Stopped because ${stopped}. ${stopped.includes("limit") ? "When it resets, carry" : "Carry"} on with: ${again}`));
 }
 
 // ── Connections ───────────────────────────────────────────────────────────────
@@ -819,7 +876,8 @@ ${style.bold("Agents")}
   new ${MAIN_SKILLS.map((m) => m.id).join(",")} [--name X]   the same without questions
   new --custom                       choose model, microskills and connections yourself
   (no command)                       chat with your agent; asks which if you have several
-  try-skills [--model p:m] [--only a,b] [--yes] [--keep]   run each main skill once and save the results
+  try-skills [--set samples|fresh|all] [--only a,b] [--resume [run]] [--model p:m] [--yes] [--keep]
+                                   run each main skill's jobs and save the results
   chat [agent] [--details] [--wait]  chat (/details, /wait, /save-test, /new, /exit inside)
   agents                             list agents
   show <agent>                       model, skills, connections and each tool's permission
@@ -1116,6 +1174,8 @@ try {
       if (needsSetup()) { await setup(); break; }
       await trySkills({
         model: typeof flags.model === "string" ? flags.model : undefined, only: typeof flags.only === "string" ? flags.only : arg,
+        set: typeof flags.set === "string" ? flags.set : undefined,
+        resume: typeof flags.resume === "string" ? flags.resume : flags.resume ? true : undefined,
         yes: Boolean(flags.yes), keep: Boolean(flags.keep), paceSeconds: typeof flags.pace === "string" ? Number(flags.pace) : undefined,
         maxRequests: typeof flags["max-requests"] === "string" ? Number(flags["max-requests"]) : undefined,
       });

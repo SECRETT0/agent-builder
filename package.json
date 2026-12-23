@@ -53,6 +53,7 @@
     "skills",
     "sandbox",
     "docs",
+    "tests/fixtures/try-skills",
     "README.md",
     "LICENSE",
     ".env.example",
