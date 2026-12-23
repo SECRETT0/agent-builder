@@ -58,7 +58,7 @@ async function setupKey(io: PromptIO, ctx: SetupContext, p: ProviderInfo) {
   if (p.hint) io.write(dim(`${p.hint}\n`));
   io.write(dim("Create a key, copy it, and paste it below. It's saved only in .env.local on this computer.\n"));
   for (;;) {
-    const key = (await io.ask(`${p.label} key: `)).trim();
+    const key = (await (io.askSecret ?? io.ask)(`${p.label} key: `)).trim();
     if (!key) continue;
     io.write(dim("Checking… "));
     const r = await checkKey(p.id, key, ctx.fetch);

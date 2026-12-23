@@ -39,6 +39,8 @@ export interface ChatDeps {
   /** Tries again after a busy or rate-limited answer this many times (default 3), waiting 2, 4, 8 s. */
   maxRetries?: number;
   retryDelayMs?: number;
+  /** Spaces model requests out (free tiers allow only a few a minute) and counts them. Shared across turns. */
+  pace?: { minIntervalMs: number; last: number; requests: number };
   /** Carry on from the messages already in history instead of sending userText. */
   resume?: boolean;
   /** Tried in order for the rest of the turn when the agent's model stays busy or rate-limited. */
@@ -159,6 +161,12 @@ function retryingModel(
       specificationVersion: "v4",
       wrapStream: async ({ doStream, params }) => {
         for (let attempt = 0; ; attempt++) {
+          if (d.pace) {
+            const wait = d.pace.last + d.pace.minIntervalMs - Date.now();
+            if (wait > 0) await sleep(wait, params.abortSignal);
+            d.pace.last = Date.now();
+            d.pace.requests++;
+          }
           try {
             return state.level > 0
               ? await (chain[state.level - 1].model as unknown as StreamingModel).doStream(params) as Awaited<ReturnType<typeof doStream>>

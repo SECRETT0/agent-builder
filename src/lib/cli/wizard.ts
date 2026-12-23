@@ -13,6 +13,8 @@ import type { ConnectionInput } from "../types";
 export interface PromptIO {
   write(s: string): void;
   ask(question: string): Promise<string>;
+  /** Like ask, but what's typed or pasted isn't shown (API keys). */
+  askSecret?(question: string): Promise<string>;
 }
 
 const dim = (s: string) => `\x1b[2m${s}\x1b[22m`;

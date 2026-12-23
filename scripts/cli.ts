@@ -45,7 +45,7 @@ const { authorizeConnection, SignInRequiredError } = await import("../src/lib/oa
 const { browserCommand } = await import("../src/lib/cli/open-url");
 const { setupWizard, checkKey } = await import("../src/lib/cli/setup");
 const { skillsToPreload } = await import("../src/lib/main-skills");
-const { folderGrants } = await import("../src/lib/cli/folder-grant");
+const { folderGrants, pathsIn } = await import("../src/lib/cli/folder-grant");
 const { exposedToolName } = await import("../src/lib/mcp-tools");
 const { lighterModels } = await import("../src/lib/providers");
 const { MAIN_SKILLS, UPCOMING_MAIN_SKILL_FOLDERS, findMainSkill, mainSkillStatus, createAgentWithSkills, attachMainSkill } = await import("../src/lib/main-skills");
@@ -117,6 +117,19 @@ const io = {
       if (a === "" || a === "n" || a === "no") return false;
       if (a === "y" || a === "yes") return true;
     }
+  },
+  askSecret: async (q: string) => {
+    if (!TTY) return io.ask(q);
+    const r = openInput();
+    stdout.write(q);
+    r.setPrompt("");
+    muted = true; // readline's echo is dropped, so the key never appears on screen or in scrollback
+    try {
+      const line = inputEnded ? null : await new Promise<string | null>((res) => { waiter = res; });
+      if (line === null) throw new EndOfInput();
+      stdout.write(`${"•".repeat(Math.min(12, line.trim().length))} ${style.dim(`(${line.trim().length} characters)`)}\n`);
+      return line;
+    } finally { muted = false; }
   },
   approve: async (q: string, folder: string): Promise<"yes" | "no" | "folder"> => {
     for (;;) {
@@ -518,6 +531,132 @@ async function chat(agent: ReturnType<typeof findAgent>, opts: { details?: boole
   }
 }
 
+// ── Trying every main skill ───────────────────────────────────────────────────
+
+/** The request each main skill gets in a try run; files are the samples in sandbox/examples. */
+const TRY_REQUESTS: Record<string, string> = {
+  "website-building": "Make a one-page site for a bakery called Crumb in Hebden Bridge, with opening hours (Tuesday to Saturday 8am to 3pm), three breads with prices, and a contact form. Save it in the folder crumb.",
+  "deep-research": "Should we replace our 14 year old gas boiler or get a heat pump? 1930s semi in Leeds. Report with sources, please.",
+  "data-analysis": "examples/orders.csv is our order export. How are we doing, and which channel should we focus on? A report and an Excel file, please.",
+  "writing": "Turn my notes in examples/notes.txt into a 700-word blog post. Save it as fernhollow-post.md.",
+  "marketing-campaigns": "Plan a campaign to fill 20 places on my January pottery course (details in examples/notes.txt). Budget £400.",
+};
+const GO_AHEAD = "Go ahead with your best judgement and finish it now. Don't ask me more questions; note any assumptions in what you hand over.";
+const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/\r\x1b\[2K/g, "").replace(/\r/g, "");
+
+function snapshot(dir: string, out = new Map<string, number>(), depth = 6): Map<string, number> {
+  try {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (depth > 0 && e.name !== "node_modules" && !e.name.startsWith(".")) snapshot(p, out, depth - 1); }
+      else out.set(p, fs.statSync(p).mtimeMs);
+    }
+  } catch { /* missing folder */ }
+  return out;
+}
+
+/**
+ * Runs each main skill once on one model, unattended, and saves what happened: the transcript,
+ * the files it made, requests, time and errors. Requests are spaced out to stay inside free
+ * limits. Changes inside sandbox/ are allowed without asking (the person agrees to that first);
+ * anything else is declined.
+ */
+async function trySkills(o: { model?: string; only?: string; yes?: boolean; paceSeconds?: number; maxRequests?: number }) {
+  const [provider, ...rest] = (o.model ?? "google:gemini-3.1-flash-lite").split(":");
+  const modelCfg = { provider, modelId: rest.join(":"), temperature: 0.3 } as Parameters<typeof getModel>[0];
+  if (!modelCfg.modelId) fail(`--model looks like provider:model, e.g. google:gemini-3.1-flash-lite`);
+  getModel(modelCfg); // fails early with the key message if the key is missing
+  const folders = listSkills(defaultSkillsDir()).skills;
+  const picks = (o.only ? o.only.split(",").map((x) => x.trim()) : MAIN_SKILLS.map((m) => m.id))
+    .map((id) => findMainSkill(id) ?? fail(`No main skill "${id}". See: ${BIN} skills`));
+  const pace = { minIntervalMs: (o.paceSeconds ?? 7) * 1000, last: 0, requests: 0 };
+  const maxRequests = o.maxRequests ?? 120;
+  const sandboxDir = path.resolve(ROOT, "sandbox");
+  for (const f of ["orders.csv", "notes.txt"]) {
+    const to = path.join(sandboxDir, "examples", f);
+    const from = path.join(PKG, "sandbox", "examples", f);
+    if (!fs.existsSync(to) && fs.existsSync(from)) { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); }
+  }
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+  const outDir = path.join(ROOT, "try-skills", stamp);
+  say(`${style.bold("Trying")} ${picks.map((m) => m.name).join(", ")} on ${provider}:${modelCfg.modelId}.`);
+  say(style.dim(`One request each (plus one "go ahead" if it only asks a question), at most one model request every ${pace.minIntervalMs / 1000}s and ${maxRequests} in all, to stay inside free limits.`));
+  say(style.dim(`Changes inside ${sandboxDir} are allowed without asking; anything else is declined. Results go to ${outDir}`));
+  if (!o.yes && !(await io.confirm("Start?"))) return;
+  fs.mkdirSync(outDir, { recursive: true });
+  const secret = getApprovalSecret();
+  const rows: string[] = [];
+  for (const m of picks) {
+    if (pace.requests >= maxRequests) { rows.push(`| ${m.name} | skipped | request budget used up | | | |`); continue; }
+    const name = `Try: ${m.name}`;
+    let agent = repo.listAgents(db).find((a) => a.name === name);
+    if (agent) agent = repo.updateAgent(db, agent.id, { ...agent, model: modelCfg });
+    else agent = createAgentWithSkills(db, { name, model: modelCfg, picks: [m], folders }).agent;
+    say(`\n${style.bold(`── ${m.name}`)} ${style.dim(`(agent "${agent.name}")`)}`);
+    const transcript: string[] = [];
+    const tio = {
+      live: false,
+      write: (t: string) => { transcript.push(t); stdout.write(t); },
+      confirm: async (q: string) => { transcript.push(`${q} → declined (outside the sandbox)\n`); stdout.write(`${q} ${style.yellow("declined: outside the sandbox")}\n`); return false; },
+      approve: async (q: string) => { transcript.push(`${q} → allowed (sandbox)\n`); stdout.write(`${q} ${style.green("allowed")}\n`); return "yes" as const; },
+    };
+    const started = Date.now();
+    const before = snapshot(sandboxDir);
+    const requestsBefore = pace.requests;
+    let error: string | null = null;
+    let answer = "";
+    try {
+      const kit = await assembleAgentTools(db, agent, { event: () => {}, finish: () => {} });
+      for (const u of kit.unavailable) tio.write(style.yellow(`(couldn't start ${u.name}: ${u.error.split("\n")[0]})\n`));
+      const prefixes = agent.connectionIds.map((id) => repo.getConnection(db, id)).filter((c) => c && c.transport === "stdio"
+        && (c.args ?? []).some((a) => path.resolve(ROOT, a) === sandboxDir)).map((c) => exposedToolName(c!.name, "x").slice(0, -3));
+      // Allowed without a question: calls of sandbox-rooted connections whose paths are all inside the sandbox.
+      const inSandbox = (toolName: string, input: unknown) => {
+        if (!prefixes.some((p) => toolName.startsWith(`${p}__`))) return null;
+        const ps = pathsIn(input);
+        return ps && ps.every((x) => { const a = path.resolve(sandboxDir, x); return a.startsWith(sandboxDir + path.sep); }) ? "sandbox" : null;
+      };
+      const grants = { offer: inSandbox, allowed: inSandbox, grant: () => {} };
+      const preload = kit.skills.filter((sk) => skillsToPreload(agent!.skills).includes(sk.name));
+      const history: ModelMessage[] = [];
+      const fallback = lighterModels(provider, modelCfg.modelId).flatMap((id) => { try { return [{ model: getModel({ ...modelCfg, modelId: id }), modelId: id }]; } catch { return []; } });
+      const run = (text: string, resume: boolean) => chatTurn({
+        model: getModel(modelCfg), agent: agent!, skills: kit.skills, preload, tools: kit.tools, approvalRequired: kit.approvalRequired,
+        approvalSecret: secret, isActionTool: (n) => kit.actionTools.has(n), grants, pace, fallback, resume,
+        newLogger: () => {
+          const r = repo.startRun(db, { agentId: agent!.id, conversationId: null, model: `${provider}:${modelCfg.modelId}` });
+          let done = false;
+          return { event: (t: Parameters<typeof repo.logEvent>[2], p: unknown) => repo.logEvent(db, r.id, t, p), finish: (p: Parameters<typeof repo.finishRun>[2]) => { if (!done) { done = true; repo.finishRun(db, r.id, p); } } };
+        },
+        onDecision: (d) => appendApproval(db, secret, { runId: null, toolName: d.toolName, input: d.input, approved: d.approved }),
+        label: `${agent!.name} › `,
+      }, history, text, tio);
+      tio.write(`you › ${TRY_REQUESTS[m.id] ?? m.tryIt}\n`);
+      let r = await run(TRY_REQUESTS[m.id] ?? m.tryIt, false);
+      for (let extra = 0; extra < 2 && pace.requests < maxRequests; extra++) {
+        const wrote = [...snapshot(sandboxDir)].some(([f, t]) => before.get(f) !== t);
+        if (r.errorKind === "steps" || r.resumable) { tio.write(style.dim("(carrying on)\n")); r = await run("", true); continue; }
+        if (!r.error && !wrote && extra === 0) { tio.write(`you › ${GO_AHEAD}\n`); r = await run(GO_AHEAD, false); continue; }
+        break;
+      }
+      error = r.error;
+      answer = r.text;
+    } catch (e) { error = (e as Error).message; tio.write(style.red(`Error: ${error}\n`)); }
+    const after = snapshot(sandboxDir);
+    const changed = [...after].filter(([f, t]) => before.get(f) !== t).map(([f]) => f);
+    const filesDir = path.join(outDir, m.id);
+    for (const f of changed) { const to = path.join(filesDir, path.relative(sandboxDir, f)); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(f, to); }
+    const secs = Math.round((Date.now() - started) / 1000);
+    const used = pace.requests - requestsBefore;
+    fs.writeFileSync(path.join(outDir, `${m.id}.md`), `# ${m.name}\n\nModel: ${provider}:${modelCfg.modelId} · ${secs}s · ${used} model requests${error ? ` · error: ${error}` : ""}\n\nFiles made or changed (copies in ${m.id}/):\n${changed.map((f) => `- ${path.relative(sandboxDir, f)}`).join("\n") || "- none"}\n\n## Transcript\n\n\`\`\`\n${stripAnsi(transcript.join(""))}\n\`\`\`\n\n## Last answer\n\n${answer}\n`);
+    rows.push(`| ${m.name} | ${error ? "error" : changed.length ? "made files" : "no files"} | ${secs}s | ${used} | ${changed.length} | ${(error ?? "").replace(/\|/g, "/").slice(0, 120)} |`);
+    say(style.dim(`\n${m.name}: ${secs}s, ${plural(used, "request")}, ${plural(changed.length, "file")}${error ? `, error` : ""}. Saved to ${path.join(outDir, `${m.id}.md`)}`));
+  }
+  const summary = `# Skill try run ${stamp}\n\nModel: ${provider}:${modelCfg.modelId} · ${pace.requests} model requests in all\n\n| Skill | Result | Time | Requests | Files | Error |\n|---|---|---|---|---|---|\n${rows.join("\n")}\n`;
+  fs.writeFileSync(path.join(outDir, "summary.md"), summary);
+  say(`\n${summary}\n${style.green("Saved:")} ${path.join(outDir, "summary.md")}`);
+}
+
 // ── Connections ───────────────────────────────────────────────────────────────
 
 async function testAndTrust(c: ReturnType<typeof findConnection>, quiet = false) {
@@ -644,6 +783,7 @@ ${style.bold("Agents")}
   new ${MAIN_SKILLS.map((m) => m.id).join(",")} [--name X]   the same without questions
   new --custom                       choose model, microskills and connections yourself
   (no command)                       chat with your agent; asks which if you have several
+  try-skills [--model p:m] [--only a,b] [--yes]   run each main skill once and save the results
   chat [agent] [--details] [--wait]  chat (/details, /wait, /save-test, /new, /exit inside)
   agents                             list agents
   show <agent>                       model, skills, connections and each tool's permission
@@ -935,6 +1075,14 @@ try {
     }
     case "probe":
       await probe(arg);
+      break;
+    case "try-skills":
+      if (needsSetup()) { await setup(); break; }
+      await trySkills({
+        model: typeof flags.model === "string" ? flags.model : undefined, only: typeof flags.only === "string" ? flags.only : arg,
+        yes: Boolean(flags.yes), paceSeconds: typeof flags.pace === "string" ? Number(flags.pace) : undefined,
+        maxRequests: typeof flags["max-requests"] === "string" ? Number(flags["max-requests"]) : undefined,
+      });
       break;
     case "price": {
       const [key, inp, out] = positional;
