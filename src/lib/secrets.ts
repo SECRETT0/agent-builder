@@ -71,7 +71,7 @@ export function upsertEnvFile(file: string, vars: Record<string, string>) {
     return line;
   });
   if (pending.size) {
-    next.push("# Added by Agent Builder: secrets moved out of connection settings");
+    next.push("# Added by Proofhand: secrets moved out of connection settings");
     for (const [k, v] of pending) next.push(`${k}=${quote(v)}`);
   }
   fs.writeFileSync(file, next.join("\n") + "\n", { mode: 0o600 });

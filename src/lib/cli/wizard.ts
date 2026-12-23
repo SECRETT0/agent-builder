@@ -196,7 +196,7 @@ export function applyAgentEdits(db: Db, agent: Agent, flags: Record<string, stri
   }
 
   const skillName = (n: string) => {
-    if (!skills.some((s) => s.name === n)) throw new Error(`No skill named "${n}". See: agent-builder skills`);
+    if (!skills.some((s) => s.name === n)) throw new Error(`No skill named "${n}". See: proofhand skills`);
     return n;
   };
   if (flags.skills !== undefined) a.skills = csv(flags.skills).map(skillName);
@@ -207,7 +207,7 @@ export function applyAgentEdits(db: Db, agent: Agent, flags: Record<string, stri
   const conns = repo.listConnections(db);
   const connId = (n: string) => {
     const c = conns.find((x) => x.name.toLowerCase() === n.toLowerCase() || x.id === n);
-    if (!c) throw new Error(`No connection named "${n}". See: agent-builder connections`);
+    if (!c) throw new Error(`No connection named "${n}". See: proofhand connections`);
     return c.id;
   };
   if (flags.connections !== undefined) a.connectionIds = csv(flags.connections).map(connId);
@@ -238,7 +238,7 @@ export function setToolPermission(db: Db, agent: Agent, ref: string, mode: strin
     if (!c || (connName && c.name.toLowerCase() !== connName)) return [];
     return c.tools.filter((t) => t.name === toolName).map((t) => ({ c, t }));
   });
-  if (!matches.length) throw new Error(`${agent.name} has no tool "${ref}". See: agent-builder show "${agent.name}"`);
+  if (!matches.length) throw new Error(`${agent.name} has no tool "${ref}". See: proofhand show "${agent.name}"`);
   if (matches.length > 1) throw new Error(`More than one connection has "${toolName}". Write it as connection/${toolName}.`);
   const { c, t } = matches[0];
   return repo.updateAgent(db, agent.id, { ...agent, toolSettings: { ...agent.toolSettings, [toolKey(c.id, t.name)]: setting } });

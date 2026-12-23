@@ -22,7 +22,7 @@ export const askToolName = (agentName: string) =>
 
 function withoutApproval(tools: ToolSet, approvalRequired: string[]): ToolSet {
   return Object.fromEntries(Object.entries(tools).map(([name, t]) => [name, approvalRequired.includes(name)
-    ? { ...t, execute: async () => { throw new Error(`"${name}" needs your approval in Agent Builder and can't run when the agent is called over MCP.`); } }
+    ? { ...t, execute: async () => { throw new Error(`"${name}" needs your approval in Proofhand and can't run when the agent is called over MCP.`); } }
     : t])) as ToolSet;
 }
 

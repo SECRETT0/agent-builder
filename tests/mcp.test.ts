@@ -65,12 +65,12 @@ describe("proxy settings for local servers", () => {
   });
 });
 
-describe("paths to Agent Builder's own files in server arguments", () => {
+describe("paths to Proofhand's own files in server arguments", () => {
   it("finds_packages_beside_agent_builder_as_npx_installs_them", async () => {
     const { expandArgs, packageReadRoot } = await import("@/lib/mcp");
     const fsm = await import("node:fs"), osm = await import("node:os"), pm = await import("node:path");
     const root = fsm.mkdtempSync(pm.join(osm.tmpdir(), "npx-"));
-    const pkg = pm.join(root, "node_modules", "agent-builder");
+    const pkg = pm.join(root, "node_modules", "proofhand");
     const dep = pm.join(root, "node_modules", "@modelcontextprotocol", "server-filesystem");
     fsm.mkdirSync(pkg, { recursive: true });
     fsm.mkdirSync(dep, { recursive: true });

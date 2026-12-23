@@ -1,4 +1,4 @@
-# Agent Builder
+# Proofhand
 
 Build AI agents in your terminal from three parts:
 
@@ -12,7 +12,7 @@ There is no website or app. You clone this repository, and everything (creating 
 
 ### 1. Install Node.js and Git (once)
 
-Agent Builder runs on [Node.js](https://nodejs.org) 24 or newer (22 works, with an npm warning about the bundled file server) and is downloaded with [Git](https://git-scm.com/downloads).
+Proofhand runs on [Node.js](https://nodejs.org) 24 or newer (22 works, with an npm warning about the bundled file server) and is downloaded with [Git](https://git-scm.com/downloads).
 
 **Windows:** open **Command Prompt** (press the Windows key, type `cmd`, press Enter) and run:
 
@@ -41,26 +41,26 @@ npx github:SECRETT0/agent-builder
 
 The first time, it asks which AI model you want, opens the page where you get a key, checks the key and saves it, then asks you to name your agent and pick its skills, and starts a chat. That's the whole setup. After that, the same one command opens a chat with your agent (it asks which if you have several). Other commands go after it, e.g. `npx github:SECRETT0/agent-builder doctor`.
 
-To type just `agent-builder`, install it once: `npm install -g github:SECRETT0/agent-builder`. The rest of this page writes commands that way.
+To type just `proofhand`, install it once: `npm install -g github:SECRETT0/agent-builder` (if you installed it globally before the rename, first run `npm uninstall -g agent-builder`). The rest of this page writes commands that way.
 
-Your agents, keys and files live in `~/.agent-builder` (`C:\Users\<you>\.agent-builder` on Windows), so updates never touch them. Set `AGENT_BUILDER_HOME` to keep them somewhere else. Keys are in `.env.local` in that folder, never in the database.
+Your agents, keys and files live in `~/.proofhand` (`C:\Users\<you>\.proofhand` on Windows), so updates never touch them. If you used it before it was called Proofhand, it keeps using your existing `~/.agent-builder` folder. Set `PROOFHAND_HOME` (or the older `AGENT_BUILDER_HOME`) to keep them somewhere else. Keys are in `.env.local` in that folder, never in the database.
 
 You still need either an API key from a model provider (Google Gemini and Groq have free tiers) or a computer that can run a local model with [Ollama](https://ollama.com).
 
-**Something wrong?** `agent-builder doctor` checks Node, your keys, each agent and each connection, and says what to type or install to fix it.
+**Something wrong?** `proofhand doctor` checks Node, your keys, each agent and each connection, and says what to type or install to fix it.
 
-**Working on Agent Builder itself:** `git clone`, `npm install`, then `npm run cli -- <command>` in the folder. A clone that already has a `data/` folder keeps using it.
+**Working on Proofhand itself:** `git clone`, `npm install`, then `npm run cli -- <command>` in the folder. A clone that already has a `data/` folder keeps using it.
 
 **Windows notes.** The OS sandbox for local servers isn't available on Windows, so `sandbox … on` makes a server refuse to start, and offline mode only accepts HTTP connections to this computer (stdio servers need the sandbox). Everything else works the same. If installing fails while building better-sqlite3, install the current Node.js LTS.
 
-**Free tiers.** Free keys (Gemini, Groq) have per-minute and daily limits and leave out some models. When you hit one, the chat says which and what to do, usually wait a minute or `agent-builder edit <agent> --model …` to another model.
+**Free tiers.** Free keys (Gemini, Groq) have per-minute and daily limits and leave out some models. When you hit one, the chat says which and what to do, usually wait a minute or `proofhand edit <agent> --model …` to another model.
 
 ## Quick start
 
 ```bash
-agent-builder                     # chat with your agent (setup on the first run)
-agent-builder new                 # another agent: name it and pick its skills
-agent-builder chat "My agent"     # chat with a particular one
+proofhand                     # chat with your agent (setup on the first run)
+proofhand new                 # another agent: name it and pick its skills
+proofhand chat "My agent"     # chat with a particular one
 ```
 
 **Main skills** are what you pick. Each brings the connectors it needs, so there's nothing else to set up:
@@ -73,24 +73,24 @@ agent-builder chat "My agent"     # chat with a particular one
 | `deep-research` | Researches a question across many sources and writes a cited report ending in a recommendation, as a PDF (Exa search, no account needed) |
 | `data-analysis` | Analyses CSV, Excel or JSON files and writes a report, charts and an Excel file whose numbers can be rechecked |
 
-**Microskills** are the small single-task skills (proofread, meeting-notes, todo-list, …); add any of them, or another main skill, with `agent-builder edit "My agent" --add-skill <name>`. `agent-builder skills` lists both. Without questions: `agent-builder new deep-research,writing --name Helper`. To choose the model, microskills and connections yourself: `agent-builder new --custom`.
+**Microskills** are the small single-task skills (proofread, meeting-notes, todo-list, …); add any of them, or another main skill, with `proofhand edit "My agent" --add-skill <name>`. `proofhand skills` lists both. Without questions: `proofhand new deep-research,writing --name Helper`. To choose the model, microskills and connections yourself: `proofhand new --custom`.
 
 In a chat, anything that changes files or data stops and asks `Allow Write file notes.txt? [files__write_file] [y/N]`. Tools are shown in plain words; `/details` (or `chat --details`) shows their inputs and results. Type `/save-test` to keep the conversation as a test, `/new` to start over, `/exit` to quit. Ctrl+C stops an answer.
 
-To try all five main skills in one go: `agent-builder try-skills` (or `--model google:gemini-3.1-flash-lite`, `--only writing,data-analysis`). It runs each skill's sample request once, using the sample files in `sandbox/examples`. Model requests are spaced 7 seconds apart (`--pace`), with at most 120 in all (`--max-requests`), to stay inside free limits. Changes inside `sandbox/` are allowed without asking, after you confirm once at the start. Results go to `try-skills/<date>/`: a summary, each transcript, and copies of the files made.
+To try all five main skills in one go: `proofhand try-skills` (or `--model google:gemini-3.1-flash-lite`, `--only writing,data-analysis`). It runs each skill's sample request once, using the sample files in `sandbox/examples`. Model requests are spaced 7 seconds apart (`--pace`), with at most 120 in all (`--max-requests`), to stay inside free limits. Changes inside `sandbox/` are allowed without asking, after you confirm once at the start. Results go to `try-skills/<date>/`: a summary, each transcript, and copies of the files made.
 
 What you type while the agent is answering isn't sent: it waits on the next prompt for you to send or edit. When a model is busy or rate-limited, the chat says so, counts down and tries again, then carries on with the provider's lighter model (for example `gemini-3.5-flash-lite`) without losing what was already done. If that's busy too, it offers another provider you have a key for, asking first since that sends the chat to another company and may cost money, and Enter tries again from where it stopped.
 
 Change an agent with options instead of menus:
 
 ```bash
-agent-builder edit "My agent" --model ollama:qwen3 --add-skill proofread --max-steps 20
-agent-builder edit "My agent" --instructions "Answer in French."
-agent-builder tool "My agent" filesystem/write_file run     # run | ask | off
-agent-builder show "My agent"                               # model, skills and every tool's setting
+proofhand edit "My agent" --model ollama:qwen3 --add-skill proofread --max-steps 20
+proofhand edit "My agent" --instructions "Answer in French."
+proofhand tool "My agent" filesystem/write_file run     # run | ask | off
+proofhand show "My agent"                               # model, skills and every tool's setting
 ```
 
-`agent-builder help` lists every command:
+`proofhand help` lists every command:
 
 | Area | Commands |
 |---|---|
@@ -119,9 +119,9 @@ Names can be shortened to any unique start (`chat page` finds "Page Summarizer")
 | Ollama | none | `OLLAMA_BASE_URL`, default `http://localhost:11434/api` |
 | OpenAI-compatible | optional `OPENAI_COMPATIBLE_API_KEY` | `OPENAI_COMPATIBLE_BASE_URL`, default `http://localhost:1234/v1` (LM Studio) |
 
-The model lists shown by `agent-builder new` are suggestions taken from each provider's docs and the AI SDK's model catalog in December 2026; you can type any model id the provider accepts. Installed Ollama models and the models an OpenAI-compatible server reports appear in `agent-builder models` and in `new` automatically. Offline mode accepts the two local providers when their address is on this computer.
+The model lists shown by `proofhand new` are suggestions taken from each provider's docs and the AI SDK's model catalog in December 2026; you can type any model id the provider accepts. Installed Ollama models and the models an OpenAI-compatible server reports appear in `proofhand models` and in `new` automatically. Offline mode accepts the two local providers when their address is on this computer.
 
-What's tested: every provider builds a model when its key is set and names the missing key otherwise, and the OpenAI-compatible path ran a full tool call against a local stand-in server. No real call was made to any cloud provider, so a model id that a provider has since renamed will only show up as an error in chat. Run `agent-builder probe <provider:model>` once your key is in to see if it works.
+What's tested: every provider builds a model when its key is set and names the missing key otherwise, and the OpenAI-compatible path ran a full tool call against a local stand-in server. No real call was made to any cloud provider, so a model id that a provider has since renamed will only show up as an error in chat. Run `proofhand probe <provider:model>` once your key is in to see if it works.
 
 To add another provider: install its AI SDK package, add an entry to `PROVIDERS` in `src/lib/providers.ts`, and add its id to `ProviderId` in `src/lib/types.ts`, and add a `case` to `getModel()` in `src/lib/models.ts`. `new`, `edit --model` and `models` pick it up from the catalog.
 
@@ -133,7 +133,7 @@ Website building, deep research, writing, data analysis and marketing campaigns.
 
 ### Microskills
 
-Small single-task skills. Attach any of these with `agent-builder edit <agent> --add-skill <name>`, or pick them in `new --custom`. They work with the filesystem connection, and `sandbox/examples/` has a file to try each one on.
+Small single-task skills. Attach any of these with `proofhand edit <agent> --add-skill <name>`, or pick them in `new --custom`. They work with the filesystem connection, and `sandbox/examples/` has a file to try each one on.
 
 | Skill | What it does | Try it on |
 |---|---|---|
@@ -149,7 +149,7 @@ Small single-task skills. Attach any of these with `agent-builder edit <agent> -
 
 They are written for small local models: short numbered steps, exact tool names, and explicit rules against inventing facts. They have been checked for valid format, not run against real models.
 
-Make your own with `agent-builder skills new weekly-report`, which writes `skills/weekly-report/SKILL.md` in your Agent Builder folder for you to fill in. A skill folder looks like:
+Make your own with `proofhand skills new weekly-report`, which writes `skills/weekly-report/SKILL.md` in your Proofhand folder for you to fill in. A skill folder looks like:
 
 ```
 skills/
@@ -169,22 +169,22 @@ description: When to use this skill. This line is all the agent sees up front.
 …
 ```
 
-Only `name` and `description` go into the system prompt. The agent calls `load_skill` to get the full instructions, and `read_skill_file` to read extra files. `agent-builder skills` lists broken skills with their error instead of skipping them silently.
+Only `name` and `description` go into the system prompt. The agent calls `load_skill` to get the full instructions, and `read_skill_file` to read extra files. `proofhand skills` lists broken skills with their error instead of skipping them silently.
 
 ## Connections (MCP servers)
 
-`agent-builder connect` asks for either:
+`proofhand connect` asks for either:
 
 - **a command** (stdio), e.g. `npx -y @modelcontextprotocol/server-everything`, then optional `NAME=value` environment lines, or
 - **a URL** (Streamable HTTP), then optional `Name: value` header lines.
 
-It starts the server, lists its tools (`!` marks tools that ask before running) and saves it. Give it to an agent with `agent-builder edit <agent> --add-connection <name>`. Tools are prefixed with the connection name, e.g. `filesystem__write_file`. `agent-builder test <name>` checks it again; a failure prints the error and the server's stderr.
+It starts the server, lists its tools (`!` marks tools that ask before running) and saves it. Give it to an agent with `proofhand edit <agent> --add-connection <name>`. Tools are prefixed with the connection name, e.g. `filesystem__write_file`. `proofhand test <name>` checks it again; a failure prints the error and the server's stderr.
 
 Put secrets in `.env.local` and reference them as `${VAR}`. A token typed into `connect` is moved to `.env.local` automatically (see Security).
 
 ## Connectors
 
-`agent-builder connectors` lists ready-made MCP connectors (kept as plain data in `src/lib/connector-catalog.ts`), and `agent-builder connect <id>` adds one: it shows the setup steps, asks only for what that connector needs, signs you in if needed, then tests it. Each entry says what it does, who maintains it, and where its documentation is. `agent-builder connectors <word>` searches, and `agent-builder signin <connection>` signs in again when a sign-in expired or was revoked.
+`proofhand connectors` lists ready-made MCP connectors (kept as plain data in `src/lib/connector-catalog.ts`), and `proofhand connect <id>` adds one: it shows the setup steps, asks only for what that connector needs, signs you in if needed, then tests it. Each entry says what it does, who maintains it, and where its documentation is. `proofhand connectors <word>` searches, and `proofhand signin <connection>` signs in again when a sign-in expired or was revoked.
 
 | Category | Connector (what it needs) |
 |---|---|
@@ -215,11 +215,11 @@ A connector becomes an ordinary connection, so tool pinning, approvals and offli
 Type `/save-test [name]` in a chat to keep it as a test: your turns, every tool call with its result, the token count and a hash of each attached skill. Then:
 
 ```bash
-agent-builder tests
-agent-builder replay <test> --model groq:openai/gpt-oss-120b
+proofhand tests
+proofhand replay <test> --model groq:openai/gpt-oss-120b
 ```
 
-Each turn runs again through the normal agent loop, and the output lines up the recorded tool calls against the new ones (same, changed input, missing, extra) with tokens and estimated cost. Set prices with `agent-builder price <provider:model> <$ per M input> <$ per M output>`; nothing is priced by default.
+Each turn runs again through the normal agent loop, and the output lines up the recorded tool calls against the new ones (same, changed input, missing, extra) with tokens and estimated cost. Set prices with `proofhand price <provider:model> <$ per M input> <$ per M output>`; nothing is priced by default.
 
 Replay doesn't change anything. A call that matches the recording (same tool, same input) gets the recorded result. Other calls to read-only tools run live. Calls to tools that ask first are never run; the model gets an error saying so. Skill reads always run live, so if you edit a skill and replay, the new version is used.
 
@@ -227,28 +227,28 @@ Limits: matching is exact, so a model that writes the same path differently show
 
 ## Reliability with local models
 
-Small and local models fail in a few predictable ways. Agent Builder handles four of them:
+Small and local models fail in a few predictable ways. Proofhand handles four of them:
 
 - **Loops.** If the model calls the same tool with the same arguments 3 times in one turn, the next step is forced to answer in text, and the run log records `loop-detected`.
 - **Tool calls written as text.** Some models print `<tool_call>{...}</tool_call>`, a bare JSON object, or `[TOOL_CALLS]` instead of using the tool-calling API. These are parsed back into real tool calls (still subject to approval) and logged as `tool-call-repaired`.
 - **Claimed success.** If the final answer says it saved, wrote or created something, but no writing tool succeeded in that turn, the chat shows an "unverified" note and the run log records `unverified-claim`. This is a keyword check, so it can miss claims and occasionally flag honest ones.
-- **Which model can drive which agent.** `agent-builder models` lists your installed local models and the configured cloud ones. `agent-builder probe <provider:model>` gives a model four short scripted tasks with fake tools (one call, no call needed, a two-step chain, typed arguments) and records the score, which `models` then shows. Four tasks is a smoke test, not a benchmark. **The probes have only been checked against a scripted stand-in for Ollama, not against real models.**
+- **Which model can drive which agent.** `proofhand models` lists your installed local models and the configured cloud ones. `proofhand probe <provider:model>` gives a model four short scripted tasks with fake tools (one call, no call needed, a two-step chain, typed arguments) and records the score, which `models` then shows. Four tasks is a smoke test, not a benchmark. **The probes have only been checked against a scripted stand-in for Ollama, not against real models.**
 
 ## Take an agent elsewhere
 
-**Export as an Agent Plugin.** `agent-builder export <agent> [--zip]` writes `exports/<name>/` in the [Agent Plugins 1.1](https://agent-plugins.org/specification) layout: `plugin.json`, the agent's skills under `skills/`, and its connections in `mcp.json`. Other plugin-aware clients load the skills and MCP servers. The spec has no place for a system prompt, model or per-tool settings, so those go in `plugin.json` under `extensions["io.github.secrett0.agent-builder"]`, which other clients ignore. Secrets are never exported: env values and headers that refer to `.env.local` are left out, with a warning.
+**Export as an Agent Plugin.** `proofhand export <agent> [--zip]` writes `exports/<name>/` in the [Agent Plugins 1.1](https://agent-plugins.org/specification) layout: `plugin.json`, the agent's skills under `skills/`, and its connections in `mcp.json`. Other plugin-aware clients load the skills and MCP servers. The spec has no place for a system prompt, model or per-tool settings, so those go in `plugin.json` under `extensions["io.github.secrett0.agent-builder"]`, which other clients ignore. Secrets are never exported: env values and headers that refer to `.env.local` are left out, with a warning.
 
-**Import a plugin.** `agent-builder import <folder>` takes an unzipped plugin folder. Skills are copied into `skills/` (an existing skill with different content is not overwritten), MCP servers become connections (renamed if the name is taken), and if the plugin came from Agent Builder the agent is recreated. `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` are expanded. Legacy SSE servers, a stdio `cwd`, and hooks are skipped and reported. Imported servers don't run until you test or use them, and they're pinned on first use like any other connection.
+**Import a plugin.** `proofhand import <folder>` takes an unzipped plugin folder. Skills are copied into `skills/` (an existing skill with different content is not overwritten), MCP servers become connections (renamed if the name is taken), and if the plugin came from Proofhand the agent is recreated. `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` are expanded. Legacy SSE servers, a stdio `cwd`, and hooks are skipped and reported. Imported servers don't run until you test or use them, and they're pinned on first use like any other connection.
 
-**Call an agent from another MCP client.** `agent-builder serve <agent> --config` prints a block for Claude Code, Cursor or any client that runs stdio servers; `agent-builder serve <agent>` is the server itself. The agent appears as one tool, `ask_<agent_name>`, that takes a task and returns the final answer. Each call is a fresh one-turn conversation, logged in `agent-builder runs`. Tools that ask first are never run this way, because there's nobody to approve them; the model is told so. Offline mode applies here too.
+**Call an agent from another MCP client.** `proofhand serve <agent> --config` prints a block for Claude Code, Cursor or any client that runs stdio servers; `proofhand serve <agent>` is the server itself. The agent appears as one tool, `ask_<agent_name>`, that takes a task and returns the final answer. Each call is a fresh one-turn conversation, logged in `proofhand runs`. Tools that ask first are never run this way, because there's nobody to approve them; the model is told so. Offline mode applies here too.
 
-Tested: export, import and the zip with unit tests and from the terminal; the MCP server over real stdio (initialize handshake through `bin/agent-builder.mjs`) and with an in-memory client. Not tested: importing plugins made by other tools, and the config inside Claude Code or Cursor themselves.
+Tested: export, import and the zip with unit tests and from the terminal; the MCP server over real stdio (initialize handshake through `bin/proofhand.mjs`) and with an in-memory client. Not tested: importing plugins made by other tools, and the config inside Claude Code or Cursor themselves.
 
 ## How it works
 
 ```
-bin/agent-builder.mjs   The `agent-builder` command: runs scripts/cli.ts with tsx
-scripts/bootstrap.ts    Finds your folder (~/.agent-builder), copies in bundled skills, loads .env.local
+bin/proofhand.mjs       The `proofhand` command: runs scripts/cli.ts with tsx
+scripts/bootstrap.ts    Finds your folder (~/.proofhand, or ~/.agent-builder from before the rename), copies in bundled skills, loads .env.local
 scripts/cli.ts          Every command
 scripts/mcp-serve.ts    Serves one agent over MCP (stdio)
 src/lib/
@@ -279,24 +279,24 @@ src/lib/
   agent-mcp-server.ts   Serves one agent as an MCP server
 ```
 
-A chat turn: the agent's skills and connections are loaded, each MCP server is connected (and kept alive for the whole chat), and one tool set is built: `load_skill`, `read_skill_file` and the enabled MCP tools. `runAgent` makes a single `streamText` call; the AI SDK runs the tool loop, capped at the agent's max steps. Tools set to "ask" use the AI SDK's `toolApproval`: the call pauses, the terminal asks y/N, and the answer is sent back as a signed approval (`TOOL_APPROVAL_SECRET`, or a generated `data/.approval-secret`). Every step, tool call, result, error and token count goes to the `runs` and `run_events` tables (`agent-builder runs`, `agent-builder log <run>`).
+A chat turn: the agent's skills and connections are loaded, each MCP server is connected (and kept alive for the whole chat), and one tool set is built: `load_skill`, `read_skill_file` and the enabled MCP tools. `runAgent` makes a single `streamText` call; the AI SDK runs the tool loop, capped at the agent's max steps. Tools set to "ask" use the AI SDK's `toolApproval`: the call pauses, the terminal asks y/N, and the answer is sent back as a signed approval (`TOOL_APPROVAL_SECRET`, or a generated `data/.approval-secret`). Every step, tool call, result, error and token count goes to the `runs` and `run_events` tables (`proofhand runs`, `proofhand log <run>`).
 
 `npm test` runs the test suite, `npm run typecheck` the type check, and `npm run seed` re-creates the example connection and agent if you deleted them.
 
 ## Security
 
 - **Nothing listens on the network.** The terminal app opens no port. `serve` talks to the MCP client over stdin/stdout only.
-- **stdio MCP servers run as you, unless you sandbox them.** A connection is a command your machine will execute. `agent-builder sandbox <connection> on [--network] [--write path,...]` contains it. On Linux this uses [bubblewrap](https://github.com/containers/bubblewrap) (`sudo apt install bubblewrap`): the filesystem is read-only, your home folder is hidden except this project, `.env.local` and `data/` are hidden, only the listed paths are writable, and the network is cut unless you allow it. This is covered by tests on Linux, including a server that is configured to allow `/` but still cannot write outside its writable path. On macOS it uses `sandbox-exec` with an equivalent profile; Apple has deprecated `sandbox-exec` and **this profile has not been tested on a Mac**. Windows is not supported: a sandboxed connection refuses to start there rather than run unprotected. Without the sandbox, only add servers you trust.
-- **Approval depends on how a server labels its tools, so the labels are pinned.** Tools that a server marks `readOnlyHint: true` run without asking. The first time Agent Builder sees a connection's tools it records a SHA-256 fingerprint of each one (name, description, input schema, annotations). If a server later changes any of that, or adds a tool, the tool is withheld from every agent, and the chat says so, until you run `agent-builder review <connection>`, read the before/after, and accept it. This stops a server from quietly relabelling a writing tool as read-only or slipping instructions into a description. Pinning can't catch a server that lies from the start, so for servers you don't fully trust, set every tool to `ask`. The one exception is Agent Builder's own check servers (site, text, data, campaign and report tools): when a connection starts one exactly as the catalogue does (same command and arguments apart from its folder, no extra environment), its tools are re-accepted on each start, because they change with the version of Agent Builder you're running. Every other server, including the third-party ones that ship with it, is still pinned.
+- **stdio MCP servers run as you, unless you sandbox them.** A connection is a command your machine will execute. `proofhand sandbox <connection> on [--network] [--write path,...]` contains it. On Linux this uses [bubblewrap](https://github.com/containers/bubblewrap) (`sudo apt install bubblewrap`): the filesystem is read-only, your home folder is hidden except this project, `.env.local` and `data/` are hidden, only the listed paths are writable, and the network is cut unless you allow it. This is covered by tests on Linux, including a server that is configured to allow `/` but still cannot write outside its writable path. On macOS it uses `sandbox-exec` with an equivalent profile; Apple has deprecated `sandbox-exec` and **this profile has not been tested on a Mac**. Windows is not supported: a sandboxed connection refuses to start there rather than run unprotected. Without the sandbox, only add servers you trust.
+- **Approval depends on how a server labels its tools, so the labels are pinned.** Tools that a server marks `readOnlyHint: true` run without asking. The first time Proofhand sees a connection's tools it records a SHA-256 fingerprint of each one (name, description, input schema, annotations). If a server later changes any of that, or adds a tool, the tool is withheld from every agent, and the chat says so, until you run `proofhand review <connection>`, read the before/after, and accept it. This stops a server from quietly relabelling a writing tool as read-only or slipping instructions into a description. Pinning can't catch a server that lies from the start, so for servers you don't fully trust, set every tool to `ask`. The one exception is Proofhand's own check servers (site, text, data, campaign and report tools): when a connection starts one exactly as the catalogue does (same command and arguments apart from its folder, no extra environment), its tools are re-accepted on each start, because they change with the version of Proofhand you're running. Every other server, including the third-party ones that ship with it, is still pinned.
 - **Asking before changes.** A tool that writes or deletes asks `Allow …? [y/N]` every time. For tools working in `./sandbox`, you can also answer `a`: yes for that one folder for the rest of the chat. Files that were already there before the chat still ask. One "no" declines the rest of that answer's changes without asking again, and the agent is told not to try another way.
-- **No telemetry, and an offline mode you can check.** Agent Builder sends no telemetry. `agent-builder network` lists every host the program has sent a request to (model providers and HTTP connections go through `fetch`, which is wrapped at startup). With `agent-builder offline on`, agents refuse to run unless the model is a local server on this computer, HTTP connections point at this computer, and every stdio connection runs in the sandbox with network off; any other outbound `fetch` is refused. Limits: the guard can't see child processes (that's what the sandbox is for) or code using `node:http` directly.
-- **Approvals are logged in a tamper-evident chain.** Each allow or deny is stored with an HMAC over the entry and the previous entry's hash, keyed by the approval secret. `agent-builder approvals` verifies the chain and names the first broken entry if anything was edited, removed or reordered. Someone who can read `data/.approval-secret` (or `TOOL_APPROVAL_SECRET`) can rebuild the whole chain, so this detects tampering by anyone else, not by you or by malware running as you.
+- **No telemetry, and an offline mode you can check.** Proofhand sends no telemetry. `proofhand network` lists every host the program has sent a request to (model providers and HTTP connections go through `fetch`, which is wrapped at startup). With `proofhand offline on`, agents refuse to run unless the model is a local server on this computer, HTTP connections point at this computer, and every stdio connection runs in the sandbox with network off; any other outbound `fetch` is refused. Limits: the guard can't see child processes (that's what the sandbox is for) or code using `node:http` directly.
+- **Approvals are logged in a tamper-evident chain.** Each allow or deny is stored with an HMAC over the entry and the previous entry's hash, keyed by the approval secret. `proofhand approvals` verifies the chain and names the first broken entry if anything was edited, removed or reordered. Someone who can read `data/.approval-secret` (or `TOOL_APPROVAL_SECRET`) can rebuild the whole chain, so this detects tampering by anyone else, not by you or by malware running as you.
 - **Secrets stay out of the database.** Provider keys live in `.env.local`. If you type a token into `connect` (anything named like `*_TOKEN`, `*_KEY`, `Authorization`, or shaped like `sk-…`, `ghp_…`, `Bearer …`), it is moved to `.env.local` as `AB_<CONNECTION>_<KIND>_<NAME>` and the connection stores only the `${VAR}` reference. Older databases are cleaned the same way at startup. Keys you paste during setup aren't shown on screen. `.env.local` is still a plaintext file (mode 600 on Linux and macOS; on Windows it relies on your user folder's permissions), not an OS keychain. Sign-in tokens for hosted servers are in `data/oauth/`, also plaintext with mode 600, one file per connection and only ever sent to the address they were issued for. `data/` and `.env*.local` are git-ignored.
 
 ## Known limitations
 
-- **Live model calls are not covered by tests.** The loop is tested with a scripted model, and the terminal was driven against stand-ins for Gemini's and Ollama's APIs. Real models were tried by hand only with Google Gemini on Windows. `agent-builder try-skills` runs every main skill once on your model and saves the results, so you can check for yourself.
-- **Small local models are unreliable at tool calling.** Run `agent-builder probe` before relying on one; if it ignores tools, try a larger one.
+- **Live model calls are not covered by tests.** The loop is tested with a scripted model, and the terminal was driven against stand-ins for Gemini's and Ollama's APIs. Real models were tried by hand only with Google Gemini on Windows. `proofhand try-skills` runs every main skill once on your model and saves the results, so you can check for yourself.
+- **Small local models are unreliable at tool calling.** Run `proofhand probe` before relying on one; if it ignores tools, try a larger one.
 - **Chats aren't saved.** A chat lasts until you `/exit`; its runs and approvals stay in the log, and `/save-test` keeps it as a test, but there is no way to reopen an old conversation yet.
 - **Answers are plain text,** without markdown rendering.
 - **Platforms.** Tested on Linux, and used on Windows 11 with Gemini. macOS should work (no native code beyond better-sqlite3) but hasn't been tried. The connection sandbox doesn't run on Windows.

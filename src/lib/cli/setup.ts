@@ -3,7 +3,7 @@ import type { ProviderId } from "../types";
 import { parseChoice, type PromptIO } from "./wizard";
 
 /**
- * `agent-builder setup`: pick a model provider, open the page where you get a key, check the
+ * `proofhand setup`: pick a model provider, open the page where you get a key, check the
  * key with a free call (listing models), and save it to .env.local. Local Ollama needs no key.
  */
 const dim = (s: string) => `\x1b[2m${s}\x1b[22m`;
@@ -76,19 +76,19 @@ async function setupKey(io: PromptIO, ctx: SetupContext, p: ProviderInfo) {
 
 async function setupLocal(io: PromptIO, ctx: SetupContext, p: ProviderInfo) {
   if (p.id !== "ollama") {
-    io.write(`\n${p.hint ?? ""}\nStart your server, then run ${bold("agent-builder new")} and pick it.\n`);
+    io.write(`\n${p.hint ?? ""}\nStart your server, then run ${bold("proofhand new")} and pick it.\n`);
     return null;
   }
   const { models, error } = await ctx.ollamaModels();
   if (error) {
     io.write(`\nOllama isn't running on this computer (${error}).\n`);
-    io.write(`  1. Install it from ${p.keyUrl}\n  2. In a new terminal run: ollama pull qwen3\n  3. Run ${bold("agent-builder setup")} again.\n`);
+    io.write(`  1. Install it from ${p.keyUrl}\n  2. In a new terminal run: ollama pull qwen3\n  3. Run ${bold("proofhand setup")} again.\n`);
     io.write(dim("Small local models are less reliable with tools than cloud ones; 8B or larger works best.\n"));
     if (p.keyUrl) ctx.openUrl(p.keyUrl);
     return null;
   }
   if (!models.length) {
-    io.write(`\nOllama is running but has no models yet. In a new terminal run: ${bold("ollama pull qwen3")}\nThen run ${bold("agent-builder setup")} again.\n`);
+    io.write(`\nOllama is running but has no models yet. In a new terminal run: ${bold("ollama pull qwen3")}\nThen run ${bold("proofhand setup")} again.\n`);
     return null;
   }
   io.write(`\n${bold("Installed models")}\n`);

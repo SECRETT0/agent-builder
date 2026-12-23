@@ -37,7 +37,7 @@ export class StoredSignIn implements OAuthClientProvider {
   get clientMetadata(): OAuthClientMetadata {
     const { scope } = this.target.oauth;
     return {
-      client_name: "Agent Builder",
+      client_name: "Proofhand",
       redirect_uris: [CALLBACK_URL],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],

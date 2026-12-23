@@ -387,5 +387,5 @@ export function closeStaleRuns(db: Db, olderThanMs = 30 * 60_000, at = new Date(
   const cutoff = new Date(at.getTime() - olderThanMs).toISOString();
   return db.prepare(
     "UPDATE runs SET status='error', error=?, finished_at=? WHERE status='running' AND started_at < ?",
-  ).run("Stopped: Agent Builder was closed during this answer.", at.toISOString(), cutoff).changes;
+  ).run("Stopped: Proofhand was closed during this answer.", at.toISOString(), cutoff).changes;
 }

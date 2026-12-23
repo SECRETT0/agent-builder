@@ -18,12 +18,12 @@ function sandboxContext() {
   return { cwd, home: os.homedir(), execDir: path.dirname(process.execPath), packageDir: path.resolve(pkg) === path.resolve(cwd) ? undefined : packageReadRoot(pkg), hideFiles, hideDirs: fs.existsSync(data) ? [data] : [] };
 }
 
-/** Agent Builder's own folder (code and bundled scripts), which may differ from the data folder. */
+/** Proofhand's own folder (code and bundled scripts), which may differ from the data folder. */
 export const packageDir = () => process.env.AGENT_BUILDER_PACKAGE || process.cwd();
 
 /**
  * Where an installed package is, found the way Node finds it (node_modules here, then in each
- * parent folder). Under `npx` dependencies sit beside Agent Builder, not inside it.
+ * parent folder). Under `npx` dependencies sit beside Proofhand, not inside it.
  */
 export function findModuleDir(name: string, from = packageDir()): string | null {
   for (let dir = path.resolve(from); ; dir = path.dirname(dir)) {
@@ -33,7 +33,7 @@ export function findModuleDir(name: string, from = packageDir()): string | null 
   }
 }
 
-/** The folder a sandbox must let a server read so Agent Builder's own files and dependencies load. */
+/** The folder a sandbox must let a server read so Proofhand's own files and dependencies load. */
 export function packageReadRoot(pkg = packageDir()): string {
   const parts = path.resolve(pkg).split(path.sep);
   const i = parts.indexOf("node_modules");
@@ -41,7 +41,7 @@ export function packageReadRoot(pkg = packageDir()): string {
 }
 
 /**
- * Arguments of a local server may use ${AGENT_BUILDER_PACKAGE} (Agent Builder's folder) and
+ * Arguments of a local server may use ${AGENT_BUILDER_PACKAGE} (Proofhand's folder) and
  * ${module:name} (an installed package's folder). Older connections wrote node_modules/…
  * relative to the project folder; those still resolve after the data folder moved out.
  */
@@ -49,7 +49,7 @@ export function expandArgs(args: string[], pkg = packageDir(), cwd = process.cwd
   return args.map((a) => {
     let v = a.replaceAll("${AGENT_BUILDER_PACKAGE}", pkg).replace(/\$\{module:([@\w./-]+)\}/g, (whole, name: string) => {
       const dir = findModuleDir(name, pkg);
-      if (!dir) throw new Error(`The package ${name} isn't installed. Reinstall Agent Builder (npm install).`);
+      if (!dir) throw new Error(`The package ${name} isn't installed. Reinstall Proofhand (npm install).`);
       return dir;
     });
     const legacy = /^(?:\.\/)?node_modules[\\/](.+)$/.exec(v);
@@ -108,7 +108,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
 
 /** Open a fresh MCP client. Caller owns it and must close it. */
 export async function connectMcp(conn: ConnectionConfig): Promise<{ client: Client; stderr: () => string }> {
-  const client = new Client({ name: "agent-builder", version: "0.1.0" });
+  const client = new Client({ name: "proofhand", version: "0.1.0" });
   let stderrBuf = "";
 
   let transport;
@@ -175,7 +175,7 @@ export async function listMcpTools(client: Client): Promise<McpToolInfo[]> {
   return tools;
 }
 
-/** Connect, list tools, disconnect. Used by `agent-builder connect` and `agent-builder test`. */
+/** Connect, list tools, disconnect. Used by `proofhand connect` and `proofhand test`. */
 export async function testConnection(conn: ConnectionConfig): Promise<McpToolInfo[]> {
   const { client } = await connectMcp(conn);
   try {
