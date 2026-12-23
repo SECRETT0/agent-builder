@@ -84,13 +84,20 @@ describe.skipIf(!executablePath)("the site kit's script", () => {
 
   it("keeps_contact_buttons_in_reach_on_phones_but_not_over_the_form", async () => {
     const { page } = await open(site({ hours: '<div style="height:1500px"><p>Closed Sunday</p></div>', prices: PRICES, form: FORM, contact: CONTACT }), 390);
-    const shown = () => page.locator(".reach").isVisible();
+    const shown = () => page.locator(".kit-reach").isVisible();
     expect(await shown()).toBe(false);
     await page.evaluate(() => scrollTo({ top: 1000, behavior: "instant" }));
     await expect.poll(shown).toBe(true);
-    expect(await page.locator(".reach a").allTextContents()).toEqual(["Call", "Book a visit"]);
+    expect(await page.locator(".kit-reach a").allTextContents()).toEqual(["Call", "Book a visit"]);
     await page.evaluate(() => document.querySelector("form")!.scrollIntoView({ behavior: "instant" }));
     await expect.poll(shown).toBe(false);
+    await page.close();
+  }, 60_000);
+
+  it("sets_a_price_made_of_words_small_enough_to_fit_a_phone", async () => {
+    const { page } = await open(site({ hours: "<p>Closed Sunday</p>", prices: "<li><b>Each Tuesday</b><span>7.30 to 9pm</span><strong>£5 or what you can manage</strong></li><li><b>First time</b><strong>Free</strong></li>", form: FORM, contact: CONTACT }), 320);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    expect(await page.locator(".prices b").first().evaluate((e) => e.getClientRects()[0].height)).toBeLessThan(80);
     await page.close();
   }, 60_000);
 });

@@ -97,6 +97,8 @@ export function normaliseNumber(raw: string): string {
 /** Numbers and quotations in `draft` that appear nowhere in `source`: the usual shape of an invented fact. */
 export function unsupported(draft: string, source: string): { numbers: Finding[]; quotes: Finding[] } {
   const known = new Set(numbersIn(source).map((n) => n.value));
+  // "£95k" in the notes is £95,000 in the piece.
+  for (const m of source.matchAll(/(\d+(?:\.\d+)?)\s?k\b/gi)) known.add(String(Math.round(Number(m[1]) * 1000)));
   // "4 in 10" style small counts are too noisy to report below 10 unless they carry a unit.
   const numbers: Finding[] = [];
   const quotes: Finding[] = [];
@@ -229,7 +231,7 @@ export function checkText(source: string, opts: { maxWords?: number; minWords?: 
   const skipped = levels.filter((h, i) => i > 0 && h.n > levels[i - 1].n + 1);
   if (skipped.length) findings.push(`Heading levels skipped at line ${skipped.map((h) => h.line).join(", ")}`);
 
-  const left = source.split("\n").flatMap((l, i) => [...l.matchAll(/lorem ipsum|\bTODO\b|\bTBD\b|\bXX+\b|\[(?!\d|x\]| \])[^\]\n]{3,80}\](?!\()/gi)].map((m) => `line ${i + 1} "${clip(m[0], 50)}"`));
+  const left = source.split("\n").flatMap((l, i) => [...l.matchAll(/lorem ipsum|\b(?:tell|ask|remind) the user\b|\bTODO\b|\bTBD\b|\bXX+\b|\[(?!\d|x\]| \])[^\]\n]{3,80}\](?!\()/gi)].map((m) => `line ${i + 1} "${clip(m[0], 50)}"`));
   if (left.length) findings.push(`Unfinished or placeholder text (tell the user about any you leave in): ${some(left, String, 8)}`);
 
   if (opts.evidence !== undefined) {

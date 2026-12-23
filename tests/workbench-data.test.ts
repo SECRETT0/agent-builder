@@ -50,6 +50,9 @@ describe("checking a report's figures", () => {
   it("passes_when_the_number_matches_its_query", () => {
     expect(checkFigures("Sales were £1,300.50.", wb, figures).findings).toEqual([]);
   });
+  it("asks_for_a_query_behind_most_and_twice", () => {
+    expect(checkFigures("Sales were £1,300.50. Most cancellations are late and online.", wb, figures).findings.join()).toMatch(/line 1 "Most cancellations are late and online"/);
+  });
   it("reports_a_wrong_number_and_a_number_nobody_computed", () => {
     expect(checkFigures("Sales were £1,300.50.", wb, figures.replace("1,300.50", "1,400.50")).findings.join()).toMatch(/F1/);
     expect(checkFigures("Sales were £1,300.50, up 47%.", wb, figures).findings.join()).toMatch(/47%/);

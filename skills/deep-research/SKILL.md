@@ -30,7 +30,7 @@ Ask only if two readings would lead to different research. Otherwise state your 
 - a real case of someone in their position: a court case, a customer, a firm of that size. One such case tells a reader more than a rule
 - who else it falls on: the parent, the landlord, the director, the neighbour
 - the best case against the answer you expect
-- what changed lately or changes soon: "from January", "new rules", this year and next
+- what changed lately or changes soon: "from January", "new rules", this year and next; a recall, a ban, a firm in this market that closed
 
 **Step 2: open 6 to 10 of the results at once**, the originals before the articles about them. Skip any whose full text the search already gave you.
 
@@ -49,7 +49,7 @@ This is what the reader can't get from a search.
 - Every price and fee in a sum has a source. If you couldn't find one, search once more before you estimate.
 - Do the sums with their numbers, and with published standard figures before a model of your own. If you don't have one, take a sensible figure, say so, and show how the answer changes if it's higher or lower.
 - Find what the answer hinges on, and show the point at which it flips.
-- Give tests they can apply: "go ahead if the quote meets all four of these".
+- Give tests they can apply: "go ahead if the quote meets all four of these". Then apply them to this reader: a "reconsider if" that already describes them means your answer is wrong.
 - If the user named two situations (staying or moving, now or later), answer each one, and don't call yes what fails in one of them.
 - Count what the money would have earned or cost elsewhere.
 - Put a middling case in the headline, not the best one, and compare both options as if bought today: new against new.
@@ -71,14 +71,14 @@ Start with the answer in plain words and its main numbers. After that, use what 
 Write in the words this reader uses: "your payslip", not "PAYE documentation". If they said they find something hard, one idea per sentence and nothing they must look up.
 
 - Put the source as a link right at the claim, in words: `[Ofgem, November 2026](https://…)`. The reader can then check it on the spot.
-- Give sizes in units they can picture, with the date and who it covers.
+- Give sizes in units they can picture, with the date and who it covers. No "95% CI", "standard units" or "open-label": say "too small a difference to notice".
 - Keep the source's own caution attached: "not statistically significant", "self-reported", "adults only". Dropping it changes the finding.
 - Make clear what is a source's figure and what is your sum or your judgement, once per table or paragraph. Don't tag every line.
 - Leave out anything about how you worked.
 
 ## 5. Check before you hand over
 
-Take the five claims that carry the recommendation. You still have the text of the pages, so there's no need to open them again. Is what you wrote *exactly* what the page says? Look for "up to" turned into "is", "linked to" into "causes", an old figure in the present tense, a wrong year, a dropped condition. Redo every sum. Check that every link is one you opened, copied whole, and shows exactly the thing you say it does, above all for products and prices. Name a product or service only if you confirmed that it does what they need.
+Take the five claims that carry the recommendation. You still have the text of the pages, so there's no need to open them again. Is what you wrote *exactly* what the page says? Is it about the thing you put it under (a high-street clinic's price isn't the postal firm's)? Look for "up to" turned into "is", "linked to" into "causes", an old figure in the present tense, a wrong year, a dropped condition. Redo every sum. Check that every link is one you opened, copied whole, and shows exactly the thing you say it does, above all for products and prices. Name a product or service only if you confirmed that it does what they need.
 
 `save_report` lists sweeping statements and figures without a source: settle those in one go. Then read the report as the person who asked. What would they ask next? If you can answer it, put it in.
 

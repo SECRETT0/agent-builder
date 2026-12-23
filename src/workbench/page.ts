@@ -371,6 +371,7 @@ export async function pageImage(root: Root, given: string, width: number, height
     const warnings: string[] = [];
     const size = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]);
     if (size[0] > width + 1 || size[1] > height + 1) warnings.push(`the content is ${size[0]}×${size[1]}px, so part of it is cut off`);
+    warnings.push(...await page.evaluate(findCollisions));
     if (traffic.missing.size) warnings.push(`missing files: ${[...traffic.missing].join(", ")}`);
     if (traffic.blocked.size) warnings.push(`blocked: ${[...traffic.blocked].slice(0, 3).join(", ")}`);
     return { png: await page.screenshot({ type: "png" }), warnings };
@@ -396,6 +397,51 @@ export async function pagePdf(html: string): Promise<{ pdf: Buffer; pages: numbe
 }
 
 // ---------- runs inside the page; must not refer to anything outside its own body ----------
+
+/** On a poster or ad: lines of text that something covers, that run into other text, or that cross the edge of a drawing. */
+function findCollisions(): string[] {
+  const all = document.createElement("style");
+  all.textContent = "* { pointer-events: auto !important; }";
+  document.head.append(all);
+  const lines: { text: string; from: Element; r: DOMRect }[] = [];
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const from = n.parentElement!, text = n.textContent!.trim(), style = getComputedStyle(from);
+    if (!text || /^(?:STYLE|SCRIPT|TITLE)$/i.test(from.tagName) || style.visibility === "hidden" || Number(style.opacity) < 0.3 || from.closest("[aria-hidden=true]")) continue;
+    const range = document.createRange();
+    range.selectNodeContents(n);
+    for (const r of range.getClientRects()) if (r.width > 8 && r.height > 8) lines.push({ text: text.length > 50 ? `${text.slice(0, 49)}…` : text, from, r });
+  }
+  const covered = new Set<string>(), crossed = new Set<string>(), touching = new Set<string>();
+  for (const { text, from, r } of lines) {
+    let hidden = 0, onDrawing = 0, seen = 0;
+    for (let i = 0; i < 12; i++) for (const down of [0.35, 0.65]) {
+      const x = r.left + (r.width * (i + 0.5)) / 12, y = r.top + r.height * down;
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+      const stack = document.elementsFromPoint(x, y), at = stack.findIndex((e) => e === from);
+      seen++;
+      if (at < 0) continue;
+      const paints = (e: Element) => { const c = getComputedStyle(e); return e instanceof SVGGeometryElement || e instanceof HTMLImageElement || c.backgroundImage !== "none" || !/^rgba\(.*, 0\)$|^transparent$/.test(c.backgroundColor); };
+      if (stack.slice(0, at).some((e) => !from.contains(e) && !e.contains(from) && paints(e))) hidden++;
+      else if (!(from instanceof SVGElement) && stack.slice(at + 1).some((e) => e instanceof SVGGeometryElement)) onDrawing++;
+    }
+    if (hidden) covered.add(text);
+    // Text that lies wholly on a drawing is usually meant to; text that runs across its edge isn't.
+    else if (onDrawing && onDrawing < seen * 0.8) crossed.add(text);
+  }
+  lines.forEach((a, i) => lines.slice(i + 1).forEach((b) => {
+    if (a.from === b.from || a.from.contains(b.from) || b.from.contains(a.from)) return;
+    const wide = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left), high = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+    if (wide > 4 && high > 0.35 * Math.min(a.r.height, b.r.height)) touching.add(`"${a.text}" and "${b.text}"`);
+  }));
+  all.remove();
+  const some = (s: Set<string>) => [...s].slice(0, 4).map((t) => (t.startsWith('"') ? t : `"${t}"`)).join("; ");
+  return [
+    ...(covered.size ? [`something covers this text: ${some(covered)}`] : []),
+    ...(touching.size ? [`these lines of text overlap: ${some(touching)}`] : []),
+    ...(crossed.size ? [`this text runs across the edge of a drawing: ${some(crossed)}`] : []),
+  ];
+}
 
 function findOverflow() {
   const by = document.documentElement.scrollWidth - document.documentElement.clientWidth;

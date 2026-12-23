@@ -391,6 +391,9 @@ export function checkFigures(report: string, wb: Workbook, figuresFile?: string)
     }
   });
   if (loose.length) findings.push(`Numbers in the text that have no row in the Figures table: ${loose.slice(0, 15).join("; ")}${loose.length > 15 ? `; and ${loose.length - 15} more` : ""}.`);
+  // "Most are A and B" is a sum too, and the one most often wrong.
+  const claims = lines.flatMap((l, i) => (rowRe.test(l) ? [] : [...l.matchAll(/[^.!?|]*\b(?:most(?! recent)|majority|half|twice|double|a third|two thirds|nearly all|almost all|mainly)\b[^.!?|]*/gi)].map((m) => `line ${i + 1} "${m[0].replace(/[#*]/g, "").trim().slice(0, 90)}"`)));
+  if (claims.length) findings.push(`Words that claim a share or a multiple. Query each one, with all its conditions counted together ("most" is over half; "most cancellations are late and online" needs over half to be both): ${claims.slice(0, 8).join("; ")}${claims.length > 8 ? `; and ${claims.length - 8} more` : ""}.`);
   return { summary: `${ok} of ${figures.length} figures match their query.`, findings };
 }
 

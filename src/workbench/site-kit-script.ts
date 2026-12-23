@@ -25,7 +25,7 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
   }
 
   // "£145 a night": the price large, the unit small.
-  all(".prices strong").forEach(function (e) { var m = !e.children.length && e.textContent.trim().match(/^([\u00a3$\u20ac]\s?[\d,.]+)\s*((?:a|per|each|\/).{1,24})$/); if (m) { e.textContent = m[1] + " "; e.append(make("small", "", m[2])); } });
+  all(".prices strong").forEach(function (e) { var m = !e.children.length && e.textContent.trim().match(/^([\u00a3$\u20ac]\s?[\d,.]+)\s*((?:a|per|each|\/).{1,24})$/); if (m) { e.textContent = m[1] + " "; e.append(make("small", "", m[2])); } else if (e.textContent.trim().length > 14) e.classList.add("words"); });
 
   // Filters: <form data-filter="#list"> compares each field with data-<field name> on the items.
   all("form[data-filter]").forEach(function (form) {
@@ -341,7 +341,7 @@ export const KIT_SCRIPT = String.raw`/* site-kit: forms open an email with the d
   if (action && (action.getAttribute("href").length < 2 || !document.querySelector(action.getAttribute("href")))) action = null;
   if (!action && !form) action = document.querySelector('header .btn[href$=".html"], header .btn[href*=".html?"]');
   if ((phone || action) && document.querySelector(".hero")) {
-    var bar = make("div", "reach");
+    var bar = make("div", "kit-reach");
     // With no form to fill in, the call is what the visitor came for.
     var ringFirst = phone && !texts && !document.querySelector("form");
     if (phone) { var call = make("a", "btn" + (action && !ringFirst ? " quiet" : ""), texts ? "Text us" : ringFirst ? "Call " + phoneText : "Call"); call.href = phone.getAttribute("href"); call.setAttribute("aria-label", (texts ? "Text " : "Call ") + phoneText); bar.append(call); }

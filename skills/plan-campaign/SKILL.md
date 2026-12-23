@@ -21,6 +21,15 @@ Read everything the user gave you. You need to know what is sold, to whom roughl
 
 Work backwards from one goal with a number and a date: how many people each source has to bring, with a low, middle and high case. Use past rates where they exist and label the rest as assumptions. If the goal is out of reach, say so and name one that isn't.
 
+**Then find the shortest way there**, before any channel:
+- *What is really missing?* Empty seats, or money, or repeat visits? If seats are empty, the people who have already paid and not come (vouchers, unused sessions, lapsed members) fill them soonest, so they get the first message. Whoever pays and doesn't come may also leave: write to them first of all, and take the likely leavers off the sums.
+- *Who already has these people in one place?* An employer's office manager, a school, a club, a trade body, a venue, the counter in the shop. A message to that one person, with something ready to forward, beats an ad to strangers.
+- *Can the business cope?* What one person can serve in an hour, set against the goal.
+- *What proof is there?* If it already works for some customers, get one figure from them this week and lead with it.
+- *Asking for time, not money?* Break it into named jobs with hours and an end date ("treasurer, two hours a month, until March"), and ask 30 or 40 people one by one. Posters only back that up.
+
+Under about £300, ads get a third at most and only once there's something to buy; print, samples and postage come first. Keep the user's goal as the goal: if you doubt it, show what it would take and what is likelier, side by side.
+
 ## 3. Message
 
 Pick one main audience and the moment they need this. List the facts about the offer and ask "so what?" of each until you reach something a person would say to a friend: "fixed price" → "no surprise on the bill". Cross out what every competitor could say too. What's left that this audience cares about most is the promise.
@@ -34,6 +43,7 @@ Find three ways into it that differ in kind: the problem, the result, the object
 Check the plan against reality:
 - **Hours**: add up the work each week. Two volunteers can't make three posts a day.
 - **Money**: does each paid channel pay for itself at the price you expect? Test with a small part, decide on a set date, then spend. Keep some for the final stretch, when the goal falls due.
+- **Everything starts on day one**: posters, counter cards and the first message go out in the first days, not near the end. Nothing is judged by sales before there is anything to buy.
 - **Dates**: check every weekday against its date, and what else happens then. One start date, the same in every text and picture.
 - **Other people**: whatever hangs on someone else (a speaker, a venue, a printer, a permission) gets a message to them at the top of the plan, with a deadline and what happens if they say no.
 - **Coming back**: if customers return, the campaign books the next visit during the first one, and the sums count it.
@@ -50,7 +60,7 @@ Cover the whole journey, as far as the channels go:
 - personal message to the warmest people, and one they can forward
 - emails: announcement, a different reason, last call, and what people get **after** they act (confirmation or welcome, with practical details)
 - posts, with a reason to stop scrolling; ads; the booking or landing page text
-- replies to the questions people will ask, including the awkward one
+- replies to the questions people will ask, including the awkward one; what the thing is, for anyone who has never heard of it
 - for partners, groups and local press: a short text in their voice, a listing
 - what to send when it's nearly full, full, or going slowly
 - never the same call to people who already said yes: say on the item who to leave out
@@ -65,7 +75,7 @@ Cover the whole journey, as far as the channels go:
 
 ## 6. Pictures
 
-Every ad and main post needs one. Make each as a small HTML file, one idea in a few very large words, with something drawn from the subject and not only text on a colour. Use the business's colours if known. Save it with `save_image` in the sizes the channels need: 1080×1350 for feeds, 1080×1920 for stories, and a poster (A4 is 2480×3508) if there's print. A poster carries everything a stranger needs: what, where, every day and time, price, how to book. Look at each picture and fix it. Then say where a real photo would do better, and of what. Check that every picture matches the text it goes with and the day it goes out: no "entries open 1 February" on a post in April, and nothing that says "last chance" after the closing date. Use the user's own address on the artwork, even if it isn't live yet, and tell them.
+Every ad and main post needs one. Make each as a small HTML file, one idea in a few very large words, with something drawn from the subject and not only text on a colour. Use the business's colours if known. Save it with `save_image` in the sizes the channels need: 1080×1350 for feeds, 1080×1920 for stories, and a poster (A4 is 2480×3508) if there's print. A poster carries everything a stranger needs: what, where, every day and time, price, how to book. `save_image` names text that is covered, overlapping or cut off: fix all of it. Lay the picture out in rows with CSS grid, with the drawing in a row of its own, and nothing placed by `position: absolute` over text. Then look at it. Then say where a real photo would do better, and of what. Check that every picture matches the text it goes with, the numbers the user gave, and the day it goes out: no "entries open 1 February" on a post in April, and nothing that says "last chance" after the closing date. Use the user's own address on the artwork, even if it isn't live yet, and tell them.
 
 Without `save_image`, describe each picture in a line.
 

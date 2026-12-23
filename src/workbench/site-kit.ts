@@ -75,7 +75,7 @@ body[data-page]:not([data-page="index"]) .hero.wide h1 { font-size: clamp(2.6rem
 .prices + *, table + *, .sheet + *, form + * { margin-top: 1.5rem; }
 .prices li { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0 1.5rem; padding-block: 0.95rem; border-bottom: 1px solid var(--line); } .prices li:last-child { border-bottom: 0; }
 .prices b { font: var(--weight) var(--t-l)/1.2 var(--head); text-transform: var(--caps); } .prices span { grid-column: 1; color: var(--muted); }
-.prices strong { grid-column: 2; grid-row: 1 / span 2; align-self: center; font: var(--weight) var(--t-xl)/1 var(--head); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; } .prices li:not(:has(span)) { align-items: center; } .prices li:not(:has(span)) strong { grid-row: 1; }
+.prices strong { grid-column: 2; grid-row: 1 / span 2; align-self: center; font: var(--weight) var(--t-xl)/1 var(--head); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; } .prices strong.words { max-width: min(11em, 42vw); font-size: var(--t-l); line-height: 1.2; white-space: normal; text-wrap: balance; } .prices li:not(:has(span)) { align-items: center; } .prices li:not(:has(span)) strong { grid-row: 1; }
 .prices .has-pick { grid-template-columns: 1fr auto auto; column-gap: 1.1rem; } .prices .has-pick strong { font-size: clamp(1.6rem, 1.3rem + 1vw, 2.2rem); }
 @media (min-width: 60rem) { .hero:not(.wide) .wrap:has(.has-pick) { grid-template-columns: 1.08fr 0.92fr; } }
 .prices .pick { grid-column: 3; grid-row: 1 / span 2; align-self: center; padding: 0.6rem 1rem; border: 2px solid currentColor; border-radius: var(--radius); font-weight: 700; line-height: 1.2; text-decoration: none; } .prices .pick:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
@@ -136,9 +136,9 @@ input:user-invalid, select:user-invalid, textarea:user-invalid { border-color: #
 .hint { font-size: 1rem; font-weight: 400; } .hint.wrong { font-weight: 700; }
 .ready { grid-column: 1 / -1; } .ready:empty { display: none; } .ready { padding: 1.25rem; border: var(--rule) solid currentColor; border-radius: var(--radius); } .ready-title { font: var(--weight) var(--t-l)/1.2 var(--head); } .ready dl { margin-block: 0.75rem; } .ready dl div { display: grid; grid-template-columns: minmax(7rem, 0.4fr) 1fr; gap: 0 1rem; padding-block: 0.35rem; border-bottom: 1px solid var(--line); } .ready dd { font-weight: 600; overflow-wrap: anywhere; }
 a[href^="tel:"]:not(.btn), a[href^="sms:"]:not(.btn), a[href^="mailto:"]:not(.btn) { padding-block: 0.65rem; } a[href^="tel:"], a[href^="sms:"] { white-space: nowrap; }
-.reach { display: none; }
-@media (max-width: 47.99rem) { .reach { position: fixed; inset: auto 0 0; z-index: 8; display: flex; gap: 0.6rem; padding: 0.6rem var(--side) calc(0.6rem + env(safe-area-inset-bottom)); background: var(--paper); color: var(--deep); border-top: 1px solid var(--line); visibility: hidden; transform: translateY(100%); transition: transform 0.2s, visibility 0.2s; } .reach.on { visibility: visible; transform: none; } .reach .btn { flex: 1 1 auto; } body:has(.reach) .foot { padding-bottom: 6.5rem; } }
-@media (prefers-reduced-motion: reduce) { .reach { transition: none; } }
+.kit-reach { display: none; }
+@media (max-width: 47.99rem) { .kit-reach { position: fixed; inset: auto 0 0; z-index: 8; display: flex; gap: 0.6rem; padding: 0.6rem var(--side) calc(0.6rem + env(safe-area-inset-bottom)); background: var(--paper); color: var(--deep); border-top: 1px solid var(--line); visibility: hidden; transform: translateY(100%); transition: transform 0.2s, visibility 0.2s; } .kit-reach.on { visibility: visible; transform: none; } .kit-reach .btn { flex: 1 1 auto; } body:has(.kit-reach) .foot { padding-bottom: 6.5rem; } }
+@media (prefers-reduced-motion: reduce) { .kit-reach { transition: none; } }
 .todo { padding: 0 0.3em; background: #ffe27a; color: #1c1c1c; border-radius: 2px; }
 .foot { padding-block: 2.5rem; border-top: 1px solid var(--line); } .foot .wrap { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.75rem 2.5rem; } .foot a { display: inline-block; padding-block: 0.3rem; margin-right: 1.25rem; }
 .prices strong .todo, h1 .todo, h2 .todo { font-size: 1.0625rem; font-weight: 600; letter-spacing: 0; }

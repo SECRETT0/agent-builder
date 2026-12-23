@@ -60,6 +60,10 @@ describe("dates", () => {
 });
 
 describe("notes and draft side by side", () => {
+  it("reads_95k_in_the_notes_as_95000", async () => {
+    const { unsupported } = await import("@/workbench/text");
+    expect(unsupported("We raised £95,000.", "raised £95k").numbers).toEqual([]);
+  });
   it("lists_figures_and_names_the_draft_left_out_but_not_the_voice_samples", async () => {
     const { notUsed } = await import("@/workbench/text");
     const notes = '- skip costs £85, ask Doreen\n- line cost £38k, 212 cans lost, 3 of us\nold one: "We came second at Keighley with 40 others."';

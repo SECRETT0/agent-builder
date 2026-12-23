@@ -9,12 +9,17 @@ metadata:
 
 About four steps: read all the user's files at once, write and save the whole piece, check it once, hand over. The user sees the piece, not your notes.
 
-**First decide, to yourself:** who reads it, and where they are when they do. What they most need to know, or the one thing they should do. What the best detail in the notes is. Then write it in one go, as one person talking to another.
+**First decide, to yourself:**
+- who reads it, and where they are when they do
+- **what the notes argue, in one sentence**, as advice: "raise prices a little every year, not a lot every three". Every fact in the notes points the same way; if one seems to point the other way, you have misread it. The title, the opening and the last line must all say this, never its opposite
+- the one thing the reader should do, and the best detail in the notes.
+
+Then write it in one go, as one person talking to another.
 
 ## What makes it good
 
-- **Everything that matters is in it.** Go through the notes line by line: each fact is in the piece, or left out for a reason you can give the user. "Don't make a fuss of Jean" means one short line about Jean, not none. Undecided or private things stay out.
-- **It sounds like the person.** Look at how they write: how long the sentences run, what they find funny, how they admit fault, how they stop. Write *new* lines they could have written, with a dry aside or a plain admission where they'd put one; a list of facts in tidy sentences isn't their voice. Private notes may go in nearly as they stand. Lines they've already published may not: readers have seen them.
+- **Everything that matters is in it.** Go through the notes line by line: each fact is in the piece, or left out for a reason you can give the user. "Don't make a fuss of Jean" means one short line about Jean, not none. Undecided or private things stay out. Steps keep the order they had in the notes, and it stays clear who did what: "our lad Kofi" is the writer's colleague, not the customer's.
+- **It sounds like the person.** Look at how they write: how long the sentences run, what they find funny, how they admit fault, how they stop. **Their own best phrases in the notes go in word for word** ("swelled like Weetabix"); a tidier version of yours is worse. Around those, write new lines they could have written; a list of facts in tidy sentences isn't their voice. Lines they've already published may not: readers have seen them.
 - **The reader's own questions come first**, and the work is done for them: "Alison will ring you", not "please get in touch".
 - **Particular, not general.** 212 cans at the wall, not "teething problems". A sentence that would fit anybody else's piece goes.
 - **It starts where it gets interesting and ends on a good line.** No background first, no summary, moral or slogan last.
@@ -31,7 +36,7 @@ The notes say what happened. The line says it the way this person would, and add
 | Grandad fixed clocks, house full of them, none told same time | He loved clocks and his home was full of them. | He could mend anybody's clock but his own. At his house it was four different times, and all of them were lunch. |
 | hall floor sanded, no heels pls | We kindly request that members refrain from wearing heels. | The floor cost more than my car. Please leave the heels at home. |
 
-The first is a business owner's dry aside, the second a fond detail turned round, the third a request with its reason. Do this for the two or three best things in the notes and tell the rest plainly. A piece in which every line is a joke is as tiring as one with none. **Sad or serious news** gets the plain detail and no jokes beyond the person's own.
+The first is a shop owner's aside, the second a fond detail turned round, the third a request with its reason. Do this for the two or three best things in the notes and tell the rest plainly. **Joke only where their notes already joke**, and never about something the reader has suffered from: a letter to tenants about a broken lift, sad news and an apology get the plain facts and no wit.
 
 Wishes about the piece ("keep it short", "I don't want to cry", "don't go into it") are for you, and are never said in it.
 
@@ -50,6 +55,6 @@ If the notes contradict themselves, such as a date that falls on another weekday
 
 ## Check and hand over
 
-If you have `check_text`, run it once, with the user's files as `sources`: invented numbers, impossible dates and leftovers must be fixed, and each fact it finds in the notes but not in the piece goes in or gets a reason. The rest is advice. A speech that runs a quarter short of its time has left good material out. Read the piece once as the person it's for.
+If you have `check_text`, run it once, with the user's files as `sources`: invented numbers, impossible dates and leftovers must be fixed, and each fact it finds in the notes but not in the piece goes in or gets a reason. The rest is advice. A speech is written as it will be said in the room. If it runs a quarter short, tell the stories in the notes more slowly; if they hold no more, tell the user how long it really takes. Read the piece once as the person it's for: does each sentence say who did what the way the notes do?
 
 Then tell the user in a few lines: where it is, what to check or approve, what you added or left out, and where the notes didn't add up.
