@@ -109,21 +109,24 @@ export function createWorkbenchServer(o: WorkbenchOptions): McpServer {
 
   server.registerTool("save_report", {
     description: "Save a report, letter or plan as one finished PDF with its tables, charts and links, ready to send or print. Write it in Markdown; the Markdown is saved beside the PDF for editing. Put a chart or picture in with ![what it shows](chart.svg).",
-    inputSchema: { path: file("Where to save it, ending in .pdf"), markdown: z.string().max(200_000).optional().describe("The whole text"), from: file("Or: a Markdown file already saved").optional(), large_type: z.boolean().optional().describe("18-point type, for readers who don't see well or for reading aloud") }, annotations: writes,
-  }, async ({ path: p, markdown, from, large_type }) => {
+    inputSchema: { path: file("Where to save it, ending in .pdf"), markdown: z.string().max(200_000).optional().describe("The whole text"), from: file("Or: a Markdown file already saved").optional(), pages: z.number().int().min(1).max(50).optional().describe("The most pages the user wants: 1 for a page, a short or a quick answer. Tightens the layout to fit, and says how much to cut if that isn't enough"), large_type: z.boolean().optional().describe("18-point type, for readers who don't see well or for reading aloud") }, annotations: writes,
+  }, async ({ path: p, markdown, from, pages, large_type }) => {
     const target = root.writable(p, ".pdf");
     if (!markdown && !from) throw new Error("Give the text in `markdown`, or the name of a saved file in `from`");
     const md = markdown ?? root.read(from!);
-    const { html, missing } = reportHtml(md, pictures(root, from ?? p), large_type);
+    const page = (size: "normal" | "large" | "compact") => reportHtml(md, pictures(root, from ?? p), size);
+    let { html, missing } = page(large_type ? "large" : "normal");
     fs.mkdirSync(path.dirname(target), { recursive: true });
     const saved: string[] = [];
     const write = (extension: string, data: string | Buffer) => { const f = root.writable(p.replace(/\.pdf$/i, extension), extension); fs.writeFileSync(f, data); saved.push(root.relative(f)); };
-    const made = await pagePdf(html);
+    let made = await pagePdf(html);
+    if (made && pages && made.pages > pages && !large_type) { ({ html, missing } = page("compact")); made = await pagePdf(html); }
     if (made) write(".pdf", made.pdf); else write(".html", html);
     if (markdown) write(".md", markdown);
     const review = reviewReport(md);
     const words = md.replace(/\]\([^)]*\)/g, "]").split(/\s+/).filter((w) => /\w/.test(w)).length;
-    return text(`Saved ${saved.join(" and ")}: ${made ? `${made.pages} page${made.pages === 1 ? "" : "s"}, ` : ""}${words} words.${made ? "" : " No browser was found to make a PDF, so it's a web page that can be opened and printed."}${missing.length ? ` Not found, so left out: ${missing.join(", ")}.` : ""}${review.length ? `\n\nCheck against the pages you read, and correct in one go if needed:\n${review.map((r) => `- ${r}`).join("\n")}` : ""}`);
+    const over = made && pages && made.pages > pages ? Math.max(20, Math.ceil(words * (1 - pages / Math.max(made.filled, pages)) * 1.15 / 10) * 10) : 0;
+    return text(`Saved ${saved.join(" and ")}: ${made ? `${made.pages} page${made.pages === 1 ? "" : "s"}, ` : ""}${words} words.${made ? "" : " No browser was found to make a PDF, so it's a web page that can be opened and printed."}${over ? ` Too long: the user wants ${pages} page${pages === 1 ? "" : "s"}. Cut about ${over} words, starting with whatever wouldn't change what they do, and save again.` : ""}${missing.length ? ` Not found, so left out: ${missing.join(", ")}.` : ""}${review.length ? `\n\nCheck against the pages you read, and correct in one go if needed:\n${review.map((r) => `- ${r}`).join("\n")}` : ""}`);
   });
 
   server.registerTool("save_workbook", {

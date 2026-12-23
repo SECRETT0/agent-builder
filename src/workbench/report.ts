@@ -10,7 +10,7 @@ const NUMBER = /^[-−+~]?[£$€]?\s?-?\d[\d,.]*\s?(?:%|k|m|bn|pp)?(?:\s\([^)]*
 export interface ReportPage { html: string; title: string; missing: string[] }
 
 /** The part of Markdown that reports use. Anything else, HTML included, is shown as plain text. */
-export function reportHtml(md: string, image: (src: string) => string | null, large = false): ReportPage {
+export function reportHtml(md: string, image: (src: string) => string | null, size: "normal" | "large" | "compact" = "normal"): ReportPage {
   const missing: string[] = [], links: string[] = [];
   let title = "";
 
@@ -78,11 +78,13 @@ export function reportHtml(md: string, image: (src: string) => string | null, la
     if (p) out.push(/^<img [^>]*>$/.test(p) ? `<figure>${p}</figure>` : `<p>${p}</p>`);
   }
   if (links.length) out.push(`<section class="links"><h2>Links</h2><p>${links.map((u, i) => `<b>${i + 1}</b> ${esc(u.replace(/^https?:\/\/(?:www\.)?/, "").replace(/\/$/, ""))}`).join(" &nbsp; ")}</p></section>`);
-  return { title, missing, html: `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(title || "Report")}</title><style>${CSS}${large ? LARGE : ""}</style></head><body>${out.join("\n")}</body></html>` };
+  return { title, missing, html: `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(title || "Report")}</title><style>${CSS}${size === "large" ? LARGE : size === "compact" ? COMPACT : ""}</style></head><body>${out.join("\n")}</body></html>` };
 }
 
 /** For people who don't see well, and for reading aloud. */
 const LARGE = "\nbody { font-size: 18pt; line-height: 1.45; } h1 { font-size: 25pt; } h2, h3, h4 { font-size: 20pt; } table { font-size: 16pt; }";
+/** For a report that runs a little over the length that was asked for. Still easy to read on paper. */
+const COMPACT = "\nbody { font-size: 10pt; line-height: 1.4; } h1 { font-size: 17pt; margin-bottom: .5rem; } h2 { font-size: 12pt; margin: .9rem 0 .25rem; } h3, h4 { font-size: 10.5pt; margin: .7rem 0 .2rem; } p, ul, ol { margin-bottom: .4rem; } li { margin-bottom: .12rem; } table { font-size: 9pt; margin: .3rem 0 .6rem; } th, td { padding-top: .2rem; padding-bottom: .2rem; } .links { font-size: 6.5pt; line-height: 1.25; } .links h2 { font-size: 7.5pt; margin-top: .5rem; }";
 const CSS = `@page { size: A4; margin: 18mm 19mm 17mm; }
 body { font: 10.5pt/1.5 "Segoe UI", "Helvetica Neue", Arial, "Liberation Sans", sans-serif; color: #1f2933; margin: 0 auto; max-width: 44rem; }
 h1 { font-size: 20pt; line-height: 1.2; margin: 0 0 .7rem; letter-spacing: -.01em; text-wrap: balance; }
@@ -100,17 +102,19 @@ export function reviewReport(md: string): string[] {
   if ((md.match(/\]\(https?:/g) ?? []).length < 3) return [];
   const bare = (s: string) => s.replace(/\]\([^)]*\)/g, "]").replace(/[[\]*_`]/g, "").replace(/\s+/g, " ").trim().replace(/^[-+] /, "");
   const cut = (s: string) => (s.length > 130 ? `${s.slice(0, 127)}…` : s);
-  const sweeping: string[] = [], unsourced: string[] = [];
+  const sweeping: string[] = [], unsourced: string[] = [], open: string[] = [];
   // A table's figures usually have their source in the line above or below it, so tables aren't judged.
   for (const block of md.split(/\n(?=\s*(?:[-*+]|\d+[.)])\s)|\n\s*\n/)) {
     if (/^\s*(?:#|\|)/.test(block)) continue;
     const linked = /\]\(https?:/.test(block);
     for (const s of bare(block).split(/(?<=[.!?])\s+(?=[A-Z"“])/)) {
+      if (/\b(?:(?:could|did|do|can|was|were|is|are|has|have)(?:n't| not)(?: been| yet)? (?:be )?(?:able to )?(?:find|found|confirm|confirmed|verify|verified|check|checked|open|opened|settled|establish|established)|unconfirmed|unverified|no (?:published|reliable|clear) (?:figure|source|rate|guidance))\b/i.test(s)) open.push(cut(s));
       if (/\b(?:the (?:only|one) (?!way to|thing|you|time|that matters)|is(?:n't| not) legal|(?:is |it's )?illegal|no evidence|never|always|guaranteed|proven|all (?:lenders|insurers|adults|doctors|studies)|nobody|cannot be)\b/i.test(s)) sweeping.push(cut(s));
       if (!linked && /(?:[£$€]\s?\d|\d\s?(?:%|per ?cent|in (?:a |every )?(?:\d|hundred|thousand)))/i.test(s) && !/\b(?:your|you|about|so|if|my (?:sum|estimate))\b/i.test(s)) unsourced.push(cut(s));
     }
   }
   return [
+    ...(open.length ? [`Points left open. If the answer or a step rests on one, search for it once more by name, or change the advice to what is right either way. If nothing rests on it, delete it:\n${open.slice(0, 6).map((s) => `  - ${s}`).join("\n")}`] : []),
     ...(sweeping.length ? [`Sweeping statements. Does the source say exactly this, and is it still true? Selling isn't buying, and one product isn't all of them:\n${sweeping.slice(0, 6).map((s) => `  - ${s}`).join("\n")}`] : []),
     ...(unsourced.length ? [`Figures with no source beside them:\n${unsourced.slice(0, 6).map((s) => `  - ${s}`).join("\n")}`] : []),
   ];

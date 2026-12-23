@@ -46,6 +46,15 @@ describe("a report as one document", () => {
     expect(reviewReport("Dear all, it always costs £5.")).toEqual([]);
   });
 
+  it("names_points_left_open", () => {
+    const links = "See [a](https://a.example/1), [b](https://b.example/2) and [c](https://c.example/3).";
+    const r = reviewReport(`# T\n\n${links}\n\nI could not confirm whether it covers older tenancies. That date is unconfirmed.\n\nYou can check it at the town hall.`).join("\n");
+    expect(r).toContain("Points left open");
+    expect(r).toContain("older tenancies");
+    expect(r).toContain("That date is unconfirmed.");
+    expect(r).not.toContain("town hall");
+  });
+
   it("uses_only_pictures_inside_the_folder", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "report-"));
     fs.mkdirSync(path.join(dir, "in"));

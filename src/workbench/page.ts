@@ -381,7 +381,7 @@ export async function pageImage(root: Root, given: string, width: number, height
 }
 
 /** An A4 PDF of a page we made ourselves. It has no scripts and nothing to fetch, so both are off. Null when there's no browser. */
-export async function pagePdf(html: string): Promise<{ pdf: Buffer; pages: number } | null> {
+export async function pagePdf(html: string): Promise<{ pdf: Buffer; pages: number; filled: number } | null> {
   let browser: Browser;
   try { browser = await launch(); } catch { return null; }
   try {
@@ -390,7 +390,11 @@ export async function pagePdf(html: string): Promise<{ pdf: Buffer; pages: numbe
     const page = await context.newPage();
     await page.setContent(html);
     const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true, tagged: true, displayHeaderFooter: true, headerTemplate: "<span></span>", footerTemplate: '<div style="font:8px Arial;color:#52606d;width:100%;text-align:center"><span class="pageNumber"></span> / <span class="totalPages"></span></div>' });
-    return { pdf, pages: (pdf.toString("latin1").match(/\/Type\s*\/Page\b/g) ?? []).length };
+    // How many pages' worth of text there is, at the width and height the margins leave on A4 (172 × 262 mm).
+    await page.setViewportSize({ width: 650, height: 990 });
+    await page.emulateMedia({ media: "print" });
+    const filled = (await page.evaluate(() => document.body.getBoundingClientRect().height)) / 990;
+    return { pdf, filled, pages: (pdf.toString("latin1").match(/\/Type\s*\/Page\b/g) ?? []).length };
   } finally {
     await browser.close();
   }
