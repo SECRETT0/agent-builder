@@ -32,7 +32,7 @@ node --import tsx scripts/workbench.ts ./sandbox --run check_page '{"path":"site
 - `data-scene="woods night cabin"` draws a landscape in the site's colours; the words are listed in `src/workbench/site-scenes.ts`. The drawings are recognisable as a set, so two sites that use the same words look related.
 - The report lists details that aren't in `facts` (relatives, quotations, measurements, things provided). It catches common inventions, not all of them.
 - If the browser isn't found, set `WORKBENCH_BROWSER` to its full path in the connection's environment. Without a browser, websites are saved but not checked, and pictures can't be made.
-- `save_report` turns Markdown into one A4 PDF with its tables, charts and pictures, lists the links for print, and has a large-type option. Without a browser it saves a web page to print instead. It knows the common parts of Markdown only.
+- `save_report` turns Markdown into one A4 PDF with its tables, charts and pictures, lists the links for print, has a large-type option, and tightens the layout to the number of pages asked for or says how much to cut. Without a browser it saves a web page to print instead. It knows the common parts of Markdown only.
 - Queries are read-only and run on a copy in memory, so your file is never changed. They have no time limit; a careless join of two large tables can run for a long time.
 
 Screenshots reach the model with Anthropic, OpenAI, Google and xAI, if the chosen model can see. Other providers get the written report only.
@@ -57,13 +57,14 @@ Each skill was compared with **the same model without it**, on the same jobs, in
 |---|---|---|---|
 | `analyze-data` | 4 | 78 / 66 | 3, 1, 0 |
 | `plan-campaign` | 8 | 69 / 64 | 5, 1, 2 |
-| `deep-research` | 4 | 73 / 71 | 2, 0, 2 |
+| `deep-research`, first fix | 4 | 73 / 71 | 2, 0, 2 |
+| `deep-research`, rewritten | 6 | 76 / 66 | 5, 0, 1 |
 | `write-content`, first fix | 4 | 70 / 70 | 1, 0, 3 |
 | `write-content`, second fix | 6 | 75 / 71 | 5, 0, 1 |
 
-A single job swings by 10 points or more either way, so an average over four to ten jobs can still be off by several points. Only the website result is large enough to be sure of.
+A single job swings by 10 points or more either way, so an average over four to ten jobs can still be off by several points. Only the website result is large enough to be sure of. A third of the gain of the rewritten research skill comes from one job, where the model without it gave wrong advice on a vaccine; leaving that job out, it is 75 / 70.
 
-**Earlier, on a larger model** (Claude Sonnet 5.6, two to four jobs per skill, before these fixes): websites 84 / 79, campaigns 84 / 82, data 87 / 88, research 81 / 83, writing 84 / 84. Apart from websites the skills made no real difference there. A better model gains more than a skill does.
+**Earlier, on a larger model** (Claude Sonnet 5.6, two to four jobs per skill, before these fixes): websites 84 / 79, campaigns 84 / 82, data 87 / 88, research 81 / 83, writing 84 / 84. Apart from websites the skills made no real difference there. The rewritten research skill made none either: six more jobs, 81 / 83, two won, one level, three lost. An hourly limit on opening pages ran out during most of those runs; the ones without the skill waited and tried again more often, which may have cost the skill some points. A better model gains more than a skill does.
 
 Requests to the model per job, as the test runs counted them, including two or three for reading the instructions: writing 5 to 7, websites 6 for one page and up to 19 for four, campaigns 7 to 13, research 8 to 13 (up to 23 when pages wouldn't load), data 7 to 15.
 
@@ -74,10 +75,11 @@ What the rounds taught us:
 
 Read these results with care:
 - Each job was run once per version, and the judges are Claude models too. No person has scored them.
+- The research skill was changed a little after the first four of its last twelve jobs, because of what they showed.
 - Four test runs, with or without a skill, were cut short or stopped early. Three had already saved everything and were scored as they were; one campaign run with the skill had not, and was run again.
 - Some research runs, with and without the skill, met an hourly limit on opening web pages.
 - The model without the skill could run Python and make its own PDFs. An agent in Agent Builder can't, so in practice the gap should be wider, above all for data.
-- After the last scores, lines were added to three skills for faults the judges had found: references and quiet hours (writing, campaigns), and an answer that its own list of doubts contradicts (research). Those haven't been scored.
+- After the last scores, lines were added to two skills for faults the judges had found: references and quiet hours (writing, campaigns). Those haven't been scored.
 - Nothing has been scored on a Gemini or a local model in these rounds, or on Windows or macOS.
 - An earlier five-page site, built with a small Claude model, scored 70 against 84 for one by Claude Code. The skill has changed a lot since; that comparison hasn't been repeated.
 
