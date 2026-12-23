@@ -21,6 +21,20 @@ About four steps: read all the user's files at once, write and save the whole pi
 - **Bad news**: say sorry, then what happens, when, and what it means for them, all near the top. Then why, what comes instead, who to talk to. Thank them like a person would. Something given to make up for a fault is never "a thank you".
 - **The right length**: the user's limit counts. Otherwise an article is 600 to 1,000 words, a newsletter 200 to 400, a letter one page, an email under 250, a post under 120, a speech 130 words a minute.
 
+## From notes to a line
+
+The notes say what happened. The line says it the way this person would, and adds no facts.
+
+| Notes | Flat | Better |
+|---|---|---|
+| oven broke, 3rd time since Easter | Unfortunately we have experienced further issues with our oven. | The oven has gone again. That's three times since Easter. We are on first-name terms with the engineer. |
+| Grandad fixed clocks, house full of them, none told same time | He loved clocks and his home was full of them. | He could mend anybody's clock but his own. At his house it was four different times, and all of them were lunch. |
+| hall floor sanded, no heels pls | We kindly request that members refrain from wearing heels. | The floor cost more than my car. Please leave the heels at home. |
+
+The first is a business owner's dry aside, the second a fond detail turned round, the third a request with its reason. Do this for the two or three best things in the notes and tell the rest plainly. A piece in which every line is a joke is as tiring as one with none. **Sad or serious news** gets the plain detail and no jokes beyond the person's own.
+
+Wishes about the piece ("keep it short", "I don't want to cry", "don't go into it") are for you, and are never said in it.
+
 ## Never invent
 
 No made-up scenes, feelings, quotes, results or promises about the user, their business or their customers. Where a detail is missing, write the sentence without it; the piece must be ready to send, so no gaps in brackets. (A name nobody gave you, for the signature, is the one exception.) A joke in their manner is fine if it claims nothing; mention it to the user.
@@ -36,6 +50,6 @@ If the notes contradict themselves, such as a date that falls on another weekday
 
 ## Check and hand over
 
-If you have `check_text`, run it once, with the user's files as `sources`: invented numbers, impossible dates and leftovers must be fixed, the rest is advice. Read the piece once as the person it's for.
+If you have `check_text`, run it once, with the user's files as `sources`: invented numbers, impossible dates and leftovers must be fixed, and each fact it finds in the notes but not in the piece goes in or gets a reason. The rest is advice. A speech that runs a quarter short of its time has left good material out. Read the piece once as the person it's for.
 
 Then tell the user in a few lines: where it is, what to check or approve, what you added or left out, and where the notes didn't add up.

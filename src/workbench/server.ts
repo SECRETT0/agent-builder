@@ -6,7 +6,7 @@ import { checkAds } from "./campaign";
 import { chartSvg } from "./chart";
 import { checkFigures, toMarkdown, Workbook, writeWorkbook } from "./data";
 import { checkPage, formatPageReport, pageImage, pagePdf, viewPage } from "./page";
-import { pictures, reportHtml } from "./report";
+import { pictures, reportHtml, reviewReport } from "./report";
 import { Root } from "./root";
 import { saveSite, siteInput } from "./site";
 import { checkText, formatTextReport } from "./text";
@@ -121,8 +121,9 @@ export function createWorkbenchServer(o: WorkbenchOptions): McpServer {
     const made = await pagePdf(html);
     if (made) write(".pdf", made.pdf); else write(".html", html);
     if (markdown) write(".md", markdown);
+    const review = reviewReport(md);
     const words = md.replace(/\]\([^)]*\)/g, "]").split(/\s+/).filter((w) => /\w/.test(w)).length;
-    return text(`Saved ${saved.join(" and ")}: ${made ? `${made.pages} page${made.pages === 1 ? "" : "s"}, ` : ""}${words} words.${made ? "" : " No browser was found to make a PDF, so it's a web page that can be opened and printed."}${missing.length ? ` Not found, so left out: ${missing.join(", ")}.` : ""}`);
+    return text(`Saved ${saved.join(" and ")}: ${made ? `${made.pages} page${made.pages === 1 ? "" : "s"}, ` : ""}${words} words.${made ? "" : " No browser was found to make a PDF, so it's a web page that can be opened and printed."}${missing.length ? ` Not found, so left out: ${missing.join(", ")}.` : ""}${review.length ? `\n\nCheck against the pages you read, and correct in one go if needed:\n${review.map((r) => `- ${r}`).join("\n")}` : ""}`);
   });
 
   server.registerTool("save_workbook", {

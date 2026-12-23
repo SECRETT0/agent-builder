@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { reportHtml, pictures } from "@/workbench/report";
+import { reportHtml, pictures, reviewReport } from "@/workbench/report";
 import { Root } from "@/workbench/root";
 import { createWorkbenchServer } from "@/workbench/server";
 
@@ -35,6 +35,15 @@ describe("a report as one document", () => {
 
   it("ends_on_unusual_lists_and_unclosed_code", () => {
     for (const md of ["  - a\n- b\n    - c\n 1. d\n- e", "```\nopen", "1. a\n\n2. b\n\n   more", "|a|b|\n|-|-|", "- a\n1. b"]) expect(html(md).length).toBeGreaterThan(5);
+  });
+
+  it("asks_about_sweeping_statements_and_bare_figures_in_a_sourced_report", () => {
+    const links = "See [a](https://a.example/1), [b](https://b.example/2) and [c](https://c.example/3).";
+    const r = reviewReport(`# T\n\n${links}\n\nThe one licensed product is X. Removal costs £2,000 a roof.\n\n- Costs [£900](https://a.example/1).`).join("\n");
+    expect(r).toContain("The one licensed product is X.");
+    expect(r).toContain("Removal costs £2,000 a roof.");
+    expect(r).not.toContain("£900");
+    expect(reviewReport("Dear all, it always costs £5.")).toEqual([]);
   });
 
   it("uses_only_pictures_inside_the_folder", () => {

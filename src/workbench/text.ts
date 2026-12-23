@@ -152,6 +152,29 @@ export function wrongWeekdays(text: string): string[] {
   return [...out];
 }
 
+const DAY_OR_MONTH = /^(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?s?$|^(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*$/i;
+/** Figures and names that stand in the notes and nowhere in the draft: forgotten, or left out on purpose. */
+export function notUsed(draft: string, notes: string): string[] {
+  if (countWords(notes) > 1500) return [];
+  const plainNumber = (n: string) => n.replace(/,/g, "").replace(/\.0+$/, "");
+  const numbers = new Set((draft.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map(plainNumber)), low = draft.toLowerCase();
+  const small = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+  const out: string[] = [];
+  for (const line of notes.split("\n")) {
+    // Samples of earlier writing stand in quotes. They show a voice and aren't facts to use.
+    const l = line.replace(/["“][^"“”]{25,}["”]/g, " ");
+    const gone: string[] = [];
+    for (const m of l.matchAll(/[£$€]?\d[\d,]*(?:\.\d+)?(?:k\b|%)?/g)) {
+      const shown = m[0].replace(/[.,]$/, ""), n = plainNumber(m[0].replace(/[^\d.,]/g, "").replace(/[.,]$/, ""));
+      if (numbers.has(n) || (Number(n) <= 12 && low.includes(small[Number(n)] ?? "\u0000")) || (/k$/.test(m[0]) && numbers.has(String(Number(n) * 1000)))) continue;
+      gone.push(shown);
+    }
+    for (const m of l.matchAll(/(?<=[a-z,;:(]\s?|\bI\s)\b([A-Z][a-z’']{2,})\b/g)) if (!DAY_OR_MONTH.test(m[1]) && !low.includes(m[1].toLowerCase().replace(/[’']s$/, ""))) gone.push(m[1]);
+    if (gone.length) out.push(`${[...new Set(gone)].join(", ")} ("${clip(l.replace(/^[\s*-]+/, "").trim(), 70)}")`);
+  }
+  return out;
+}
+
 export function checkText(source: string, opts: { maxWords?: number; minWords?: number; evidence?: string } = {}): TextReport {
   const lines = proseLines(source);
   const sents = sentences(source);
@@ -212,6 +235,8 @@ export function checkText(source: string, opts: { maxWords?: number; minWords?: 
   if (opts.evidence !== undefined) {
     const u = unsupported(source, opts.evidence);
     if (u.numbers.length) findings.push(`Numbers that are not in the source material (invented, miscopied, or calculated: check each): ${some(u.numbers, (f) => `line ${f.line} ${f.text}`, 15)}`);
+    const gone = notUsed(source, opts.evidence);
+    if (gone.length) findings.push(`In the notes but not in the draft. Forgotten, or left out for a reason? ${some(gone, String, 12)}`);
     if (u.quotes.length) findings.push(`Quotations that are not in the source material word for word: ${some(u.quotes, (f) => `line ${f.line} "${clip(f.text)}"`, 6)}`);
   }
   return { words, sentences: sents.length, averageSentence: avg, readingEase: ease, findings };
@@ -220,7 +245,7 @@ export function checkText(source: string, opts: { maxWords?: number; minWords?: 
 export function formatTextReport(r: TextReport): string {
   const ease = r.readingEase >= 60 ? "plain" : r.readingEase >= 40 ? "fairly demanding" : "hard going";
   return [
-    `${r.words} words, ${r.sentences} sentences, average ${r.averageSentence.toFixed(1)} words per sentence. Reading ease ${r.readingEase.toFixed(0)}/100 (${ease}; estimate, English only).`,
+    `${r.words} words, ${r.sentences} sentences, average ${r.averageSentence.toFixed(1)} words per sentence. Reading ease ${r.readingEase.toFixed(0)}/100 (${ease}; estimate, English only). Read aloud, about ${(r.words / 130).toFixed(1)} minutes.`,
     r.findings.length ? `\nTo look at:\n${r.findings.map((f) => `- ${f}`).join("\n")}` : "\nNothing flagged. This doesn't mean the draft is good, only that it has none of the common mechanical faults.",
   ].join("\n");
 }

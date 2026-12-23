@@ -58,3 +58,12 @@ describe("dates", () => {
     expect(checkText("The last lunch is on 26 February 2027.", { evidence: "Thursday 26 February 2027" }).findings.join()).toContain("notes have a date that can't be right");
   });
 });
+
+describe("notes and draft side by side", () => {
+  it("lists_figures_and_names_the_draft_left_out_but_not_the_voice_samples", async () => {
+    const { notUsed } = await import("@/workbench/text");
+    const notes = '- skip costs £85, ask Doreen\n- line cost £38k, 212 cans lost, 3 of us\nold one: "We came second at Keighley with 40 others."';
+    expect(notUsed("The line cost £38,000. Three of us saw it lose 212 cans.", notes)).toEqual(['£85, Doreen ("skip costs £85, ask Doreen")']);
+    expect(notUsed("Doreen, £85, 38, 212, three", notes)).toEqual([]);
+  });
+});

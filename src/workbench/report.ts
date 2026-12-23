@@ -95,6 +95,27 @@ figure { margin: .7rem 0 1rem; } img { max-width: 100%; max-height: 115mm; } blo
 a { color: #0b5a8f; } sup { font-size: 7pt; line-height: 0; } code { font-size: .92em; } pre { white-space: pre-wrap; font-size: 9pt; } hr { border: 0; border-top: .5pt solid #9aa5b1; margin: 1.2rem 0; }
 .links { font-size: 7pt; line-height: 1.35; overflow-wrap: anywhere; color: #3e4c59; } .links h2 { font-size: 8.5pt; margin: .9rem 0 .15rem; }`;
 
+/** For a report with sources: what a reader would challenge first. A letter or plan without links gets none of this. */
+export function reviewReport(md: string): string[] {
+  if ((md.match(/\]\(https?:/g) ?? []).length < 3) return [];
+  const bare = (s: string) => s.replace(/\]\([^)]*\)/g, "]").replace(/[[\]*_`]/g, "").replace(/\s+/g, " ").trim().replace(/^[-+] /, "");
+  const cut = (s: string) => (s.length > 130 ? `${s.slice(0, 127)}…` : s);
+  const sweeping: string[] = [], unsourced: string[] = [];
+  // A table's figures usually have their source in the line above or below it, so tables aren't judged.
+  for (const block of md.split(/\n(?=\s*(?:[-*+]|\d+[.)])\s)|\n\s*\n/)) {
+    if (/^\s*(?:#|\|)/.test(block)) continue;
+    const linked = /\]\(https?:/.test(block);
+    for (const s of bare(block).split(/(?<=[.!?])\s+(?=[A-Z"“])/)) {
+      if (/\b(?:the (?:only|one) (?!way to|thing|you|time|that matters)|is(?:n't| not) legal|(?:is |it's )?illegal|no evidence|never|always|guaranteed|proven|all (?:lenders|insurers|adults|doctors|studies)|nobody|cannot be)\b/i.test(s)) sweeping.push(cut(s));
+      if (!linked && /(?:[£$€]\s?\d|\d\s?(?:%|per ?cent|in (?:a |every )?(?:\d|hundred|thousand)))/i.test(s) && !/\b(?:your|you|about|so|if|my (?:sum|estimate))\b/i.test(s)) unsourced.push(cut(s));
+    }
+  }
+  return [
+    ...(sweeping.length ? [`Sweeping statements. Does the source say exactly this, and is it still true? Selling isn't buying, and one product isn't all of them:\n${sweeping.slice(0, 6).map((s) => `  - ${s}`).join("\n")}`] : []),
+    ...(unsourced.length ? [`Figures with no source beside them:\n${unsourced.slice(0, 6).map((s) => `  - ${s}`).join("\n")}`] : []),
+  ];
+}
+
 /** Pictures named in the report, looked up next to it. Files outside the folder and web pictures aren't used. */
 export const pictures = (root: Root, beside: string) => (src: string): string | null => {
   const type = MIME[path.extname(src).toLowerCase()];

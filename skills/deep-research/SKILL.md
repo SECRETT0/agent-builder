@@ -24,7 +24,8 @@ Ask only if two readings would lead to different research. Otherwise state your 
 **Step 1: 6 to 8 searches at once**, one for each line below that fits, with the current year in them:
 - their exact case in their own terms: age, sex, size, model, place
 - the rule, price or statistic at its origin in **their country**: the regulator, statute, price list, statistics office
-- the study or review behind the main claim
+- the newest thorough review of the main claim: a Cochrane or systematic review for health, an independent test or official evaluation for the rest
+- what they're entitled to: free checks and services, grants, cooling-off and refund rights, who must help them
 - what goes wrong: complaints, failures, evaluations
 - a real case of someone in their position: a court case, a customer, a firm of that size. One such case tells a reader more than a rule
 - who else it falls on: the parent, the landlord, the director, the neighbour
@@ -79,8 +80,8 @@ Write in the words this reader uses: "your payslip", not "PAYE documentation". I
 
 Take the five claims that carry the recommendation. You still have the text of the pages, so there's no need to open them again. Is what you wrote *exactly* what the page says? Look for "up to" turned into "is", "linked to" into "causes", an old figure in the present tense, a wrong year, a dropped condition. Redo every sum. Check that every link is one you opened, copied whole, and shows exactly the thing you say it does, above all for products and prices. Name a product or service only if you confirmed that it does what they need.
 
-Then read the report as the person who asked. What would they ask next? If you can answer it, put it in.
+`save_report` lists sweeping statements and figures without a source: settle those in one go. Then read the report as the person who asked. What would they ask next? If you can answer it, put it in.
 
 ## 6. Hand over
 
-The answer in a few sentences, the caveat that matters most, the one thing they could tell you that would sharpen it, and where the report is.
+Nothing here that the report doesn't say. The answer in a few sentences, the caveat that matters most, the one thing they could tell you that would sharpen it, and where the report is.
